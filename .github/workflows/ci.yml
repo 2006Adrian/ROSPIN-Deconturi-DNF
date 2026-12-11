@@ -1,0 +1,87 @@
+name: CI — ROSPIN Deconturi
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: rospin_test
+          POSTGRES_PASSWORD: rospin_test_password
+          POSTGRES_DB: rospin_deconturi_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://rospin_test:rospin_test_password@localhost:5432/rospin_deconturi_test?schema=public
+      APP_ORIGIN: http://localhost:3000
+      SESSION_SECRET: ci-demo-session-secret-at-least-32-characters
+      SESSION_TTL_SECONDS: "28800"
+      ATTACHMENTS_STORAGE_DIR: /tmp/rospin-test-attachments
+      OCR_ENABLED: "false"
+      PDF_EXTRACTION_ENABLED: "false"
+      DUPLICATE_REVIEW_ENABLED: "false"
+      PROJECT_BUDGETS_ENABLED: "false"
+      ADVANCES_ENABLED: "false"
+      XLSX_EXPORT_ENABLED: "false"
+      NOTIFICATIONS_ENABLED: "false"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (pinned lockfile)
+        run: npm ci
+
+      - name: Policy and secret guards
+        run: npm run check:guards
+
+      - name: License allowlist verification (E16)
+        run: npm run check:licenses
+
+      - name: Generate Prisma client
+        run: npm run prisma:generate
+
+      - name: Apply versioned Prisma migrations (migrate deploy)
+        run: npm run prisma:migrate:deploy
+
+      - name: Run idempotent demo seed twice
+        run: |
+          npm run prisma:seed
+          npm run prisma:seed
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Integration tests (real PostgreSQL)
+        run: npm run test:integration
+
+      - name: Next.js production build
+        run: npm run build

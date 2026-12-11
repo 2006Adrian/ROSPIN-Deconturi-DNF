@@ -1,0 +1,48 @@
+{
+  "name": "rospin-deconturi",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"prisma/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.mjs\"",
+    "typecheck": "tsc --noEmit",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:seed": "tsx prisma/seed.ts",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "check:licenses": "node scripts/check-licenses.mjs",
+    "check:guards": "node scripts/check-guards.mjs"
+  },
+  "dependencies": {
+    "@prisma/client": "6.9.0",
+    "next": "15.5.29",
+    "next-intl": "4.1.0",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "zod": "3.25.56"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "3.3.1",
+    "@tailwindcss/postcss": "4.1.8",
+    "@types/node": "22.15.30",
+    "@types/react": "19.1.6",
+    "@types/react-dom": "19.1.5",
+    "eslint": "9.39.5",
+    "eslint-config-next": "15.5.29",
+    "prettier": "3.5.3",
+    "prisma": "6.9.0",
+    "tailwindcss": "4.1.8",
+    "tsx": "4.19.4",
+    "typescript": "5.8.3",
+    "vitest": "3.2.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
