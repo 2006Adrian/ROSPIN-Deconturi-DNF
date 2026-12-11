@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rospin_demo
+      POSTGRES_PASSWORD: rospin_demo_password
+      POSTGRES_DB: rospin_deconturi
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rospin_demo -d rospin_deconturi"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: "postgresql://rospin_demo:rospin_demo_password@postgres:5432/rospin_deconturi?schema=public"
+      APP_ORIGIN: "http://localhost:3000"
+      SESSION_SECRET: "local-demo-only-session-secret-change-me-32chars"
+      SESSION_TTL_SECONDS: "28800"
+      ATTACHMENTS_STORAGE_DIR: "/var/lib/rospin/attachments"
+      MAX_UPLOAD_SIZE_BYTES: "10485760"
+      OCR_ENABLED: "false"
+      PDF_EXTRACTION_ENABLED: "false"
+      DUPLICATE_REVIEW_ENABLED: "false"
+      PROJECT_BUDGETS_ENABLED: "false"
+      ADVANCES_ENABLED: "false"
+      XLSX_EXPORT_ENABLED: "false"
+      NOTIFICATIONS_ENABLED: "false"
+    volumes:
+      - attachments_storage:/var/lib/rospin/attachments
+
+volumes:
+  postgres_data:
+  attachments_storage:

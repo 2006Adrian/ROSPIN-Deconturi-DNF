@@ -1,0 +1,226 @@
+/**
+ * Single serialization boundary for Expense & Session DTOs (Technical Errata E07, AC-4).
+ *
+ * ALL client-facing reads (Route Handlers, Server Components, RSC props, read models, exports)
+ * MUST pass through `toExpenseDto(expense, viewer)`. Raw Prisma `Expense` models MUST NEVER
+ * cross the server boundary.
+ */
+
+import type {
+  AttachmentClassificationSource,
+  AttachmentSensitivityStatus,
+  Branch,
+  DocumentType,
+  ExpenseStatus,
+  Role,
+} from '@prisma/client';
+import { resolveVolunteerBranches } from '@/modules/auth/branch-scope';
+import { canViewFullIban } from '@/modules/auth/rbac';
+import type { AuthenticatedViewer, ViewerRoleGrant } from '@/modules/auth/types';
+import { maskIban } from '@/shared/privacy/iban-mask';
+
+export interface AttachmentSource {
+  readonly id: string;
+  readonly expenseLineId: string;
+  readonly originalName: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly sha256: string | null;
+  readonly sensitivityStatus: AttachmentSensitivityStatus;
+  readonly classificationSource: AttachmentClassificationSource;
+  readonly classifiedAt: Date | null;
+  readonly redactionVerifiedAt: Date | null;
+  readonly createdAt: Date;
+}
+
+export interface ExpenseLineSource {
+  readonly id: string;
+  readonly expenseId: string;
+  readonly date: Date | null;
+  readonly supplier: string | null;
+  readonly documentType: DocumentType | null;
+  readonly documentNumber: string | null;
+  readonly amountMinor: number | null;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+  readonly attachments?: readonly AttachmentSource[];
+}
+
+export interface ExpenseSource {
+  readonly id: string;
+  readonly authorId: string;
+  readonly project: string | null;
+  readonly branch: Branch;
+  readonly status: ExpenseStatus;
+  readonly iban: string | null;
+  readonly totalMinor: number;
+  readonly version: number;
+  readonly expenseContentVersion: number;
+  readonly rejectionReason: string | null;
+  readonly submittedAt: Date | null;
+  readonly approvedAt: Date | null;
+  readonly verifiedAt: Date | null;
+  readonly paidAt: Date | null;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+  readonly author?: {
+    readonly id: string;
+    readonly name: string;
+    readonly email: string;
+  };
+  readonly lines?: readonly ExpenseLineSource[];
+}
+
+export interface AttachmentDto {
+  readonly id: string;
+  readonly expenseLineId: string;
+  readonly originalName: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly sensitivityStatus: AttachmentSensitivityStatus;
+  readonly classificationSource: AttachmentClassificationSource;
+  readonly classifiedAt: string | null;
+  readonly hasVerifiedRedaction: boolean;
+  readonly createdAt: string;
+  readonly downloadUrl: string;
+}
+
+export interface ExpenseLineDto {
+  readonly id: string;
+  readonly expenseId: string;
+  readonly date: string | null;
+  readonly supplier: string | null;
+  readonly documentType: DocumentType | null;
+  readonly documentNumber: string | null;
+  readonly amountMinor: number | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly attachments?: readonly AttachmentDto[];
+}
+
+export interface ExpenseDto {
+  readonly id: string;
+  readonly authorId: string;
+  readonly authorName?: string;
+  readonly project: string | null;
+  readonly branch: Branch;
+  readonly status: ExpenseStatus;
+  /** Present ONLY when `canViewFullIban(viewer, expense)` is true (in-scope FINANCIAR). Omitted otherwise. */
+  readonly iban?: string | null;
+  /** Masked representation (e.g., `RO49 **** 1234`) safe for all authorized viewers. */
+  readonly ibanMasked: string | null;
+  readonly hasIban: boolean;
+  readonly totalMinor: number;
+  readonly version: number;
+  readonly expenseContentVersion: number;
+  readonly rejectionReason: string | null;
+  readonly submittedAt: string | null;
+  readonly approvedAt: string | null;
+  readonly verifiedAt: string | null;
+  readonly paidAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly lines?: readonly ExpenseLineDto[];
+}
+
+function toIsoDateOnly(date: Date | null): string | null {
+  if (!date) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+function toAttachmentDto(att: AttachmentSource): AttachmentDto {
+  // Never expose physical `storageKey` or `redactedStorageKey` to client (E10)
+  return {
+    id: att.id,
+    expenseLineId: att.expenseLineId,
+    originalName: att.originalName,
+    mimeType: att.mimeType,
+    sizeBytes: att.sizeBytes,
+    sensitivityStatus: att.sensitivityStatus,
+    classificationSource: att.classificationSource,
+    classifiedAt: att.classifiedAt ? att.classifiedAt.toISOString() : null,
+    hasVerifiedRedaction: att.redactionVerifiedAt !== null,
+    createdAt: att.createdAt.toISOString(),
+    downloadUrl: `/api/attachments/${encodeURIComponent(att.id)}`,
+  };
+}
+
+function toExpenseLineDto(line: ExpenseLineSource): ExpenseLineDto {
+  return {
+    id: line.id,
+    expenseId: line.expenseId,
+    date: toIsoDateOnly(line.date),
+    supplier: line.supplier,
+    documentType: line.documentType,
+    documentNumber: line.documentNumber,
+    amountMinor: line.amountMinor,
+    createdAt: line.createdAt.toISOString(),
+    updatedAt: line.updatedAt.toISOString(),
+    ...(line.attachments !== undefined
+      ? { attachments: line.attachments.map(toAttachmentDto) }
+      : {}),
+  };
+}
+
+/**
+ * Mandatory single serialization boundary for Expense responses (Technical Errata E07).
+ */
+export function toExpenseDto(expense: ExpenseSource, viewer: AuthenticatedViewer): ExpenseDto {
+  const allowFullIban = canViewFullIban(viewer, expense);
+  const masked = maskIban(expense.iban);
+  const hasIban = Boolean(expense.iban && expense.iban.trim().length > 0);
+
+  const dto: ExpenseDto = {
+    id: expense.id,
+    authorId: expense.authorId,
+    ...(expense.author ? { authorName: expense.author.name } : {}),
+    project: expense.project,
+    branch: expense.branch,
+    status: expense.status,
+    ...(allowFullIban ? { iban: expense.iban } : {}),
+    ibanMasked: masked,
+    hasIban,
+    totalMinor: expense.totalMinor,
+    version: expense.version,
+    expenseContentVersion: expense.expenseContentVersion,
+    rejectionReason: expense.rejectionReason,
+    submittedAt: expense.submittedAt ? expense.submittedAt.toISOString() : null,
+    approvedAt: expense.approvedAt ? expense.approvedAt.toISOString() : null,
+    verifiedAt: expense.verifiedAt ? expense.verifiedAt.toISOString() : null,
+    paidAt: expense.paidAt ? expense.paidAt.toISOString() : null,
+    createdAt: expense.createdAt.toISOString(),
+    updatedAt: expense.updatedAt.toISOString(),
+    ...(expense.lines !== undefined ? { lines: expense.lines.map(toExpenseLineDto) } : {}),
+  };
+
+  return dto;
+}
+
+export interface ViewerSessionDto {
+  readonly id: string;
+  readonly email: string;
+  readonly name: string;
+  readonly branch: Branch | null;
+  readonly roles: readonly ViewerRoleGrant[];
+  readonly roleNames: readonly Role[];
+  readonly volunteerBranches: {
+    readonly allowedBranches: readonly Branch[];
+    readonly autoAssignedBranch: Branch | null;
+    readonly requiresSelection: boolean;
+  };
+}
+
+export function toViewerSessionDto(viewer: AuthenticatedViewer): ViewerSessionDto {
+  const volunteerBranches = resolveVolunteerBranches(viewer);
+  const roleNames = Array.from(new Set(viewer.roles.map((r) => r.role)));
+
+  return {
+    id: viewer.id,
+    email: viewer.email,
+    name: viewer.name,
+    branch: viewer.branch,
+    roles: viewer.roles.map((r) => ({ role: r.role, branch: r.branch })),
+    roleNames,
+    volunteerBranches,
+  };
+}

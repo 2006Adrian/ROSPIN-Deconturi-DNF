@@ -1,0 +1,34 @@
+/**
+ * Server-side feature flags contract (V2 §2.1, Technical Errata §19).
+ *
+ * G0 minimal profile keeps ALL G1/G2 flags disabled (`false`) by default.
+ * Feature flags NEVER weaken RBAC, branch scope, CSRF, or IBAN protections.
+ */
+
+export interface FeatureFlags {
+  readonly OCR_ENABLED: boolean;
+  readonly PDF_EXTRACTION_ENABLED: boolean;
+  readonly DUPLICATE_REVIEW_ENABLED: boolean;
+  readonly PROJECT_BUDGETS_ENABLED: boolean;
+  readonly ADVANCES_ENABLED: boolean;
+  readonly XLSX_EXPORT_ENABLED: boolean;
+  readonly NOTIFICATIONS_ENABLED: boolean;
+}
+
+function parseBooleanFlag(value: string | undefined): boolean {
+  return value?.trim().toLowerCase() === 'true';
+}
+
+export function getFeatureFlags(
+  env: Record<string, string | undefined> = process.env
+): FeatureFlags {
+  return {
+    OCR_ENABLED: parseBooleanFlag(env.OCR_ENABLED),
+    PDF_EXTRACTION_ENABLED: parseBooleanFlag(env.PDF_EXTRACTION_ENABLED),
+    DUPLICATE_REVIEW_ENABLED: parseBooleanFlag(env.DUPLICATE_REVIEW_ENABLED),
+    PROJECT_BUDGETS_ENABLED: parseBooleanFlag(env.PROJECT_BUDGETS_ENABLED),
+    ADVANCES_ENABLED: parseBooleanFlag(env.ADVANCES_ENABLED),
+    XLSX_EXPORT_ENABLED: parseBooleanFlag(env.XLSX_EXPORT_ENABLED),
+    NOTIFICATIONS_ENABLED: parseBooleanFlag(env.NOTIFICATIONS_ENABLED),
+  };
+}

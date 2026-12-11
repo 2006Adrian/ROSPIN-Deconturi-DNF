@@ -1,0 +1,26 @@
+# Dependencies & build
+node_modules/
+.next/
+out/
+dist/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+
+# Environment files (never commit real secrets; keep .env.example)
+.env
+.env.local
+.env.*.local
+
+# Private runtime attachment storage
+storage/
+tmp/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.log
+
+# Untracked local design/archive materials
+docs/assets.rar
+docs/rospin-design-system-research.md

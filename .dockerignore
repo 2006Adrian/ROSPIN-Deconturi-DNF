@@ -1,0 +1,17 @@
+# Prevent host artifacts, local secrets, and host node_modules from entering Docker build context
+.git
+.gitignore
+node_modules
+.next
+coverage
+tsconfig.tsbuildinfo
+.env
+.env.*
+!.env.example
+storage
+docs/assets.rar
+docs/rospin-design-system-research.md
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

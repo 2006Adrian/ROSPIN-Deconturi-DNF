@@ -1,0 +1,284 @@
+// ==============================================================================
+// ROSPIN Platform — Module 3: Deconturi (Prisma Schema — G0 Contract Freeze)
+// Owner: DEV1 (#6 / G0-01) — Exclusive owner of schema & migrations.
+// Post-freeze changes require an explicit CONTRACT_CHANGE / ADR process.
+//
+// Authority hierarchy:
+//   1. Official ROSPIN PDF (pp. 4–5 Common Model — MUST NOT rename)
+//   2. Documented mentor clarifications compatible with PDF
+//   3. V1 Plan (§3.1–3.2)
+//   4. V2 Addendum (§2–3 — G1/G2 models added additively in #18 / #26)
+//   5. Technical Errata (E01, E04, E05, E09, E10)
+// ==============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ------------------------------------------------------------------------------
+// [PDF] Common ROSPIN Platform Enums & Models (pp. 4–5) — EXACT NAMES PRESERVED
+// ------------------------------------------------------------------------------
+
+enum Branch {
+  BUCURESTI
+  CLUJ_NAPOCA
+  TIMISOARA
+  PITESTI
+  BUZAU
+}
+
+enum Role {
+  ADMIN
+  COORDONATOR_FILIALA
+  RESPONSABIL_VOLUNTARI
+  FINANCIAR
+  EDITOR_CURS
+  EDITOR_STIRI
+  STAFF_EVENIMENT
+  VOLUNTAR
+  PARTICIPANT
+}
+
+model User {
+  id        String     @id @default(cuid())
+  email     String     @unique
+  name      String
+  birthDate DateTime?  @db.Date
+  branch    Branch?
+  roles     UserRole[]
+  createdAt DateTime   @default(now())
+
+  // [DECISION] E04 additive synthetic demo marker for <16 parental consent fixture
+  // (never collects real parent name, email, signature, or ID data).
+  syntheticParentalConsentRecorded Boolean @default(false)
+
+  // Relations
+  auditLogs             AuditLog[]                @relation("AuditActor")
+  pointTransactions     PointTransaction[]
+  expenses              Expense[]                 @relation("ExpenseAuthor")
+  classifiedAttachments Attachment[]              @relation("AttachmentClassifier")
+  verifiedRedactions    Attachment[]              @relation("AttachmentRedactionVerifier")
+  generatedDocuments    ExpenseDocumentRevision[] @relation("DocumentGenerator")
+}
+
+model UserRole {
+  id     String  @id @default(cuid())
+  userId String
+  role   Role
+  // null = global role across all five ROSPIN branches ([PDF] p. 4, [DECISION] E15)
+  branch Branch?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role, branch])
+  @@index([userId])
+  @@index([role, branch])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  entity    String
+  entityId  String
+  details   Json
+  createdAt DateTime @default(now())
+
+  actor User @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([entity, entityId])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+}
+
+model PointTransaction {
+  id             String   @id @default(cuid())
+  userId         String
+  points         Int
+  reason         String
+  source         String
+  sourceId       String
+  idempotencyKey String   @unique
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+}
+
+// ------------------------------------------------------------------------------
+// [V1 / DECISION] G0 Domain Enums & Models (Expense, ExpenseLine, Attachment,
+// ExpenseDocument, ExpenseDocumentRevision)
+// ------------------------------------------------------------------------------
+
+// [PDF] p. 7 — EXACT states preserved (never add AI_APPROVED / PARTIALLY_PAID)
+enum ExpenseStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  VERIFIED
+  PAID
+  REJECTED
+}
+
+enum DocumentType {
+  FISCAL_RECEIPT
+  INVOICE
+  RECEIPT
+}
+
+// [DECISION] E01 — Attachment sensitivity classification & access control
+enum AttachmentSensitivityStatus {
+  STANDARD
+  RESTRICTED_SENSITIVE
+  UNCLASSIFIED
+}
+
+enum AttachmentClassificationSource {
+  UPLOADER_ATTESTATION
+  FINANCE_REVIEW
+  DEMO_FIXTURE
+}
+
+// [DECISION] E05 — Numbered PDF registry & VOIDED lifecycle (registry status only)
+enum DocumentLifecycleStatus {
+  ACTIVE
+  VOIDED
+}
+
+enum DocumentRevisionKind {
+  PRE_PAYMENT
+  FINAL
+}
+
+enum DocumentGenerationStatus {
+  VERIFIED
+  PAID
+}
+
+model Expense {
+  id                    String        @id @default(cuid())
+  authorId              String
+  // [V1] String/code compatible with static G0 demo project catalog (ROSDC, Masterclass)
+  // Nullable in DRAFT per [DECISION] E09; validated on submit/resubmit.
+  project               String?
+  // Always non-null, server-assigned per [DECISION] E15
+  branch                Branch
+  status                ExpenseStatus @default(DRAFT)
+  // Nullable in DRAFT per [DECISION] E09; visible in full ONLY to scoped FINANCIAR ([PDF] AC-4)
+  iban                  String?
+  // [PDF] p. 7 — Integer minor units (bani), NEVER float
+  totalMinor            Int           @default(0)
+  // Optimistic locking concurrency token ([V1] §3.3)
+  version               Int           @default(1)
+  // Content revision counter distinct from optimistic-lock version ([DECISION] E05)
+  expenseContentVersion Int           @default(1)
+  rejectionReason       String?
+  submittedAt           DateTime?
+  approvedAt            DateTime?
+  verifiedAt            DateTime?
+  paidAt                DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  author    User              @relation("ExpenseAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  lines     ExpenseLine[]
+  documents ExpenseDocument[]
+
+  @@index([authorId])
+  @@index([branch, status])
+  @@index([project, paidAt])
+}
+
+model ExpenseLine {
+  id             String        @id @default(cuid())
+  expenseId      String
+  // Nullable in DRAFT per [DECISION] E09; required on submit/resubmit
+  date           DateTime?     @db.Date
+  supplier       String?
+  documentType   DocumentType?
+  documentNumber String?
+  // [PDF] p. 7 — Integer minor units (bani), NEVER float
+  amountMinor    Int?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  expense     Expense      @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  attachments Attachment[]
+
+  @@index([expenseId])
+}
+
+model Attachment {
+  id                    String                         @id @default(cuid())
+  expenseLineId         String
+  storageKey            String                         @unique
+  originalName          String
+  mimeType              String
+  sizeBytes             Int
+  sha256                String?
+  // [DECISION] E01 sensitivity classification fields
+  sensitivityStatus     AttachmentSensitivityStatus    @default(UNCLASSIFIED)
+  classificationSource  AttachmentClassificationSource @default(UPLOADER_ATTESTATION)
+  classifiedById        String?
+  classifiedAt          DateTime?
+  redactedStorageKey    String?                        @unique
+  redactedSha256        String?
+  redactionVerifiedById String?
+  redactionVerifiedAt   DateTime?
+  createdAt             DateTime                       @default(now())
+
+  expenseLine         ExpenseLine @relation(fields: [expenseLineId], references: [id], onDelete: Cascade)
+  classifiedBy        User?       @relation("AttachmentClassifier", fields: [classifiedById], references: [id], onDelete: Restrict)
+  redactionVerifiedBy User?       @relation("AttachmentRedactionVerifier", fields: [redactionVerifiedById], references: [id], onDelete: Restrict)
+
+  @@index([expenseLineId])
+  @@index([sha256])
+}
+
+// [DECISION] E05 & E10 — Generated PDFs stored in PostgreSQL bytea, NOT StorageProvider
+model ExpenseDocument {
+  id                    String                  @id @default(cuid())
+  expenseId             String
+  // Allocated from PostgreSQL sequence expense_document_number_seq (never count()+1)
+  documentNumber        String                  @unique
+  expenseContentVersion Int
+  lifecycleStatus       DocumentLifecycleStatus @default(ACTIVE)
+  createdAt             DateTime                @default(now())
+  voidedAt              DateTime?
+  voidReason            String?
+
+  expense   Expense                   @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  revisions ExpenseDocumentRevision[]
+
+  @@index([expenseId])
+  @@index([expenseId, lifecycleStatus])
+}
+
+model ExpenseDocumentRevision {
+  id                            String                   @id @default(cuid())
+  expenseDocumentId             String
+  revision                      Int
+  kind                          DocumentRevisionKind
+  statusAtGeneration            DocumentGenerationStatus
+  expenseRowVersionAtGeneration Int
+  templateVersion               String
+  generatedById                 String
+  generatedAt                   DateTime                 @default(now())
+  // Separate full (FINANCIAR only) and redacted PDF artifacts ([DECISION] E05, E10)
+  fullPdfBytes                  Bytes
+  redactedPdfBytes              Bytes
+  fullSha256                    String
+  redactedSha256                String
+
+  expenseDocument ExpenseDocument @relation(fields: [expenseDocumentId], references: [id], onDelete: Restrict)
+  generatedBy     User            @relation("DocumentGenerator", fields: [generatedById], references: [id], onDelete: Restrict)
+
+  @@unique([expenseDocumentId, revision])
+  @@index([expenseDocumentId])
+}
