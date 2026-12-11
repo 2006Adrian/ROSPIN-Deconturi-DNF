@@ -39,13 +39,18 @@ export function isMaskedIbanPlaceholder(value: string): boolean {
 }
 
 /**
- * Validates demo IBAN format for persistence (fictional/synthetic demo IBANs permitted per V1 §4.3).
- * Accepts 15–34 alphanumeric characters starting with 2 country letters + 2 check digits (e.g., RO00TEST...).
+ * Validates strictly synthetic demo IBAN format for persistence ([V1] §4.3).
+ *
+ * Security / Privacy invariant:
+ * - Rejects real-looking IBANs so genuine bank accounts CANNOT be accepted or persisted in demo mode.
+ * - Requires the explicit `TEST` synthetic bank marker immediately after country + 2 check digits
+ *   (e.g. `RO00TEST0000000000001234`, `RO49TEST0000000000001234`).
+ * - Total normalized length: 15–34 alphanumeric characters (`RO` must be exactly 24 characters).
  */
 export function isValidDemoIbanFormat(value: string): boolean {
   const compact = normalizeIban(value);
   if (compact.length < 15 || compact.length > 34) return false;
-  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) return false;
+  if (!/^[A-Z]{2}\d{2}TEST[A-Z0-9]{7,26}$/.test(compact)) return false;
   if (compact.startsWith('RO') && compact.length !== 24) return false;
   return true;
 }

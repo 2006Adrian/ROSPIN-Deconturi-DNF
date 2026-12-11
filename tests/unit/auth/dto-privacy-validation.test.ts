@@ -11,11 +11,18 @@ import type { AuthenticatedViewer } from '@/modules/auth/types';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
 import { toExpenseDto, type ExpenseSource } from '@/shared/dto/expense-dto';
 import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
+import { isValidDemoIbanFormat } from '@/shared/privacy/iban-mask';
 import {
-  SubmitExpenseInputSchema,
+  DEFAULT_MAX_UPLOAD_SIZE_BYTES,
+  MAX_EXPENSE_TOTAL_MINOR,
+  MAX_LINE_AMOUNT_MINOR,
+  PG_INT4_MAX,
+  WorkflowActionInputSchema,
   parseDraftExpenseInput,
   parseExpensePatchInput,
   parseRejectExpenseInput,
+  sumExpenseLinesMinor,
+  validatePersistedExpenseForSubmit,
 } from '@/shared/validation/expense-schemas';
 
 function makeViewer(
@@ -80,6 +87,50 @@ const SAMPLE_EXPENSE: ExpenseSource = {
   ],
 };
 
+function makeValidPersistedSubmitSnapshot() {
+  return {
+    id: 'exp-submit-1',
+    authorId: 'vol-cj',
+    project: 'ROSDC',
+    branch: Branch.CLUJ_NAPOCA,
+    iban: 'RO00TEST0000000000001234',
+    lines: [
+      {
+        id: 'l-1',
+        date: '2026-12-10',
+        supplier: 'Magazin Demo SRL',
+        documentType: DocumentType.FISCAL_RECEIPT,
+        documentNumber: 'BF-42',
+        amountMinor: 4550,
+        attachments: [
+          {
+            id: 'att-1',
+            mimeType: 'image/png',
+            sizeBytes: 1024,
+            sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+          },
+        ],
+      },
+      {
+        id: 'l-2',
+        date: '2026-12-10',
+        supplier: 'Transport Demo SA',
+        documentType: DocumentType.INVOICE,
+        documentNumber: 'FAC-104',
+        amountMinor: 10450,
+        attachments: [
+          {
+            id: 'att-2',
+            mimeType: 'application/pdf',
+            sizeBytes: 2048,
+            sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+          },
+        ],
+      },
+    ],
+  };
+}
+
 describe('G0-02 Unified DTO Boundary (Technical Errata E07 & AC-4)', () => {
   it('returns full IBAN ONLY for authorized in-scope FINANCIAR and masks/omits it for all other roles', () => {
     const finCluj = makeViewer('fin-cj', [{ role: Role.FINANCIAR, branch: Branch.CLUJ_NAPOCA }]);
@@ -112,7 +163,33 @@ describe('G0-02 Unified DTO Boundary (Technical Errata E07 & AC-4)', () => {
   });
 });
 
-describe('G0-02 PATCH IBAN 5-Case Semantics (Technical Errata E07)', () => {
+describe('G0-02 Synthetic Demo IBAN Restriction (V1 §4.3) & PATCH 5-Case Semantics (E07)', () => {
+  it('accepts clearly synthetic TEST demo IBANs and strictly rejects real-looking IBANs', () => {
+    const validSynthetic = [
+      'RO00TEST0000000000001234',
+      'RO49 TEST 0000 0000 0000 1234',
+      'RO99-TEST-0000-0000-0000-9999',
+      'DE00TEST00000000001234',
+    ];
+    for (const iban of validSynthetic) {
+      expect(isValidDemoIbanFormat(iban)).toBe(true);
+    }
+
+    const realLookingIbans = [
+      'DE89 3704 0044 0532 0130 00',
+      'RO49 AAAA 1B31 0075 9384 0000',
+      'RO66 BACX 0000 0012 3456 7890',
+      'GB82 WEST 1234 5698 7654 32',
+      'RO00 ABCD 0000 0000 0000 1234',
+      'RO00TEST0000', // too short for RO (must be 24)
+    ];
+    for (const realIban of realLookingIbans) {
+      expect(isValidDemoIbanFormat(realIban)).toBe(false);
+      expect(() => parseDraftExpenseInput({ iban: realIban })).toThrow(AppError);
+      expect(() => parseExpensePatchInput({ version: 1, iban: realIban })).toThrow(AppError);
+    }
+  });
+
   it('handles omitted iban (PRESERVE), replacement (REPLACE), and null (CLEAR)', () => {
     const omitted = parseExpensePatchInput({ version: 1, project: 'ROSDC' });
     expect(omitted.ibanAction).toEqual({ kind: 'PRESERVE' });
@@ -166,44 +243,103 @@ describe('G0-02 PATCH IBAN 5-Case Semantics (Technical Errata E07)', () => {
   });
 });
 
-describe('G0-02 Partial DRAFT vs Complete Submit Validation (E09) & IBAN-in-Free-Text (E06)', () => {
+describe('G0-02 Monetary Overflow Bounds (V1 §3.3 & §13.2)', () => {
+  it('keeps single-line and aggregate bounds strictly below PostgreSQL INT4 max (2,147,483,647)', () => {
+    expect(MAX_LINE_AMOUNT_MINOR).toBeLessThan(PG_INT4_MAX);
+    expect(MAX_EXPENSE_TOTAL_MINOR).toBeLessThan(PG_INT4_MAX);
+    expect(sumExpenseLinesMinor([4550, 10450])).toBe(15000);
+    expect(sumExpenseLinesMinor([MAX_LINE_AMOUNT_MINOR, MAX_LINE_AMOUNT_MINOR])).toBe(
+      MAX_EXPENSE_TOTAL_MINOR
+    );
+  });
+
+  it('rejects single-line amounts above MAX_LINE_AMOUNT_MINOR or PG_INT4_MAX', () => {
+    for (const badAmount of [
+      0,
+      -100,
+      12.5,
+      MAX_LINE_AMOUNT_MINOR + 1,
+      PG_INT4_MAX + 1,
+      10_000_000_000,
+    ]) {
+      expect(() => sumExpenseLinesMinor([badAmount])).toThrow(AppError);
+      expect(() => parseDraftExpenseInput({ lines: [{ amountMinor: badAmount }] })).toThrow(
+        AppError
+      );
+    }
+  });
+
+  it('rejects aggregate multi-line overflow even when every individual line is valid', () => {
+    // 3 lines of 800,000,000 bani = 2,400,000,000 > MAX_EXPENSE_TOTAL_MINOR (and > PG_INT4_MAX)
+    const overflowingLines = [800_000_000, 800_000_000, 800_000_000];
+    expect(() => sumExpenseLinesMinor(overflowingLines)).toThrow(AppError);
+    expect(() =>
+      parseDraftExpenseInput({
+        lines: overflowingLines.map((amountMinor) => ({ amountMinor })),
+      })
+    ).toThrow(AppError);
+
+    const snapshot = makeValidPersistedSubmitSnapshot();
+    snapshot.lines = overflowingLines.map((amountMinor, idx) => ({
+      id: `l-${idx}`,
+      date: '2026-12-10',
+      supplier: 'Furnizor Demo SRL',
+      documentType: DocumentType.INVOICE,
+      documentNumber: `FAC-${idx}`,
+      amountMinor,
+      attachments: [
+        {
+          id: `att-${idx}`,
+          mimeType: 'application/pdf' as const,
+          sizeBytes: 1024,
+          sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+        },
+      ],
+    }));
+
+    try {
+      validatePersistedExpenseForSubmit(snapshot);
+      expect.fail('Expected aggregate overflow to throw 422 EXPENSE_INCOMPLETE');
+    } catch (err) {
+      expect(err).toBeInstanceOf(AppError);
+      expect((err as AppError).status).toBe(422);
+      expect((err as AppError).code).toBe(ERROR_CODES.EXPENSE_INCOMPLETE);
+    }
+  });
+});
+
+describe('G0-02 Partial DRAFT vs Server-Authoritative Submit Snapshot (E09) & IBAN-in-Free-Text (E06)', () => {
   it('allows partial DRAFT with zero lines, no IBAN, and no project', () => {
     const draft = parseDraftExpenseInput({});
     expect(draft).toEqual({});
   });
 
-  it('validates SubmitExpenseInput strictly against static G0 project catalog', () => {
-    const valid = SubmitExpenseInputSchema.safeParse({
-      project: 'ROSDC',
-      branch: Branch.CLUJ_NAPOCA,
-      iban: 'RO00TEST0000000000001234',
-      lines: [
-        {
-          id: 'l-1',
-          date: '2026-12-10',
-          supplier: 'Magazin Demo SRL',
-          documentType: DocumentType.FISCAL_RECEIPT,
-          documentNumber: 'BF-42',
-          amountMinor: 4550,
-          attachmentCount: 1,
-        },
-        {
-          id: 'l-2',
-          date: '2026-12-10',
-          supplier: 'Transport Demo SA',
-          documentType: DocumentType.INVOICE,
-          documentNumber: 'FAC-104',
-          amountMinor: 10450,
-          attachmentCount: 1,
-        },
-      ],
-    });
-    expect(valid.success).toBe(true);
+  it('rejects client attempts to spoof attachmentCount, lines, branch, or totalMinor on submit HTTP payload', () => {
+    expect(WorkflowActionInputSchema.safeParse({ version: 1 }).success).toBe(true);
+    expect(WorkflowActionInputSchema.safeParse({ version: 1, attachmentCount: 1 }).success).toBe(
+      false
+    );
+    expect(
+      WorkflowActionInputSchema.safeParse({ version: 1, branch: Branch.BUCURESTI }).success
+    ).toBe(false);
+    expect(WorkflowActionInputSchema.safeParse({ version: 1, totalMinor: 15000 }).success).toBe(
+      false
+    );
+    expect(WorkflowActionInputSchema.safeParse({ version: 1, lines: [] }).success).toBe(false);
+  });
 
-    const unknownProject = SubmitExpenseInputSchema.safeParse({
-      project: 'NON_EXISTENT_PROJECT',
-      branch: Branch.CLUJ_NAPOCA,
-      iban: 'RO00TEST0000000000001234',
+  it('validates persisted PostgreSQL expense snapshot strictly (attachments, MIME, size, static G0 project, synthetic IBAN)', () => {
+    const valid = validatePersistedExpenseForSubmit(makeValidPersistedSubmitSnapshot());
+    expect(valid.totalMinor).toBe(15000);
+
+    // Line with zero persisted attachments -> 422 EXPENSE_INCOMPLETE
+    const noAttachments = makeValidPersistedSubmitSnapshot();
+    noAttachments.lines[0]!.attachments = [];
+    expect(() => validatePersistedExpenseForSubmit(noAttachments)).toThrow(AppError);
+
+    // Spoofed attachmentCount field without real attachments -> rejected by strict schema
+    const spoofedCount = {
+      ...makeValidPersistedSubmitSnapshot(),
       lines: [
         {
           id: 'l-1',
@@ -215,8 +351,33 @@ describe('G0-02 Partial DRAFT vs Complete Submit Validation (E09) & IBAN-in-Free
           attachmentCount: 1,
         },
       ],
-    });
-    expect(unknownProject.success).toBe(false);
+    };
+    expect(() => validatePersistedExpenseForSubmit(spoofedCount)).toThrow(AppError);
+
+    // Unsupported MIME type (e.g. SVG) -> rejected
+    const badMime = makeValidPersistedSubmitSnapshot();
+    badMime.lines[0]!.attachments[0] = {
+      id: 'att-svg',
+      mimeType: 'image/svg+xml' as 'image/png',
+      sizeBytes: 512,
+      sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+    };
+    expect(() => validatePersistedExpenseForSubmit(badMime)).toThrow(AppError);
+
+    // Oversized attachment -> rejected
+    const oversized = makeValidPersistedSubmitSnapshot();
+    oversized.lines[0]!.attachments[0]!.sizeBytes = DEFAULT_MAX_UPLOAD_SIZE_BYTES + 1;
+    expect(() => validatePersistedExpenseForSubmit(oversized)).toThrow(AppError);
+
+    // Unknown project -> rejected
+    const unknownProject = makeValidPersistedSubmitSnapshot();
+    unknownProject.project = 'NON_EXISTENT_PROJECT';
+    expect(() => validatePersistedExpenseForSubmit(unknownProject)).toThrow(AppError);
+
+    // Real-looking IBAN -> rejected
+    const realIban = makeValidPersistedSubmitSnapshot();
+    realIban.iban = 'RO66BACX0000001234567890';
+    expect(() => validatePersistedExpenseForSubmit(realIban)).toThrow(AppError);
   });
 
   it('detects synthetic MOD-97 IBAN, invalid-checksum RO BBAN, spaced/hyphenated IBAN, and fixtures in rejectionReason (E06)', () => {

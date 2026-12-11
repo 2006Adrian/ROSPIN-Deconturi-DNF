@@ -130,10 +130,15 @@ export function assertCanDeleteDraftExpense(
 }
 
 /**
- * Enforces workflow transition authorization including strict AC-3 anti-self-approval.
+ * Enforces workflow transition authorization AND expected state preconditions (defense-in-depth),
+ * including strict AC-3 anti-self-approval.
  *
- * Self-approval check (`actorId === expense.authorId`) runs BEFORE role checks on
- * approve / verify / pay / reject so dual-role or ADMIN users NEVER bypass AC-3.
+ * Evaluation order:
+ * 1. Resource visibility (`404 RESOURCE_NOT_FOUND` for out-of-scope resources).
+ * 2. Self-approval prohibition (`403 SELF_APPROVAL_FORBIDDEN`) BEFORE role/state checks on
+ *    approve / verify / pay / reject so dual-role or ADMIN authors NEVER bypass AC-3.
+ * 3. Role + branch-scope authorization (`403 FORBIDDEN`).
+ * 4. Expected state transition precondition (`409 CONFLICT`; `PAID` is strictly terminal).
  */
 export function assertCanTransitionExpense(
   viewer: AuthenticatedViewer,
@@ -151,6 +156,13 @@ export function assertCanTransitionExpense(
         403,
         ERROR_CODES.FORBIDDEN,
         'Este necesar rolul VOLUNTAR în filiala decontului pentru depunere.'
+      );
+    }
+    if (expense.status !== ExpenseStatus.DRAFT && expense.status !== ExpenseStatus.REJECTED) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        'Decontul poate fi depus sau retrimis numai din starea DRAFT sau REJECTED.'
       );
     }
     return;
@@ -173,15 +185,47 @@ export function assertCanTransitionExpense(
         'Este necesar rolul COORDONATOR_FILIALA în filiala decontului pentru aprobare.'
       );
     }
+    if (expense.status !== ExpenseStatus.SUBMITTED) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        'Decontul poate fi aprobat numai din starea SUBMITTED.'
+      );
+    }
     return;
   }
 
-  if (action === 'verify' || action === 'pay') {
+  if (action === 'verify') {
     if (!canAccessBranchForRole(viewer, Role.FINANCIAR, expense.branch)) {
       throw new AppError(
         403,
         ERROR_CODES.FORBIDDEN,
-        'Este necesar rolul FINANCIAR în filiala decontului pentru această acțiune.'
+        'Este necesar rolul FINANCIAR în filiala decontului pentru verificare.'
+      );
+    }
+    if (expense.status !== ExpenseStatus.APPROVED) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        'Decontul poate fi verificat numai din starea APPROVED.'
+      );
+    }
+    return;
+  }
+
+  if (action === 'pay') {
+    if (!canAccessBranchForRole(viewer, Role.FINANCIAR, expense.branch)) {
+      throw new AppError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        'Este necesar rolul FINANCIAR în filiala decontului pentru marcarea ca plătit.'
+      );
+    }
+    if (expense.status !== ExpenseStatus.VERIFIED) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        'Decontul poate fi marcat ca plătit numai din starea VERIFIED.'
       );
     }
     return;

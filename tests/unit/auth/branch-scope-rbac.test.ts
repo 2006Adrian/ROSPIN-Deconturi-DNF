@@ -231,6 +231,8 @@ describe('G0-02 RBAC Matrix, AC-3 Self-Approval & AC-4 IBAN Boundaries', () => {
 
     // Edit/delete boundaries
     const clujDraft: ExpenseAuthTarget = { ...clujSubmitted, status: ExpenseStatus.DRAFT };
+    const clujRejected: ExpenseAuthTarget = { ...clujSubmitted, status: ExpenseStatus.REJECTED };
+    const clujPaid: ExpenseAuthTarget = { ...clujSubmitted, status: ExpenseStatus.PAID };
     expect(() => assertCanEditExpense(volCluj, clujDraft)).not.toThrow();
     expect(() => assertCanDeleteDraftExpense(volCluj, clujDraft)).not.toThrow();
     expectAppError(() => assertCanEditExpense(volCluj, clujSubmitted), 409, ERROR_CODES.CONFLICT);
@@ -240,5 +242,55 @@ describe('G0-02 RBAC Matrix, AC-3 Self-Approval & AC-4 IBAN Boundaries', () => {
       ERROR_CODES.CONFLICT
     );
     expectAppError(() => assertCanEditExpense(coordCluj, clujDraft), 403, ERROR_CODES.FORBIDDEN);
+
+    // State preconditions (defense-in-depth) and PAID terminality
+    expect(() => assertCanTransitionExpense(volCluj, clujDraft, 'submit')).not.toThrow();
+    expect(() => assertCanTransitionExpense(volCluj, clujRejected, 'submit')).not.toThrow();
+    expectAppError(
+      () => assertCanTransitionExpense(volCluj, clujSubmitted, 'submit'),
+      409,
+      ERROR_CODES.CONFLICT
+    );
+    expectAppError(
+      () => assertCanTransitionExpense(coordCluj, clujDraft, 'approve'),
+      409,
+      ERROR_CODES.CONFLICT
+    );
+    expectAppError(
+      () => assertCanTransitionExpense(finCluj, clujSubmitted, 'verify'),
+      409,
+      ERROR_CODES.CONFLICT
+    );
+    expectAppError(
+      () => assertCanTransitionExpense(finCluj, clujApproved, 'pay'),
+      409,
+      ERROR_CODES.CONFLICT
+    );
+    // PAID is strictly terminal for every actor and action
+    expectAppError(
+      () => assertCanTransitionExpense(volCluj, clujPaid, 'submit'),
+      409,
+      ERROR_CODES.CONFLICT
+    );
+    expectAppError(
+      () => assertCanTransitionExpense(coordCluj, clujPaid, 'approve'),
+      409,
+      ERROR_CODES.CONFLICT
+    );
+    expectAppError(
+      () => assertCanTransitionExpense(finCluj, clujPaid, 'verify'),
+      409,
+      ERROR_CODES.CONFLICT
+    );
+    expectAppError(
+      () => assertCanTransitionExpense(finCluj, clujPaid, 'pay'),
+      409,
+      ERROR_CODES.CONFLICT
+    );
+    expectAppError(
+      () => assertCanTransitionExpense(finCluj, clujPaid, 'reject'),
+      409,
+      ERROR_CODES.CONFLICT
+    );
   });
 });

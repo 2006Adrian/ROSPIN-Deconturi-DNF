@@ -3,12 +3,14 @@
  *
  * Enforces:
  * - [PDF] p. 2: Server-side Zod validation for every input.
+ * - [V1] §3.3 & §13.2: Integer minor units consistent with PostgreSQL 32-bit `INT4` (no overflow).
+ * - [V1] §4.3: Strictly synthetic `TEST` demo IBANs only (real IBANs rejected).
  * - [DECISION] E06: Free-text IBAN rejection (`SENSITIVE_DATA_FORBIDDEN_IN_TEXT`) on `rejectionReason`.
  * - [DECISION] E07: Exact 5-case PATCH IBAN semantics (`IBAN_EMPTY`, `IBAN_MASKED_PLACEHOLDER_NOT_ACCEPTED`).
- * - [DECISION] E09: Partial `DRAFT` saves vs complete `submit`/`resubmit` validation against static G0 projects.
+ * - [DECISION] E09: Partial `DRAFT` saves vs server-authoritative PostgreSQL snapshot validation on `submit`/`resubmit`.
  */
 
-import { Branch, DocumentType } from '@prisma/client';
+import { AttachmentSensitivityStatus, Branch, DocumentType } from '@prisma/client';
 import { z } from 'zod';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
 import { isValidG0ProjectCode } from '@/shared/contracts/projects';
@@ -19,11 +21,40 @@ import {
   normalizeIban,
 } from '@/shared/privacy/iban-mask';
 
-/** Technical safe upper bound for a single line or expense total in bani (100,000,000.00 RON). */
-export const MAX_AMOUNT_MINOR = 10_000_000_000;
+/** PostgreSQL signed 32-bit INT4 maximum (Prisma `Int` upper bound). */
+export const PG_INT4_MAX = 2_147_483_647;
+
+/** Maximum number of expense lines per expense. */
+export const MAX_EXPENSE_LINES = 100;
+
+/**
+ * Technical safe upper bound for a single line in bani (10,000,000.00 RON).
+ * Strictly below PostgreSQL INT4 max (`2,147,483,647`).
+ */
+export const MAX_LINE_AMOUNT_MINOR = 1_000_000_000;
+
+/**
+ * Technical safe upper bound for the aggregate expense total in bani (20,000,000.00 RON).
+ * Strictly below PostgreSQL INT4 max (`2,147,483,647`) so multi-line sums can never overflow DB `Int`.
+ */
+export const MAX_EXPENSE_TOTAL_MINOR = 2_000_000_000;
+
+/** Alias for single-line upper bound (kept for contract clarity). */
+export const MAX_AMOUNT_MINOR = MAX_LINE_AMOUNT_MINOR;
+
+/** Allowed attachment MIME types per [PDF] p. 7 & [V1] §6 (SVG/HTML/executables blocked). */
+export const ALLOWED_ATTACHMENT_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'application/pdf',
+] as const;
+
+export const DEFAULT_MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024; // 10 MiB
 
 export const BranchSchema = z.nativeEnum(Branch);
 export const DocumentTypeSchema = z.nativeEnum(DocumentType);
+export const AttachmentSensitivityStatusSchema = z.nativeEnum(AttachmentSensitivityStatus);
+export const AllowedAttachmentMimeTypeSchema = z.enum(ALLOWED_ATTACHMENT_MIME_TYPES);
 
 export const SessionLoginInputSchema = z
   .object({
@@ -34,7 +65,33 @@ export const SessionLoginInputSchema = z
 export type SessionLoginInput = z.infer<typeof SessionLoginInputSchema>;
 
 /**
- * Validated IBAN field helper enforcing E07 semantics when provided as a non-null string.
+ * Sums integer line amounts safely and enforces the PostgreSQL `INT4`-safe aggregate limit.
+ * Never uses floating-point arithmetic.
+ */
+export function sumExpenseLinesMinor(amounts: readonly number[]): number {
+  let total = 0;
+  for (const amount of amounts) {
+    if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_LINE_AMOUNT_MINOR) {
+      throw new AppError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        `Suma liniei trebuie să fie un întreg între 1 și ${MAX_LINE_AMOUNT_MINOR} bani.`
+      );
+    }
+    total += amount;
+    if (total > MAX_EXPENSE_TOTAL_MINOR) {
+      throw new AppError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        `Totalul decontului depășește limita tehnică admisă (${MAX_EXPENSE_TOTAL_MINOR} bani).`
+      );
+    }
+  }
+  return total;
+}
+
+/**
+ * Validated IBAN field helper enforcing E07 semantics + V1 §4.3 synthetic-only demo IBAN rule.
  */
 function validateProvidedIbanString(raw: string): string {
   if (raw.trim().length === 0) {
@@ -51,7 +108,7 @@ function validateProvidedIbanString(raw: string): string {
     throw new AppError(
       400,
       ERROR_CODES.VALIDATION_ERROR,
-      'Format IBAN invalid pentru mediul demo.'
+      'În mediul demo sunt acceptate exclusiv IBAN-uri evident fictive cu markerul TEST (ex: RO00TEST0000000000001234).'
     );
   }
   return normalizeIban(raw);
@@ -76,7 +133,7 @@ export const DraftExpenseLineInputSchema = z
       .number()
       .int('Suma trebuie să fie un număr întreg de bani')
       .positive('Suma trebuie să fie strict pozitivă')
-      .max(MAX_AMOUNT_MINOR)
+      .max(MAX_LINE_AMOUNT_MINOR, `Suma liniei nu poate depăși ${MAX_LINE_AMOUNT_MINOR} bani`)
       .nullable()
       .optional(),
   })
@@ -94,9 +151,26 @@ export const DraftExpenseInputSchema = z
       .optional(),
     branch: BranchSchema.optional(),
     iban: z.string().nullable().optional(),
-    lines: z.array(DraftExpenseLineInputSchema).max(100).optional(),
+    lines: z.array(DraftExpenseLineInputSchema).max(MAX_EXPENSE_LINES).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (!data.lines) return;
+    let total = 0;
+    for (const line of data.lines) {
+      if (typeof line.amountMinor === 'number') {
+        total += line.amountMinor;
+        if (total > MAX_EXPENSE_TOTAL_MINOR) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['lines'],
+            message: `Totalul cumulat al liniilor depășește limita tehnică admisă (${MAX_EXPENSE_TOTAL_MINOR} bani).`,
+          });
+          return;
+        }
+      }
+    }
+  });
 
 export type DraftExpenseInput = z.infer<typeof DraftExpenseInputSchema>;
 
@@ -117,7 +191,7 @@ export function parseDraftExpenseInput(raw: unknown): DraftExpenseInput {
 /**
  * [DECISION] E07 — Exact 5-case PATCH IBAN contract:
  * 1. `iban` property absent (`undefined`) -> preserve existing DB value
- * 2. `iban: "..."` non-empty -> validate and replace
+ * 2. `iban: "..."` non-empty -> validate (synthetic demo IBAN only) and replace
  * 3. `iban: null` -> clear in DRAFT/REJECTED
  * 4. `iban: ""` or whitespace -> 400 IBAN_EMPTY
  * 5. Masked placeholder (e.g. `RO49 **** 1234`) -> 400 IBAN_MASKED_PLACEHOLDER_NOT_ACCEPTED
@@ -182,49 +256,126 @@ export function parseExpensePatchInput(raw: unknown): ParsedExpensePatchInput {
 }
 
 /**
- * [DECISION] E09 — Full Submit / Resubmit validation schema.
- * Validates against the static fictional G0 demo project catalog (`ROSDC`, `MASTERCLASS`, `ROSPIN_ACADEMY`).
+ * [DECISION] E09 — Server-authoritative PostgreSQL snapshot validation for `submit` / `resubmit`.
+ *
+ * IMPORTANT SECURITY BOUNDARY:
+ * - NEVER apply this schema directly to an untrusted client HTTP body.
+ * - Client HTTP requests to `POST /api/expenses/:id/submit` MUST be parsed with `WorkflowActionInputSchema`
+ *   (`{ version }` only).
+ * - The workflow service loads the persisted `Expense`, its `ExpenseLine[]`, and each line's actual
+ *   persisted `Attachment[]` from PostgreSQL inside the transaction, then validates that DB snapshot
+ *   with `validatePersistedExpenseForSubmit()`.
+ * - `branch` comes strictly from the persisted authorized expense, and attachment completeness is
+ *   derived strictly from persisted `Attachment` rows (valid MIME type, size bounds, classification).
  */
-export const SubmitExpenseLineSchema = z
-  .object({
-    id: z.string().min(1),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data documentului este obligatorie'),
-    supplier: z.string().trim().min(1, 'Furnizorul este obligatoriu').max(200),
-    documentType: DocumentTypeSchema,
-    documentNumber: z.string().trim().min(1, 'Numărul documentului este obligatoriu').max(100),
-    amountMinor: z
-      .number()
-      .int('Suma trebuie să fie un număr întreg de bani')
-      .positive('Suma trebuie să fie strict pozitivă')
-      .max(MAX_AMOUNT_MINOR),
-    attachmentCount: z
-      .number()
-      .int()
-      .min(1, 'Fiecare linie necesită cel puțin un document justificativ'),
-  })
-  .strict();
+export function buildPersistedSubmitExpenseSnapshotSchema(
+  maxUploadSizeBytes: number = DEFAULT_MAX_UPLOAD_SIZE_BYTES
+) {
+  const attachmentSchema = z
+    .object({
+      id: z.string().min(1),
+      mimeType: AllowedAttachmentMimeTypeSchema,
+      sizeBytes: z
+        .number()
+        .int('Dimensiunea fișierului trebuie să fie un întreg pozitiv')
+        .positive('Fișierul atașat nu poate fi gol')
+        .max(maxUploadSizeBytes, `Fișierul depășește limita de ${maxUploadSizeBytes} octeți`),
+      sensitivityStatus: AttachmentSensitivityStatusSchema,
+    })
+    .strict();
 
-export const SubmitExpenseInputSchema = z
-  .object({
-    project: z
-      .string()
-      .trim()
-      .min(1, 'Proiectul este obligatoriu')
-      .refine((v) => isValidG0ProjectCode(v), 'Proiectul nu este valid în catalogul demo G0'),
-    branch: BranchSchema,
-    iban: z
-      .string()
-      .trim()
-      .min(1, 'IBAN-ul este obligatoriu')
-      .refine((v) => !isMaskedIbanPlaceholder(v), 'IBAN-ul nu poate fi un placeholder mascat')
-      .refine((v) => isValidDemoIbanFormat(v), 'Format IBAN invalid pentru mediul demo'),
-    lines: z
-      .array(SubmitExpenseLineSchema)
-      .min(1, 'Decontul trebuie să conțină cel puțin o linie de cheltuială'),
-  })
-  .strict();
+  const lineSchema = z
+    .object({
+      id: z.string().min(1),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data documentului este obligatorie'),
+      supplier: z.string().trim().min(1, 'Furnizorul este obligatoriu').max(200),
+      documentType: DocumentTypeSchema,
+      documentNumber: z.string().trim().min(1, 'Numărul documentului este obligatoriu').max(100),
+      amountMinor: z
+        .number()
+        .int('Suma trebuie să fie un număr întreg de bani')
+        .positive('Suma trebuie să fie strict pozitivă')
+        .max(MAX_LINE_AMOUNT_MINOR, `Suma liniei nu poate depăși ${MAX_LINE_AMOUNT_MINOR} bani`),
+      attachments: z
+        .array(attachmentSchema)
+        .min(1, 'Fiecare linie necesită cel puțin un document justificativ încărcat în sistem'),
+    })
+    .strict();
 
-export type SubmitExpenseInput = z.infer<typeof SubmitExpenseInputSchema>;
+  return z
+    .object({
+      id: z.string().min(1),
+      authorId: z.string().min(1),
+      project: z
+        .string()
+        .trim()
+        .min(1, 'Proiectul este obligatoriu')
+        .refine((v) => isValidG0ProjectCode(v), 'Proiectul nu este valid în catalogul demo G0'),
+      branch: BranchSchema,
+      iban: z
+        .string()
+        .trim()
+        .min(1, 'IBAN-ul este obligatoriu')
+        .refine((v) => !isMaskedIbanPlaceholder(v), 'IBAN-ul nu poate fi un placeholder mascat')
+        .refine(
+          (v) => isValidDemoIbanFormat(v),
+          'IBAN-ul trebuie să respecte formatul sintetic demo (cu markerul TEST)'
+        ),
+      lines: z
+        .array(lineSchema)
+        .min(1, 'Decontul trebuie să conțină cel puțin o linie de cheltuială')
+        .max(MAX_EXPENSE_LINES, `Decontul nu poate depăși ${MAX_EXPENSE_LINES} linii`),
+    })
+    .strict()
+    .superRefine((data, ctx) => {
+      let total = 0;
+      for (const line of data.lines) {
+        total += line.amountMinor;
+        if (total > MAX_EXPENSE_TOTAL_MINOR) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['lines'],
+            message: `Totalul cumulat al decontului depășește limita tehnică admisă (${MAX_EXPENSE_TOTAL_MINOR} bani).`,
+          });
+          return;
+        }
+      }
+    });
+}
+
+export const PersistedSubmitExpenseSnapshotSchema = buildPersistedSubmitExpenseSnapshotSchema();
+
+export type PersistedSubmitExpenseSnapshot = z.infer<typeof PersistedSubmitExpenseSnapshotSchema>;
+
+/**
+ * Validates a PostgreSQL-loaded expense snapshot before `DRAFT`/`REJECTED -> SUBMITTED` transition.
+ * Throws `422 EXPENSE_INCOMPLETE` with structured non-sensitive issues when incomplete or invalid.
+ */
+export function validatePersistedExpenseForSubmit(
+  snapshot: unknown,
+  options: { maxUploadSizeBytes?: number } = {}
+): { readonly snapshot: PersistedSubmitExpenseSnapshot; readonly totalMinor: number } {
+  const schema =
+    options.maxUploadSizeBytes !== undefined
+      ? buildPersistedSubmitExpenseSnapshotSchema(options.maxUploadSizeBytes)
+      : PersistedSubmitExpenseSnapshotSchema;
+
+  const parsed = schema.safeParse(snapshot);
+  if (!parsed.success) {
+    throw new AppError(
+      422,
+      ERROR_CODES.EXPENSE_INCOMPLETE,
+      'Decontul este incomplet sau conține date invalide pentru depunere.',
+      { issues: parsed.error.issues }
+    );
+  }
+
+  const totalMinor = sumExpenseLinesMinor(parsed.data.lines.map((line) => line.amountMinor));
+  return {
+    snapshot: parsed.data,
+    totalMinor,
+  };
+}
 
 /**
  * [PDF] p. 7 & [DECISION] E06 — Rejection input (mandatory non-trivial reason, free-text IBAN forbidden).
@@ -253,6 +404,10 @@ export function parseRejectExpenseInput(raw: unknown): RejectExpenseInput {
   return parsed.data;
 }
 
+/**
+ * Client HTTP body schema for `submit`, `approve`, `verify`, and `pay`.
+ * Strictly accepts ONLY `{ version }` so clients can never spoof lines, attachments, branch, or totals.
+ */
 export const WorkflowActionInputSchema = z
   .object({
     version: z.number().int().positive(),

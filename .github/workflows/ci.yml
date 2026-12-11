@@ -85,3 +85,46 @@ jobs:
 
       - name: Next.js production build
         run: npm run build
+
+  docker-smoke:
+    name: Docker Compose startup smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and start stack via docker compose up --build
+        run: docker compose up -d --build
+
+      - name: Verify container startup, migrations, seed, CSRF and session endpoints
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3000/api/csrf >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+
+          COOKIE_JAR=$(mktemp)
+          CSRF_JSON=$(curl -fsS -c "$COOKIE_JAR" http://localhost:3000/api/csrf)
+          CSRF_TOKEN=$(node -e "const d = JSON.parse(process.argv[1]); if (!d.token) process.exit(1); console.log(d.token);" "$CSRF_JSON")
+
+          curl -fsS -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
+            -X POST http://localhost:3000/api/session \
+            -H "Content-Type: application/json" \
+            -H "X-CSRF-Token: $CSRF_TOKEN" \
+            -d '{"seedUserId":"seed-user-dual-cluj"}' >/dev/null
+
+          SESSION_JSON=$(curl -fsS -b "$COOKIE_JAR" http://localhost:3000/api/session)
+          node -e "const d = JSON.parse(process.argv[1]); if (d.user?.id !== 'seed-user-dual-cluj') { console.error('Unexpected session payload:', d); process.exit(1); }" "$SESSION_JSON"
+          rm -f "$COOKIE_JAR"
+          echo "Docker Compose smoke test passed: migrations, seed, CSRF, and session verified."
+
+      - name: Dump Docker Compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v

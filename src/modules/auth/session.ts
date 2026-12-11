@@ -17,12 +17,23 @@ import type { AuthenticatedViewer, SessionTokenPayload } from './types';
 export const SESSION_COOKIE_NAME = 'rospin_session';
 
 const DEFAULT_DEMO_SECRET = 'local-demo-only-session-secret-change-me-32chars';
+const MIN_SESSION_SECRET_LENGTH = 32;
 const DEFAULT_TTL_SECONDS = 8 * 60 * 60; // 8 hours
 
+/**
+ * Returns the HMAC signing secret for demo sessions and CSRF tokens.
+ * - Fails CLOSED in `NODE_ENV === 'production'` if `SESSION_SECRET` is absent or < 32 characters.
+ * - Falls back to `DEFAULT_DEMO_SECRET` ONLY in non-production (`development` / `test`).
+ */
 export function getSessionSecret(env: Record<string, string | undefined> = process.env): string {
   const secret = env.SESSION_SECRET?.trim();
-  if (secret && secret.length >= 16) {
+  if (secret && secret.length >= MIN_SESSION_SECRET_LENGTH) {
     return secret;
+  }
+  if (env.NODE_ENV === 'production') {
+    throw new Error(
+      `SESSION_SECRET must be configured with at least ${MIN_SESSION_SECRET_LENGTH} characters when NODE_ENV=production.`
+    );
   }
   return DEFAULT_DEMO_SECRET;
 }

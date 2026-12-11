@@ -9,6 +9,7 @@ import {
   SESSION_COOKIE_NAME,
   buildCookieHeader,
   createSessionToken,
+  getSessionSecret,
   verifySessionToken,
 } from '@/modules/auth/session';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
@@ -21,6 +22,23 @@ function extractCookiePair(setCookieHeader: string): string {
 }
 
 describe('G0-02 Session & CSRF (Technical Errata E08)', () => {
+  it('fails closed in production when SESSION_SECRET is missing or shorter than 32 chars', () => {
+    expect(() => getSessionSecret({ NODE_ENV: 'production' })).toThrow(/SESSION_SECRET/);
+    expect(() =>
+      getSessionSecret({ NODE_ENV: 'production', SESSION_SECRET: 'too-short-secret' })
+    ).toThrow(/SESSION_SECRET/);
+    expect(
+      getSessionSecret({
+        NODE_ENV: 'production',
+        SESSION_SECRET: 'configured-strong-secret-at-least-32-chars',
+      })
+    ).toBe('configured-strong-secret-at-least-32-chars');
+
+    // Non-production local demo/test fallback remains available
+    expect(getSessionSecret({ NODE_ENV: 'development' }).length).toBeGreaterThanOrEqual(32);
+    expect(getSessionSecret({ NODE_ENV: 'test' }).length).toBeGreaterThanOrEqual(32);
+  });
+
   it('signs and verifies session tokens and rejects expired or tampered tokens', () => {
     const now = 1_700_000_000;
     const { token, payload } = createSessionToken('seed-user-voluntar-cluj', {

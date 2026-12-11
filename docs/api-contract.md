@@ -13,7 +13,8 @@
 - **Privacy (`AC-4`, `E07`):** Full `iban` is returned ONLY to an authorized `FINANCIAR` in branch scope. All other roles receive `ibanMasked` (e.g. `RO00 **** 1234`) and `hasIban: boolean` with `iban` omitted. Sensitive responses MUST include `Cache-Control: private, no-store`.
 - **CSRF (`E08`):** Every mutating request (`POST`, `PATCH`, `DELETE`, including multipart uploads) MUST carry a valid session-bound or pre-auth `X-CSRF-Token` header and, if `Origin` is present, a matching `APP_ORIGIN`. CSRF executes BEFORE domain RBAC.
 - **Branch Scope (`E15`):** `User.branch` NEVER grants permissions. Scope is derived exclusively from `UserRole` (`branch = null` means all 5 `Branch` enum values).
-- **Money (`[PDF]` p. 7):** Integer minor units (`amountMinor`, `totalMinor`) only; never floating-point arithmetic.
+- **Money (`[PDF]` p. 7, `[V1]` §3.3):** Integer minor units (`amountMinor`, `totalMinor`) only; never floating-point arithmetic. Limits are strictly below PostgreSQL 32-bit `INT4` max (`2,147,483,647`): `MAX_LINE_AMOUNT_MINOR = 1,000,000,000` (10,000,000.00 RON) and `MAX_EXPENSE_TOTAL_MINOR = 2,000,000,000` (20,000,000.00 RON), enforced on both individual lines and aggregate sums.
+- **Demo IBANs (`[V1]` §4.3):** Demo persistence accepts ONLY clearly synthetic IBANs containing the `TEST` bank marker (e.g. `RO00TEST0000000000001234`, `RO49TEST0000000000001234`). Real-looking IBANs are strictly rejected.
 - **G0 Project Catalog (`[V1]` §§1, 3.2, 17):** `Expense.project` is a V1-compatible string/code validated against the static fictional G0 demo catalog (`ROSDC`, `MASTERCLASS`, `ROSPIN_ACADEMY` in `src/shared/contracts/projects.ts`). Persistent `Project` table is introduced additively in G1 (`#18`).
 
 ---
@@ -29,48 +30,48 @@
 }
 ```
 
-| HTTP | Code | Meaning |
-|---:|---|---|
-| `400` | `VALIDATION_ERROR` / `INVALID_QUERY` | Zod input validation failure |
-| `400` | `IBAN_EMPTY` | `PATCH` received `iban: ""` or whitespace (`E07`) |
-| `400` | `IBAN_MASKED_PLACEHOLDER_NOT_ACCEPTED` | `PATCH` received masked placeholder e.g. `RO49 **** 1234` (`E07`) |
-| `400` | `SENSITIVE_DATA_FORBIDDEN_IN_TEXT` | IBAN detected in free-text field (`E06`); value never logged |
-| `401` | `UNAUTHENTICATED` | Missing, invalid, or expired demo session cookie |
-| `403` | `CSRF_INVALID` | Missing or invalid `X-CSRF-Token` (`E08`) |
-| `403` | `CSRF_ORIGIN_INVALID` | Mismatched `Origin` header (`E08`) |
-| `403` | `SELF_APPROVAL_FORBIDDEN` | Actor attempted to approve/verify/pay/reject own expense (`AC-3`, `E08`) |
-| `403` | `FORBIDDEN` | Insufficient role for action on visible resource |
-| `403` | `BRANCH_NOT_ALLOWED` | Requested create branch outside server-computed `VOLUNTAR` scope (`E15`) |
-| `403` | `FEATURE_DISABLED` | Extension feature flag is `false` |
-| `404` | `RESOURCE_NOT_FOUND` | Missing or out-of-scope resource (no existence leak) |
-| `409` | `CONFLICT` | Optimistic lock `version` mismatch or invalid state transition |
-| `409` | `ATTACHMENT_REVIEW_REQUIRED` | Coordinator approve blocked by `UNCLASSIFIED`/`RESTRICTED_SENSITIVE` doc without verified redaction (`E01`) |
-| `409` | `FINAL_DOCUMENT_NOT_GENERATED` | `PAID` expense only has `PRE_PAYMENT` PDF revision (`E05`) |
-| `413` | `PAYLOAD_TOO_LARGE` | Uploaded file exceeds `MAX_UPLOAD_SIZE_BYTES` |
-| `415` | `UNSUPPORTED_MEDIA_TYPE` | Invalid MIME or magic bytes (JPEG/PNG/PDF only; SVG/HTML blocked) |
-| `422` | `EXPENSE_INCOMPLETE` | `submit`/`resubmit` failed full `E09` completeness check |
+|  HTTP | Code                                   | Meaning                                                                                                     |
+| ----: | -------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `400` | `VALIDATION_ERROR` / `INVALID_QUERY`   | Zod input validation failure                                                                                |
+| `400` | `IBAN_EMPTY`                           | `PATCH` received `iban: ""` or whitespace (`E07`)                                                           |
+| `400` | `IBAN_MASKED_PLACEHOLDER_NOT_ACCEPTED` | `PATCH` received masked placeholder e.g. `RO49 **** 1234` (`E07`)                                           |
+| `400` | `SENSITIVE_DATA_FORBIDDEN_IN_TEXT`     | IBAN detected in free-text field (`E06`); value never logged                                                |
+| `401` | `UNAUTHENTICATED`                      | Missing, invalid, or expired demo session cookie                                                            |
+| `403` | `CSRF_INVALID`                         | Missing or invalid `X-CSRF-Token` (`E08`)                                                                   |
+| `403` | `CSRF_ORIGIN_INVALID`                  | Mismatched `Origin` header (`E08`)                                                                          |
+| `403` | `SELF_APPROVAL_FORBIDDEN`              | Actor attempted to approve/verify/pay/reject own expense (`AC-3`, `E08`)                                    |
+| `403` | `FORBIDDEN`                            | Insufficient role for action on visible resource                                                            |
+| `403` | `BRANCH_NOT_ALLOWED`                   | Requested create branch outside server-computed `VOLUNTAR` scope (`E15`)                                    |
+| `403` | `FEATURE_DISABLED`                     | Extension feature flag is `false`                                                                           |
+| `404` | `RESOURCE_NOT_FOUND`                   | Missing or out-of-scope resource (no existence leak)                                                        |
+| `409` | `CONFLICT`                             | Optimistic lock `version` mismatch or invalid state transition                                              |
+| `409` | `ATTACHMENT_REVIEW_REQUIRED`           | Coordinator approve blocked by `UNCLASSIFIED`/`RESTRICTED_SENSITIVE` doc without verified redaction (`E01`) |
+| `409` | `FINAL_DOCUMENT_NOT_GENERATED`         | `PAID` expense only has `PRE_PAYMENT` PDF revision (`E05`)                                                  |
+| `413` | `PAYLOAD_TOO_LARGE`                    | Uploaded file exceeds `MAX_UPLOAD_SIZE_BYTES`                                                               |
+| `415` | `UNSUPPORTED_MEDIA_TYPE`               | Invalid MIME or magic bytes (JPEG/PNG/PDF only; SVG/HTML blocked)                                           |
+| `422` | `EXPENSE_INCOMPLETE`                   | `submit`/`resubmit` failed full `E09` completeness check                                                    |
 
 ---
 
 ## 3. Frozen G0 Endpoints & Lane Ownership
 
-| Method | Endpoint | Owner | Auth & Notes |
-|---|---|---|---|
-| `GET` | `/api/csrf` | `dev1` (`#7`) | Issues pre-auth or session-bound CSRF token (`{ token }`, `no-store`) |
-| `GET` | `/api/session` | `dev1` (`#7`) | Returns current authenticated `ViewerSessionDto` + allowed volunteer branches (`401` if unauthenticated) |
-| `POST` | `/api/session` | `dev1` (`#7`) | Body `{ seedUserId }` + pre-auth `X-CSRF-Token`; sets `HttpOnly`, `SameSite=Lax` session cookie |
-| `DELETE` | `/api/session` | `dev1` (`#7`) | Requires `X-CSRF-Token`; clears session cookie |
-| `GET` / `POST` | `/api/expenses` | `dev2` (`#8`) | Scoped list / create `DRAFT` (server assigns `authorId`, `branch` via `E15`, `status=DRAFT`) |
-| `GET` / `PATCH` / `DELETE` | `/api/expenses/:id` | `dev2` (`#8`) | Detail (`toExpenseDto`), partial `DRAFT`/`REJECTED` edit (`E07` PATCH IBAN), own-`DRAFT` delete |
-| `POST` | `/api/expenses/:id/lines` | `dev2` (`#8`) | Add line in `DRAFT`/`REJECTED`; recalculates `totalMinor` server-side |
-| `PATCH` / `DELETE` | `/api/expenses/:id/lines/:lineId` | `dev2` (`#8`) | Edit/remove line in `DRAFT`/`REJECTED` |
-| `POST` | `/api/expenses/:id/submit` | `dev2` (`#9`) | Full `E09` validation; `DRAFT`/`REJECTED -> SUBMITTED` |
-| `POST` | `/api/expenses/:id/approve` | `dev2` (`#9`) | `COORDONATOR_FILIALA` in scope, `actorId !== authorId`, checks `E01` |
-| `POST` | `/api/expenses/:id/reject` | `dev2` (`#9`) | Mandatory `reason` (`E06` checked); `VERIFIED -> REJECTED` marks active PDF `VOIDED` (`E05`) |
-| `POST` | `/api/expenses/:id/verify` | `dev2` (`#9`) | `FINANCIAR` in scope, `actorId !== authorId` |
-| `POST` | `/api/expenses/:id/pay` | `dev2` (`#9`) | `FINANCIAR` in scope, `actorId !== authorId`, terminal `PAID` |
-| `POST` | `/api/expenses/:id/lines/:lineId/attachments` | `dev3` (`#10`) | Multipart + CSRF; magic bytes; `E01` checked confirmation -> `STANDARD`, unchecked -> `UNCLASSIFIED`, sensitive -> `RESTRICTED_SENSITIVE` |
-| `GET` / `DELETE` | `/api/attachments/:id` | `dev3` (`#10`) | Authorized download enforcing `E01` / author delete in `DRAFT`/`REJECTED` |
-| `POST` / `GET` | `/api/expenses/:id/documents` | `dev3` (`#11`) | `FINANCIAR` generates `PRE_PAYMENT`/`FINAL` PDF in PostgreSQL `bytea` (`E05`, `E10`, `E12`) |
-| `GET` | `/api/documents/:id` | `dev3` (`#11`) | Byte-exact archived download (`fullPdfBytes` `FINANCIAR` only; `redactedPdfBytes` non-finance) |
-| `GET` | `/api/reports/export?project=...&month=YYYY-MM` | `dev3` (`#12`) | `FINANCIAR` scoped CSV (`PAID` by `paidAt` in `Europe/Bucharest`, formula-injection safe, IBAN omitted) |
+| Method                     | Endpoint                                        | Owner          | Auth & Notes                                                                                                                                                                                                  |
+| -------------------------- | ----------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`                      | `/api/csrf`                                     | `dev1` (`#7`)  | Issues pre-auth or session-bound CSRF token (`{ token }`, `no-store`)                                                                                                                                         |
+| `GET`                      | `/api/session`                                  | `dev1` (`#7`)  | Returns current authenticated `ViewerSessionDto` + allowed volunteer branches (`401` if unauthenticated)                                                                                                      |
+| `POST`                     | `/api/session`                                  | `dev1` (`#7`)  | Body `{ seedUserId }` + pre-auth `X-CSRF-Token`; sets `HttpOnly`, `SameSite=Lax` session cookie                                                                                                               |
+| `DELETE`                   | `/api/session`                                  | `dev1` (`#7`)  | Requires `X-CSRF-Token`; clears session cookie                                                                                                                                                                |
+| `GET` / `POST`             | `/api/expenses`                                 | `dev2` (`#8`)  | Scoped list / create `DRAFT` (server assigns `authorId`, `branch` via `E15`, `status=DRAFT`)                                                                                                                  |
+| `GET` / `PATCH` / `DELETE` | `/api/expenses/:id`                             | `dev2` (`#8`)  | Detail (`toExpenseDto`), partial `DRAFT`/`REJECTED` edit (`E07` PATCH IBAN), own-`DRAFT` delete                                                                                                               |
+| `POST`                     | `/api/expenses/:id/lines`                       | `dev2` (`#8`)  | Add line in `DRAFT`/`REJECTED`; recalculates `totalMinor` server-side                                                                                                                                         |
+| `PATCH` / `DELETE`         | `/api/expenses/:id/lines/:lineId`               | `dev2` (`#8`)  | Edit/remove line in `DRAFT`/`REJECTED`                                                                                                                                                                        |
+| `POST`                     | `/api/expenses/:id/submit`                      | `dev2` (`#9`)  | Body `{ version }` ONLY (`WorkflowActionInputSchema`); server loads persisted expense/lines/attachments from PostgreSQL and runs `validatePersistedExpenseForSubmit` (`E09`); `DRAFT`/`REJECTED -> SUBMITTED` |
+| `POST`                     | `/api/expenses/:id/approve`                     | `dev2` (`#9`)  | `COORDONATOR_FILIALA` in scope, `actorId !== authorId`, checks `E01`                                                                                                                                          |
+| `POST`                     | `/api/expenses/:id/reject`                      | `dev2` (`#9`)  | Mandatory `reason` (`E06` checked); `VERIFIED -> REJECTED` marks active PDF `VOIDED` (`E05`)                                                                                                                  |
+| `POST`                     | `/api/expenses/:id/verify`                      | `dev2` (`#9`)  | `FINANCIAR` in scope, `actorId !== authorId`                                                                                                                                                                  |
+| `POST`                     | `/api/expenses/:id/pay`                         | `dev2` (`#9`)  | `FINANCIAR` in scope, `actorId !== authorId`, terminal `PAID`                                                                                                                                                 |
+| `POST`                     | `/api/expenses/:id/lines/:lineId/attachments`   | `dev3` (`#10`) | Multipart + CSRF; magic bytes; `E01` checked confirmation -> `STANDARD`, unchecked -> `UNCLASSIFIED`, sensitive -> `RESTRICTED_SENSITIVE`                                                                     |
+| `GET` / `DELETE`           | `/api/attachments/:id`                          | `dev3` (`#10`) | Authorized download enforcing `E01` / author delete in `DRAFT`/`REJECTED`                                                                                                                                     |
+| `POST` / `GET`             | `/api/expenses/:id/documents`                   | `dev3` (`#11`) | `FINANCIAR` generates `PRE_PAYMENT`/`FINAL` PDF in PostgreSQL `bytea` (`E05`, `E10`, `E12`)                                                                                                                   |
+| `GET`                      | `/api/documents/:id`                            | `dev3` (`#11`) | Byte-exact archived download (`fullPdfBytes` `FINANCIAR` only; `redactedPdfBytes` non-finance)                                                                                                                |
+| `GET`                      | `/api/reports/export?project=...&month=YYYY-MM` | `dev3` (`#12`) | `FINANCIAR` scoped CSV (`PAID` by `paidAt` in `Europe/Bucharest`, formula-injection safe, IBAN omitted)                                                                                                       |
