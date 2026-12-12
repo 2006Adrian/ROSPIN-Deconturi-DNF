@@ -17,6 +17,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { PNG } from 'pngjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as postAutoRedact } from '@/app/api/attachments/[id]/auto-redact/route';
+import { PATCH as patchClassification } from '@/app/api/attachments/[id]/classification/route';
 import { GET as getAttachment } from '@/app/api/attachments/[id]/route';
 import { POST as postApprove } from '@/app/api/expenses/[id]/approve/route';
 import { POST as postAttachment } from '@/app/api/expenses/[id]/lines/[lineId]/attachments/route';
@@ -756,5 +757,87 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
     } finally {
       await rm(isolatedDir, { recursive: true, force: true });
     }
+  });
+
+  it('blocks author STANDARD bypass on FAILED auto-redaction, fails closed on download, and protects Finance manual redactions', async () => {
+    const vol = await loginAs(SEED_IDS.users.voluntarCluj);
+    const { expense, lineId } = await createDraftWithLine(vol);
+    const cleanPng = loadBenchmark('dev-01-clear.png');
+
+    const fd = new FormData();
+    fd.append('file', new File([new Uint8Array(cleanPng)], 'clean.png', { type: 'image/png' }));
+    fd.append('version', String(expense.version));
+    fd.append('confirmedNoSensitiveData', 'true');
+    const upRes = await postAttachment(
+      new Request(`http://localhost:3000/api/expenses/${expense.id}/lines/${lineId}/attachments`, {
+        method: 'POST',
+        headers: multipartHeaders(vol),
+        body: fd,
+      }),
+      { params: Promise.resolve({ id: expense.id, lineId }) }
+    );
+    expect(upRes.status).toBe(201);
+    const uploaded = (await upRes.json()) as { attachment: AttachmentDto; expense: ExpenseDto };
+    createdAttachmentIds.push(uploaded.attachment.id);
+
+    // 2. Simulate FAILED auto-redaction even on a STANDARD row: non-Finance download MUST fail closed (403)
+    await client.attachment.update({
+      where: { id: uploaded.attachment.id },
+      data: {
+        sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+        autoRedactionStatus: AttachmentAutoRedactionStatus.FAILED,
+        redactedStorageKey: null,
+        redactionVerifiedAt: null,
+      },
+    });
+    const failedDlRes = await getAttachment(
+      new Request(`http://localhost:3000/api/attachments/${uploaded.attachment.id}`, {
+        headers: { cookie: vol.cookie },
+      }),
+      { params: Promise.resolve({ id: uploaded.attachment.id }) }
+    );
+    expect(failedDlRes.status).toBe(403);
+
+    // 3. Author cannot bypass a FAILED auto-redaction hold by self-attesting STANDARD (409 CONFLICT)
+    await client.attachment.update({
+      where: { id: uploaded.attachment.id },
+      data: { sensitivityStatus: AttachmentSensitivityStatus.UNCLASSIFIED },
+    });
+    const bypassClassRes = await patchClassification(
+      new Request(
+        `http://localhost:3000/api/attachments/${uploaded.attachment.id}/classification`,
+        {
+          method: 'PATCH',
+          headers: vol.jsonHeaders(),
+          body: JSON.stringify({
+            version: uploaded.expense.version,
+            confirmedNoSensitiveData: true,
+          }),
+        }
+      ),
+      { params: Promise.resolve({ id: uploaded.attachment.id }) }
+    );
+    expect(bypassClassRes.status).toBe(409);
+
+    // 4. Author cannot overwrite a manually Finance-verified redaction via auto-redact (409 CONFLICT)
+    await client.attachment.update({
+      where: { id: uploaded.attachment.id },
+      data: {
+        sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+        redactedStorageKey: 'manual-redacted-key.png',
+        redactedSha256: 'f'.repeat(64),
+        redactionVerifiedById: SEED_IDS.users.financiarCluj,
+        redactionVerifiedAt: new Date(),
+        autoRedactionStatus: AttachmentAutoRedactionStatus.NONE,
+      },
+    });
+    const overwriteRes = await postAutoRedact(
+      new Request(`http://localhost:3000/api/attachments/${uploaded.attachment.id}/auto-redact`, {
+        method: 'POST',
+        headers: vol.jsonHeaders(),
+      }),
+      { params: Promise.resolve({ id: uploaded.attachment.id }) }
+    );
+    expect(overwriteRes.status).toBe(409);
   });
 });

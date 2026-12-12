@@ -475,6 +475,9 @@ export class AttachmentService {
 
     const isScopedFinance = canAccessBranchForRole(viewer, Role.FINANCIAR, expense.branch);
     const hasVerifiedRedaction = hasVerifiedRedactedCopy(attachment);
+    const isAccessibleStandard =
+      attachment.sensitivityStatus === AttachmentSensitivityStatus.STANDARD &&
+      attachment.autoRedactionStatus !== AttachmentAutoRedactionStatus.FAILED;
 
     let targetStorageKey: string;
     let isRedacted = false;
@@ -484,10 +487,7 @@ export class AttachmentService {
       if (hasVerifiedRedaction && attachment.redactedStorageKey) {
         targetStorageKey = attachment.redactedStorageKey;
         isRedacted = true;
-      } else if (
-        isScopedFinance ||
-        attachment.sensitivityStatus === AttachmentSensitivityStatus.STANDARD
-      ) {
+      } else if (isScopedFinance || isAccessibleStandard) {
         throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Copia redactată nu există.');
       } else {
         throw new AppError(
@@ -497,7 +497,7 @@ export class AttachmentService {
         );
       }
     } else if (variant === 'original') {
-      if (attachment.sensitivityStatus === AttachmentSensitivityStatus.STANDARD) {
+      if (isAccessibleStandard) {
         targetStorageKey = attachment.storageKey;
       } else if (isScopedFinance) {
         targetStorageKey = attachment.storageKey;
@@ -510,7 +510,7 @@ export class AttachmentService {
         );
       }
     } else {
-      if (attachment.sensitivityStatus === AttachmentSensitivityStatus.STANDARD) {
+      if (isAccessibleStandard) {
         targetStorageKey = attachment.storageKey;
       } else if (isScopedFinance) {
         targetStorageKey = attachment.storageKey;
@@ -840,6 +840,23 @@ export class AttachmentService {
           );
         }
 
+        const targetStatus =
+          parsed.targetStatus === 'RESTRICTED_SENSITIVE'
+            ? AttachmentSensitivityStatus.RESTRICTED_SENSITIVE
+            : AttachmentSensitivityStatus.STANDARD;
+
+        // Fail-closed BP-03 guard: once automatic redaction fails, the author cannot self-attest STANDARD.
+        if (
+          attachment.autoRedactionStatus === AttachmentAutoRedactionStatus.FAILED &&
+          targetStatus === AttachmentSensitivityStatus.STANDARD
+        ) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Redactarea automată a eșuat; atașamentul necesită verificare FINANCIAR și nu poate fi atestat STANDARD de autor.'
+          );
+        }
+
         const lock = await tx.expense.updateMany({
           where: {
             id: expense.id,
@@ -856,11 +873,6 @@ export class AttachmentService {
             'Decontul a fost modificat concurent. Reîncarcă versiunea curentă.'
           );
         }
-
-        const targetStatus =
-          parsed.targetStatus === 'RESTRICTED_SENSITIVE'
-            ? AttachmentSensitivityStatus.RESTRICTED_SENSITIVE
-            : AttachmentSensitivityStatus.STANDARD;
 
         await tx.attachment.update({
           where: { id: attachmentId },
@@ -1241,7 +1253,16 @@ export class AttachmentService {
         }
 
         const now = new Date();
+        const isScopedFinance = canAccessBranchForRole(viewer, Role.FINANCIAR, expense.branch);
         const hasManualFinanceRedaction = attachment.redactionVerifiedById !== null;
+        if (hasManualFinanceRedaction && !isScopedFinance) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Copia redactată verificată manual de FINANCIAR nu poate fi suprascrisă de autor.'
+          );
+        }
+
         let nextSensitivityStatus: AttachmentSensitivityStatus = attachment.sensitivityStatus;
         let nextClassificationSource: AttachmentClassificationSource =
           attachment.classificationSource;
@@ -1284,6 +1305,13 @@ export class AttachmentService {
               nextClassifiedAt = null;
             }
           }
+        } else if (attachment.autoRedactionStatus === AttachmentAutoRedactionStatus.REDACTED) {
+          // 0 detections NEVER downgrade RESTRICTED_SENSITIVE or erase an existing verified auto-redaction.
+          nextAutoRedactionStatus = AttachmentAutoRedactionStatus.REDACTED;
+          nextDetectedKinds =
+            attachment.autoRedactionDetectedKinds === null
+              ? Prisma.DbNull
+              : (attachment.autoRedactionDetectedKinds as Prisma.InputJsonValue);
         } else {
           // 0 detections NEVER downgrade RESTRICTED_SENSITIVE or bypass E01.
           nextAutoRedactionStatus = AttachmentAutoRedactionStatus.NONE;

@@ -51,6 +51,8 @@ function normalizeForeignCurrency(raw: string): string {
       return 'USD';
     case '£':
       return 'GBP';
+    case 'LEI':
+      return 'RON';
     default:
       return raw;
   }
@@ -101,8 +103,9 @@ function extractForeignHints(
   }
 
   // Fallback: explicit MONEDA / VALUTA cue even if total row lacked currency token
+  const CURRENCY_CUE_RE = new RegExp(`\\b(?:MONEDA|VALUTA)\\b[\\s:]*(${FOREIGN}|RON|LEI)(?![A-Z])`);
   for (const row of rows) {
-    const m = /\b(?:MONEDA|VALUTA)\b[\s:]*([A-Z]{3}|EURO|[€$£])/.exec(row.folded);
+    const m = CURRENCY_CUE_RE.exec(row.folded);
     if (m && m[1]) {
       out.set('detectedCurrency', normalizeForeignCurrency(m[1]));
       out.addEvidence('detectedCurrency', row, 'currency.cue', 'MEDIUM');
