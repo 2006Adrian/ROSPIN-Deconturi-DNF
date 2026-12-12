@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { AppShell } from '@/components/shared/AppShell';
+import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
 import {
   ClientApiError,
   DEMO_SEED_USERS,
@@ -60,6 +61,7 @@ export function DemoLoginView({
 
     try {
       const signedIn = await apiClient.login(user.id);
+      defaultStaffApiClient.clearClientCache();
       setViewer(signedIn);
       const roles = new Set(signedIn.roleNames);
       const target =

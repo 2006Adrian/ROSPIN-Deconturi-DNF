@@ -5,6 +5,7 @@ import {
   evaluateStaffActions,
   formatRonFromMinor,
   getAttachmentUiAccess,
+  getDefaultExportMonth,
   hasE01ApprovalBlocker,
   resolveStaffLoadErrorState,
   validateRejectReasonClient,
@@ -245,6 +246,10 @@ describe('G0-09 Staff Domain Helpers, AC-3/AC-4/E01/E06 & RO/EN i18n', () => {
     expect(buildCsvExportUrl({ project: '', month: '2026-12' })).toBe(
       '/api/reports/export?month=2026-12'
     );
+
+    // Europe/Bucharest month-end boundary: 2026-12-31T22:30:00Z is already 2027-01-01 00:30 EET
+    expect(getDefaultExportMonth(new Date('2026-12-31T21:59:59.000Z'))).toBe('2026-12');
+    expect(getDefaultExportMonth(new Date('2026-12-31T22:30:00.000Z'))).toBe('2027-01');
   });
 
   it('maintains 100% RO/EN key parity and translates every frozen ERROR_CODE', () => {
