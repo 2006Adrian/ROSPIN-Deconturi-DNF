@@ -1,5 +1,8 @@
+import { notFound } from 'next/navigation';
 import { CoordinatorInboxView } from '@/components/coordinator/CoordinatorInboxView';
-import { normalizeStaffLocale } from '@/components/expense-detail/staff-i18n';
+import { isSupportedLocale } from '@/lib/client/volunteer-i18n';
+
+export const dynamic = 'force-dynamic';
 
 type PageProps = {
   params: Promise<{ locale: string }>;
@@ -7,5 +10,8 @@ type PageProps = {
 
 export default async function CoordinatorInboxPage({ params }: PageProps) {
   const { locale } = await params;
-  return <CoordinatorInboxView locale={normalizeStaffLocale(locale)} />;
+  if (!isSupportedLocale(locale)) {
+    notFound();
+  }
+  return <CoordinatorInboxView locale={locale} />;
 }

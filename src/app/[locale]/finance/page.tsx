@@ -1,5 +1,8 @@
-import { normalizeStaffLocale } from '@/components/expense-detail/staff-i18n';
+import { notFound } from 'next/navigation';
 import { FinanceWorkspaceView } from '@/components/finance/FinanceWorkspaceView';
+import { isSupportedLocale } from '@/lib/client/volunteer-i18n';
+
+export const dynamic = 'force-dynamic';
 
 type PageProps = {
   params: Promise<{ locale: string }>;
@@ -7,5 +10,8 @@ type PageProps = {
 
 export default async function FinanceWorkspacePage({ params }: PageProps) {
   const { locale } = await params;
-  return <FinanceWorkspaceView locale={normalizeStaffLocale(locale)} />;
+  if (!isSupportedLocale(locale)) {
+    notFound();
+  }
+  return <FinanceWorkspaceView locale={locale} />;
 }

@@ -747,3 +747,39 @@
   border: 1px dashed var(--staff-border-strong);
   border-radius: var(--staff-radius);
 }
+
+/* 360px mobile-first overflow protection (#15 / G0-10) */
+.staff-mono,
+.staff-link {
+  overflow-wrap: anywhere;
+}
+
+.staff-filters > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 480px) {
+  .staff-main {
+    padding: 0.9rem 0.75rem 2.25rem;
+  }
+
+  .staff-header-inner {
+    padding: 0.65rem 0.75rem;
+  }
+
+  .staff-filters,
+  .staff-filters .staff-input,
+  .staff-filters .staff-select {
+    width: 100%;
+  }
+
+  .staff-btn {
+    white-space: normal;
+    text-align: center;
+  }
+
+  .staff-kpi-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}

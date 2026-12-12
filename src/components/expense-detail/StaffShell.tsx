@@ -88,7 +88,7 @@ export function StaffShell({
             </span>
           </Link>
 
-          <nav className="staff-nav" aria-label="Staff navigation">
+          <nav className="staff-nav" aria-label={t.common.navAriaLabel}>
             <Link href={`/${locale}/volunteer`} className="staff-nav-link">
               {t.common.navVolunteer}
             </Link>
@@ -122,8 +122,9 @@ export function StaffShell({
             ) : null}
             <Link
               href={localeSwitchHref}
+              hrefLang={otherLocale}
               className="staff-btn staff-btn--sm"
-              aria-label={`Switch language to ${t.common.switchLocaleLabel}`}
+              aria-label={t.common.switchLocaleAriaLabel}
             >
               {t.common.switchLocaleLabel}
             </Link>

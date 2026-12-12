@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { validateRejectReasonClient } from './staff-domain';
 import { getStaffMessages, type StaffLocale } from './staff-i18n';
 
@@ -30,6 +30,8 @@ export function RejectModal({
   const t = getStaffMessages(locale);
   const [reason, setReason] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -40,13 +42,37 @@ export function RejectModal({
 
   useEffect(() => {
     if (!open) return;
+    previouslyFocusedRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
     function onKeyDown(ev: KeyboardEvent) {
       if (ev.key === 'Escape' && !submitting) {
         onCancel();
+        return;
+      }
+      if (ev.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]'
+          )
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0]!;
+        const last = focusable[focusable.length - 1]!;
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+          ev.preventDefault();
+          first.focus();
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      previouslyFocusedRef.current?.focus();
+    };
   }, [open, submitting, onCancel]);
 
   if (!open) return null;
@@ -76,7 +102,7 @@ export function RejectModal({
       aria-modal="true"
       aria-labelledby="reject-modal-title"
     >
-      <div className="staff-modal">
+      <div className="staff-modal" ref={dialogRef}>
         <h2 id="reject-modal-title" className="staff-card-title">
           {t.rejectModal.title} — <span className="staff-mono">{expenseId.slice(0, 12)}</span>
         </h2>

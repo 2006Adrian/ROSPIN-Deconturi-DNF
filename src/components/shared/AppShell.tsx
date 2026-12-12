@@ -102,7 +102,7 @@ export function AppShell({
             </div>
           </div>
 
-          <nav className="rospin-nav" aria-label="Main navigation">
+          <nav className="rospin-nav" aria-label={t.common.navAriaLabel}>
             <Link
               href={`/${locale}/volunteer`}
               className="rospin-nav-link"
@@ -117,6 +117,12 @@ export function AppShell({
             >
               {t.common.navNewExpense}
             </Link>
+            <Link href={`/${locale}/coordinator`} className="rospin-nav-link">
+              {t.common.navCoordinator}
+            </Link>
+            <Link href={`/${locale}/finance`} className="rospin-nav-link">
+              {t.common.navFinance}
+            </Link>
             <Link
               href={`/${locale}/login`}
               className="rospin-nav-link"
@@ -128,7 +134,7 @@ export function AppShell({
               href={switchLocaleHref}
               className="rospin-nav-link"
               hrefLang={otherLocale}
-              aria-label={`Switch language to ${otherLocale.toUpperCase()}`}
+              aria-label={t.common.switchLanguageAriaLabel}
             >
               {t.common.switchLanguage}
             </Link>
