@@ -67,6 +67,26 @@ describe('G1 error contract (#18)', () => {
       meta: { modelName: 'User', target: ['email'] },
     });
     expect(mapG1ConstraintError(otherUnique)).toBe(otherUnique);
+
+    const settlementPk = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      code: 'P2002',
+      clientVersion: 'test',
+      meta: { modelName: 'AdvanceSettlement', target: ['id'] },
+    });
+    expect(mapG1ConstraintError(settlementPk)).toBe(settlementPk);
+
+    const settlementPartial = new Prisma.PrismaClientKnownRequestError(
+      'Unique constraint failed on the (not available)',
+      {
+        code: 'P2002',
+        clientVersion: 'test',
+        meta: { modelName: 'AdvanceSettlement' },
+      }
+    );
+    expect(mapG1ConstraintError(settlementPartial)).toMatchObject({
+      status: 409,
+      code: 'ADVANCE_ALREADY_LINKED',
+    });
   });
 });
 
@@ -149,6 +169,21 @@ describe('DuplicateReview contracts (#18, #22)', () => {
     ).toBe(true);
     expect(accepts([])).toBe(false);
     expect(accepts([{ type: 'EXACT_SHA256', supplier: 'Demo SRL' }])).toBe(false);
+    expect(accepts([{ type: 'METADATA_MATCH', matchedFields: ['supplier', 'supplier'] }])).toBe(
+      false
+    );
+    expect(
+      accepts([
+        {
+          type: 'PERCEPTUAL_SIMILARITY',
+          algorithm: 'dhash-64',
+          page: 1,
+          candidatePage: 1,
+          distance: Number.POSITIVE_INFINITY,
+          threshold: 8,
+        },
+      ])
+    ).toBe(false);
   });
 
   it('accepts page hashes or null per page and nothing else', () => {
