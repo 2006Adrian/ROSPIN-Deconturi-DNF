@@ -597,9 +597,11 @@ Fiecare PR conține:
 
 - **G0:** toate cerințele oficiale PDF + V1; gate obligatoriu.
 - **G1:** OCR, duplicate, bugete și avansuri; fiecare extensie are gate
-  propriu.
+  propriu (Track 1 finalizat; extensiile financiare P2 mutate în G4).
 - **G2:** maturizare UX, raportare, notificări, analytics, hardening.
 - **G3:** pregătire de preluare ulterioară; nu înseamnă producție reală.
+- **G4:** Operațiuni Financiare P2 (BP-04 Bugete & BP-05 Avansuri) pentru
+  MVP-ul cu date sintetice, guvernat de `ADR-0005` (`TEAM_DEFAULT`).
 
 Regulă de merge:
 
@@ -696,6 +698,46 @@ drepturi, bani, documente, retenție sau obligații contabile.
 - [ ] README/limitele sunt actualizate dacă e necesar.
 - [ ] QA reviewer separat a verificat PR-ul.
 - [ ] Maintainer-ul a aprobat merge-ul.
+
+------------------------------------------------------------------------
+
+## 22. Guvernanță G4 — Operațiuni Financiare P2 (`ADR-0005`)
+
+Pentru milestone-ul **`G4 — Financial Operations (P2)`** (Epic `#106`),
+odată ce `ADR-0005`
+(`docs/decisions/ADR-0005-p2-financial-operations-mvp-policy-and-architecture.md`)
+este adoptat prin merge în `main`:
+
+1.  **Rezolvarea ambiguităților P2 pentru MVP-ul cu date sintetice:**
+    Agenții de implementare **nu** mai tratează deciziile BP-04 (`#36`)
+    și BP-05 (`#37`) adoptate în `ADR-0005` drept `BLOCKED_POLICY` pentru
+    dezvoltarea MVP pe date sintetice (`#19`, `#20`, `#24`, `#95`–`#105`).
+    Până la aprobarea și merge-ul PR-ului `ADR-0005`, eticheta
+    `BLOCKED_POLICY` rămâne activă pe porțile de guvernanță.
+2.  **Clasificare strictă a sursei de adevăr:** Orice document, ADR,
+    issue, cod sau comentariu trebuie să distingă explicit între:
+    - `[OFFICIAL_PDF]` (`docs/ROSPIN 3.docx.pdf`, imuabil);
+    - `[CONFIRMED_MENTOR]` (`docs/decisions/2026-12-12-mentor-feedback-product-direction.md`);
+    - `[TEAM_DEFAULT]` (decizii tehnice/de produs reversibile din
+      `ADR-0005`, NU politici oficiale ROSPIN);
+    - `[PRODUCTION_VALIDATION_REQUIRED]` (cerințe deschise pentru date
+      reale: `#35`, `#39`, `#93`).
+3.  **Blocaje de producție neocolite:** `#35` (retenție și taxonomie PII
+    în producție), `#39` (confirmare contabilă externă) și `#93`
+    (validare ROSPIN P2 înainte de date reale) rămân deschise și **nu**
+    pot fi ocolite. Nu se declară certificare contabilă, conformitate
+    GDPR sau adopție oficială ROSPIN.
+4.  **Izolare flag-uri și profil demo:** `PROJECT_BUDGETS_ENABLED` și
+    `ADVANCES_ENABLED` rămân `false` implicit în `.env.example`,
+    `docker-compose.yml` și `docker-compose.demo.yml` (inclusiv pe durata
+    dezvoltării G4), și sunt activate exclusiv în profilul documentat cu
+    date sintetice după trecerea tuturor porților QA (`#103`, `#104`) în
+    toate cele patru combinații de flag-uri.
+5.  **Contract Freeze & Ownership paralel:** Contractele comune (`#95` /
+    `P2-02`) sunt înghețate de Foundation Owner înainte de Wave 2; doi
+    agenți nu modifică simultan același fișier partajat; review-ul
+    independent respectă regula de cross-review între dezvoltatori
+    (niciun autor nu aprobă singur propriul modul).
 
 **Principiul de lucru:** agenții pot genera cod repede, dar nu pot
 inventa cerințe, nu pot ocoli constrângeri și nu pot declara singuri
