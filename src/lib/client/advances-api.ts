@@ -16,14 +16,22 @@ import type {
 } from '@/shared/validation/p2-advance-schemas';
 import { P2MutationClient, withQuery } from './budgets-api';
 
+export type {
+  AdvanceDocumentRegistryDto,
+  AdvanceDto,
+  AdvanceSettlementDto,
+  OutstandingAdvanceDto,
+} from '@/shared/dto/advance-dto';
+
 interface Page {
   readonly total: number;
   readonly page: number;
   readonly pageSize: number;
 }
 
+/** The two lists name their rows differently (#20 and #101). */
 export interface AdvancePage extends Page {
-  readonly advances: readonly AdvanceDto[];
+  readonly items: readonly AdvanceDto[];
 }
 
 export interface OutstandingPage extends Page {

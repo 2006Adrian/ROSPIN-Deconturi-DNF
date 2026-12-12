@@ -169,7 +169,7 @@ export function ExpenseAdvanceSelector({
         <SelectorView
           key={id}
           expense={expense}
-          advances={result.data.advances}
+          advances={result.data.items}
           pending={pending}
           locale={locale}
           onLink={(advanceId) => void run(defaultAdvancesApiClient.linkExpense(expense, advanceId))}
