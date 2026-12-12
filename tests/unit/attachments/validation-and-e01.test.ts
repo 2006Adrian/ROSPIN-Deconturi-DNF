@@ -59,6 +59,25 @@ describe('G0-05 Attachment File Validation, Magic Bytes & Download Headers', () 
     } satisfies Partial<AppError>);
   });
 
+  it('rejects IBANs in uploaded names and hides legacy names from download headers', async () => {
+    const name = 'extras RO00.TEST.0000.0000.0000.1234.png';
+    const png = new File([new Uint8Array(loadFixture('valid-receipt.png'))], name, {
+      type: 'image/png',
+    });
+    await expect(validateUploadedFile(png)).rejects.toMatchObject({
+      status: 400,
+      code: ERROR_CODES.SENSITIVE_DATA_FORBIDDEN_IN_TEXT,
+    });
+    const headers = buildAttachmentDownloadHeaders({
+      originalName: name,
+      mimeType: 'image/png',
+      isRedacted: true,
+      sizeBytes: png.size,
+    });
+    expect(headers['Content-Disposition']).toContain('attachment-redacted.png');
+    expect(headers['Content-Disposition']).not.toContain('RO00');
+  });
+
   it('rejects empty files with 400 VALIDATION_ERROR', async () => {
     await expect(
       validateUploadedFile(new File([], 'empty.png', { type: 'image/png' }))

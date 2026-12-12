@@ -841,7 +841,11 @@ export function ExpenseFormView({
 
                 {isEditable ? (
                   <>
-                    <div className="rospin-pill-group" role="group" aria-label="IBAN edit mode">
+                    <div
+                      className="rospin-pill-group"
+                      role="group"
+                      aria-label={t.form.ibanExistingLabel}
+                    >
                       <button
                         type="button"
                         className="rospin-pill"

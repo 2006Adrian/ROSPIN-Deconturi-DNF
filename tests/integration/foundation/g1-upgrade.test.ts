@@ -264,8 +264,17 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
       expect(await v1Rows(db, upgradeSchema)).toEqual(before);
 
       // The current seed also runs on the upgraded data and leaves the old rows alone.
-      await runSeed(db);
-      await runSeed(db);
+      const seedStorageDir = mkdtempSync(join(tmpdir(), 'rospin-seed-storage-'));
+      tempDirs.push(seedStorageDir);
+      const prevStorageDir = process.env.ATTACHMENTS_STORAGE_DIR;
+      process.env.ATTACHMENTS_STORAGE_DIR = seedStorageDir;
+      try {
+        await runSeed(db);
+        await runSeed(db);
+      } finally {
+        if (prevStorageDir === undefined) delete process.env.ATTACHMENTS_STORAGE_DIR;
+        else process.env.ATTACHMENTS_STORAGE_DIR = prevStorageDir;
+      }
       expect(await db.project.count()).toBe(3);
       const afterSeed = await v1Rows(db, upgradeSchema);
       for (const table of V1_TABLES) {

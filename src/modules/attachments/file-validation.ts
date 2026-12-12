@@ -11,6 +11,10 @@
 
 import { createHash } from 'node:crypto';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
+import {
+  assertNoForbiddenIbanInFreeText,
+  detectForbiddenIbanInText,
+} from '@/shared/privacy/iban-detector';
 import { noStoreHeaders } from '@/shared/privacy/iban-mask';
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
@@ -232,7 +236,10 @@ export async function validateUploadedFile(
     throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Fișierul încărcat este gol.');
   }
 
-  const originalName = validateAndSanitizeFilename(typeof file.name === 'string' ? file.name : '');
+  const filename = typeof file.name === 'string' ? file.name : '';
+  const originalName = validateAndSanitizeFilename(filename);
+  assertNoForbiddenIbanInFreeText(filename, 'originalName');
+  assertNoForbiddenIbanInFreeText(originalName, 'originalName');
 
   const declaredMime = (file.type || '').split(';')[0]?.trim().toLowerCase() ?? '';
   if (!ALLOWED_MIME_SET.has(declaredMime)) {
@@ -283,7 +290,9 @@ function sanitizeHeaderFilename(
   isRedacted: boolean
 ): { readonly ascii: string; readonly utf8: string } {
   const expectedExt = MIME_TO_EXT[mimeType];
-  const cleaned = stripControlChars(originalName.replace(/[\r\n"\\/;]/g, '_')).trim();
+  const cleaned = detectForbiddenIbanInText(originalName).detected
+    ? ''
+    : stripControlChars(originalName.replace(/[\r\n"\\/;]/g, '_')).trim();
 
   const baseSource = cleaned || `attachment${expectedExt}`;
   let targetName = baseSource;
