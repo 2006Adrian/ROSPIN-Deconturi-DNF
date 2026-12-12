@@ -266,4 +266,72 @@ describe('G0-08 SSR HTML Privacy, E01, E04, E07, E15 & Accessibility Verificatio
     expect(html).not.toContain('RO00TEST0000000000001234');
     expect(html).not.toContain('Submit expense for approval');
   });
+
+  it('displays E01 classification readiness in checklist and keeps Submit disabled for UNCLASSIFIED attachments', () => {
+    const unclassifiedDraft: VolunteerExpenseDto = {
+      ...REJECTED_EXPENSE_DTO,
+      id: 'exp-unclassified-draft',
+      status: 'DRAFT',
+      rejectionReason: null,
+      lines: [
+        {
+          ...REJECTED_EXPENSE_DTO.lines![0]!,
+          attachments: [
+            {
+              id: 'att-unclass',
+              expenseLineId: 'line-1',
+              originalName: 'bon-neclasificat.png',
+              mimeType: 'image/png',
+              sizeBytes: 1024,
+              sensitivityStatus: 'UNCLASSIFIED',
+              classificationSource: 'UPLOADER_ATTESTATION',
+              classifiedAt: null,
+              hasVerifiedRedaction: false,
+              createdAt: '2026-12-10T10:05:00.000Z',
+              downloadUrl: '/api/attachments/att-unclass',
+            },
+          ],
+        },
+      ],
+    };
+
+    const blockedHtml = renderToStaticMarkup(
+      React.createElement(ExpenseFormView, {
+        locale: 'ro',
+        expenseId: unclassifiedDraft.id,
+        initialViewer: SINGLE_BRANCH_VOLUNTEER,
+        initialExpense: unclassifiedDraft,
+        skipInitialFetch: true,
+      })
+    );
+    expect(blockedHtml).toContain(
+      'Toate documentele sunt atestate STANDARD sau au o copie redactată verificată (E01)'
+    );
+    expect(blockedHtml).toMatch(/disabled=""[^>]*>Depune decontul spre aprobare</);
+
+    const standardDraft: VolunteerExpenseDto = {
+      ...unclassifiedDraft,
+      lines: [
+        {
+          ...unclassifiedDraft.lines![0]!,
+          attachments: [
+            {
+              ...unclassifiedDraft.lines![0]!.attachments![0]!,
+              sensitivityStatus: 'STANDARD',
+            },
+          ],
+        },
+      ],
+    };
+    const readyHtml = renderToStaticMarkup(
+      React.createElement(ExpenseFormView, {
+        locale: 'ro',
+        expenseId: standardDraft.id,
+        initialViewer: SINGLE_BRANCH_VOLUNTEER,
+        initialExpense: standardDraft,
+        skipInitialFetch: true,
+      })
+    );
+    expect(readyHtml).not.toMatch(/disabled=""[^>]*>Depune decontul spre aprobare</);
+  });
 });

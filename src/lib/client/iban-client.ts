@@ -12,7 +12,9 @@ import {
 import { CLIENT_MAX_EXPENSE_TOTAL_MINOR, sumLineAmountsMinor } from './money';
 import type {
   AttachmentSensitivityCode,
+  ClientAttachmentDto,
   ClientExpenseLineDto,
+  DocumentTypeCode,
   PatchExpensePayload,
   UploadAttachmentInput,
   VolunteerExpenseDto,
@@ -217,19 +219,93 @@ export function buildAttachmentUploadFormData(input: UploadAttachmentInput): For
   return formData;
 }
 
+export interface EditableLineDraft {
+  readonly localKey: string;
+  readonly persistedId?: string;
+  readonly date: string;
+  readonly supplier: string;
+  readonly documentType: DocumentTypeCode;
+  readonly documentNumber: string;
+  readonly amountInput: string;
+}
+
+/**
+ * Merges refreshed server lines into local editable drafts without discarding unsaved edits.
+ *
+ * - Omit `savedLocalKey` for attachment-only updates (upload/delete): preserves ALL local edits
+ *   on every line, including the line whose attachment changed.
+ * - Pass `savedLocalKey` ONLY after explicitly saving/removing that specific line's fields.
+ */
+export function mergeRefreshedLineDrafts(
+  previousDrafts: readonly EditableLineDraft[],
+  serverLines: readonly EditableLineDraft[],
+  savedLocalKey?: string
+): EditableLineDraft[] {
+  const serverById = new Map(serverLines.map((l) => [l.persistedId, l]));
+  const merged: EditableLineDraft[] = [];
+  const consumedServerIds = new Set<string>();
+
+  for (const item of previousDrafts) {
+    if (savedLocalKey && item.localKey === savedLocalKey && !item.persistedId) {
+      // Newly persisted line will be appended from serverLines below
+      continue;
+    }
+    if (item.persistedId) {
+      const fresh = serverById.get(item.persistedId);
+      if (!fresh) {
+        // Deleted on server
+        continue;
+      }
+      consumedServerIds.add(item.persistedId);
+      if (savedLocalKey && item.localKey === savedLocalKey) {
+        merged.push(fresh);
+      } else {
+        // Preserve user's in-progress edits on this line
+        merged.push(item);
+      }
+    } else {
+      // Preserve unrelated unsaved local draft lines
+      merged.push(item);
+    }
+  }
+
+  for (const srv of serverLines) {
+    if (srv.persistedId && !consumedServerIds.has(srv.persistedId)) {
+      merged.push(srv);
+    }
+  }
+
+  return merged;
+}
+
+/**
+ * [DECISION] E01 & E09 — Checks whether a persisted attachment is safe for submission/coordinator review:
+ * - `STANDARD`: acceptable directly.
+ * - `UNCLASSIFIED` or `RESTRICTED_SENSITIVE`: requires `hasVerifiedRedaction === true`.
+ */
+export function isAttachmentReadyForSubmit(
+  attachment: Pick<ClientAttachmentDto, 'sensitivityStatus' | 'hasVerifiedRedaction'>
+): boolean {
+  if (attachment.sensitivityStatus === 'STANDARD') {
+    return true;
+  }
+  return attachment.hasVerifiedRedaction === true;
+}
+
 export interface SubmitReadinessChecklist {
   readonly hasValidProject: boolean;
   readonly hasIban: boolean;
   readonly hasAtLeastOneLine: boolean;
   readonly allLinesComplete: boolean;
   readonly allLinesHaveAttachments: boolean;
+  readonly allAttachmentsClassifiedSafe: boolean;
   readonly totalWithinLimit: boolean;
   readonly canSubmit: boolean;
 }
 
 /**
- * [DECISION] E09 — Client-side UX readiness mirror before calling `POST /api/expenses/:id/submit`.
- * Server remains authoritative via `validatePersistedExpenseForSubmit()`.
+ * [DECISION] E01 & E09 — Client-side UX readiness mirror before calling `POST /api/expenses/:id/submit`.
+ * Server remains authoritative via `validatePersistedExpenseForSubmit()` and approval/download gates.
  */
 export function evaluateSubmitReadiness(
   expense: Pick<VolunteerExpenseDto, 'project' | 'hasIban'>,
@@ -255,6 +331,10 @@ export function evaluateSubmitReadiness(
   const allLinesHaveAttachments =
     hasAtLeastOneLine && lines.every((line) => (line.attachments?.length ?? 0) >= 1);
 
+  const allAttachmentsClassifiedSafe =
+    allLinesHaveAttachments &&
+    lines.every((line) => (line.attachments ?? []).every(isAttachmentReadyForSubmit));
+
   const { totalMinor, overflow } = sumLineAmountsMinor(lines.map((l) => l.amountMinor));
   const totalWithinLimit = !overflow && totalMinor <= CLIENT_MAX_EXPENSE_TOTAL_MINOR;
 
@@ -264,6 +344,7 @@ export function evaluateSubmitReadiness(
     hasAtLeastOneLine,
     allLinesComplete,
     allLinesHaveAttachments,
+    allAttachmentsClassifiedSafe,
     totalWithinLimit,
     canSubmit:
       hasValidProject &&
@@ -271,6 +352,7 @@ export function evaluateSubmitReadiness(
       hasAtLeastOneLine &&
       allLinesComplete &&
       allLinesHaveAttachments &&
+      allAttachmentsClassifiedSafe &&
       totalWithinLimit,
   };
 }

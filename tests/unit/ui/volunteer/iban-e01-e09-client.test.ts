@@ -7,10 +7,13 @@ import {
   evaluateSubmitReadiness,
   formatFileSize,
   hasUnsavedExpenseDetails,
+  isAttachmentReadyForSubmit,
   isLineDraftDirty,
   isValidCalendarDate,
+  mergeRefreshedLineDrafts,
   validateClientAttachmentFile,
   type ClientExpenseLineDto,
+  type EditableLineDraft,
 } from '@/lib/client';
 
 describe('G0-08 E07 PATCH IBAN Client Builder', () => {
@@ -202,6 +205,154 @@ describe('G0-08 E09 Submit Readiness Checklist Mirror', () => {
 
     const ready = evaluateSubmitReadiness({ project: 'ROSDC', hasIban: true }, [completeLine]);
     expect(ready.canSubmit).toBe(true);
+    expect(ready.allAttachmentsClassifiedSafe).toBe(true);
+  });
+
+  it('enforces E01 attachment classification readiness for STANDARD, UNCLASSIFIED, and RESTRICTED_SENSITIVE', () => {
+    const baseAttachment = completeLine.attachments![0]!;
+
+    // 1. STANDARD without redaction -> ready
+    expect(
+      isAttachmentReadyForSubmit({ sensitivityStatus: 'STANDARD', hasVerifiedRedaction: false })
+    ).toBe(true);
+    expect(
+      evaluateSubmitReadiness({ project: 'ROSDC', hasIban: true }, [completeLine]).canSubmit
+    ).toBe(true);
+
+    // 2. UNCLASSIFIED without verified redaction -> blocked
+    const unclassifiedUnverified = evaluateSubmitReadiness({ project: 'ROSDC', hasIban: true }, [
+      {
+        ...completeLine,
+        attachments: [
+          { ...baseAttachment, sensitivityStatus: 'UNCLASSIFIED', hasVerifiedRedaction: false },
+        ],
+      },
+    ]);
+    expect(unclassifiedUnverified.allLinesHaveAttachments).toBe(true);
+    expect(unclassifiedUnverified.allAttachmentsClassifiedSafe).toBe(false);
+    expect(unclassifiedUnverified.canSubmit).toBe(false);
+
+    // 2b. UNCLASSIFIED with verified redaction -> ready
+    const unclassifiedVerified = evaluateSubmitReadiness({ project: 'ROSDC', hasIban: true }, [
+      {
+        ...completeLine,
+        attachments: [
+          { ...baseAttachment, sensitivityStatus: 'UNCLASSIFIED', hasVerifiedRedaction: true },
+        ],
+      },
+    ]);
+    expect(unclassifiedVerified.allAttachmentsClassifiedSafe).toBe(true);
+    expect(unclassifiedVerified.canSubmit).toBe(true);
+
+    // 3. RESTRICTED_SENSITIVE without verified redaction -> blocked
+    const restrictedUnverified = evaluateSubmitReadiness({ project: 'ROSDC', hasIban: true }, [
+      {
+        ...completeLine,
+        attachments: [
+          {
+            ...baseAttachment,
+            sensitivityStatus: 'RESTRICTED_SENSITIVE',
+            hasVerifiedRedaction: false,
+          },
+        ],
+      },
+    ]);
+    expect(restrictedUnverified.allLinesHaveAttachments).toBe(true);
+    expect(restrictedUnverified.allAttachmentsClassifiedSafe).toBe(false);
+    expect(restrictedUnverified.canSubmit).toBe(false);
+
+    // 3b. RESTRICTED_SENSITIVE with verified redaction -> ready
+    const restrictedVerified = evaluateSubmitReadiness({ project: 'ROSDC', hasIban: true }, [
+      {
+        ...completeLine,
+        attachments: [
+          {
+            ...baseAttachment,
+            sensitivityStatus: 'RESTRICTED_SENSITIVE',
+            hasVerifiedRedaction: true,
+          },
+        ],
+      },
+    ]);
+    expect(restrictedVerified.allAttachmentsClassifiedSafe).toBe(true);
+    expect(restrictedVerified.canSubmit).toBe(true);
+
+    // 4. Mixed line (STANDARD + unverified RESTRICTED_SENSITIVE) -> blocked
+    const mixedLine = evaluateSubmitReadiness({ project: 'ROSDC', hasIban: true }, [
+      {
+        ...completeLine,
+        attachments: [
+          { ...baseAttachment, id: 'att-std', sensitivityStatus: 'STANDARD' },
+          {
+            ...baseAttachment,
+            id: 'att-rest',
+            sensitivityStatus: 'RESTRICTED_SENSITIVE',
+            hasVerifiedRedaction: false,
+          },
+        ],
+      },
+    ]);
+    expect(mixedLine.allAttachmentsClassifiedSafe).toBe(false);
+    expect(mixedLine.canSubmit).toBe(false);
+  });
+
+  it('preserves unsaved supplier and date edits on the same line after attachment-only refresh (P2 regression)', () => {
+    const serverLines: EditableLineDraft[] = [
+      {
+        localKey: 'line-1',
+        persistedId: 'line-1',
+        date: '2026-12-10',
+        supplier: 'Papetărie Demo SRL',
+        documentType: 'FISCAL_RECEIPT',
+        documentNumber: 'BF-001',
+        amountInput: '45.50',
+      },
+      {
+        localKey: 'line-2',
+        persistedId: 'line-2',
+        date: '2026-12-10',
+        supplier: 'Transport Demo SA',
+        documentType: 'INVOICE',
+        documentNumber: 'FAC-104',
+        amountInput: '104.50',
+      },
+    ];
+
+    // User edits line-1 supplier + date without saving, plus adds an unsaved local line-3
+    const previousDrafts: EditableLineDraft[] = [
+      {
+        ...serverLines[0]!,
+        supplier: 'Furnizor Editat Nesalvat SRL',
+        date: '2026-12-11',
+      },
+      {
+        ...serverLines[1]!,
+        supplier: 'Transport Editat Nesalvat SA',
+      },
+      {
+        localKey: 'draft-local-3',
+        date: '2026-12-12',
+        supplier: 'Linie Locală Nesalvată',
+        documentType: 'RECEIPT',
+        documentNumber: 'CH-99',
+        amountInput: '25.00',
+      },
+    ];
+
+    // Attachment upload on line-1 calls mergeRefreshedLineDrafts WITHOUT savedLocalKey
+    const afterAttachmentUpload = mergeRefreshedLineDrafts(previousDrafts, serverLines);
+    expect(afterAttachmentUpload).toHaveLength(3);
+    expect(afterAttachmentUpload[0]?.supplier).toBe('Furnizor Editat Nesalvat SRL');
+    expect(afterAttachmentUpload[0]?.date).toBe('2026-12-11');
+    expect(afterAttachmentUpload[1]?.supplier).toBe('Transport Editat Nesalvat SA');
+    expect(afterAttachmentUpload[2]?.localKey).toBe('draft-local-3');
+
+    // Explicit line save on line-1 passes savedLocalKey='line-1': syncs line-1 only, keeps line-2 & local line-3
+    const afterExplicitSave = mergeRefreshedLineDrafts(previousDrafts, serverLines, 'line-1');
+    expect(afterExplicitSave[0]?.supplier).toBe('Papetărie Demo SRL');
+    expect(afterExplicitSave[0]?.date).toBe('2026-12-10');
+    expect(afterExplicitSave[1]?.supplier).toBe('Transport Editat Nesalvat SA');
+    expect(afterExplicitSave[2]?.localKey).toBe('draft-local-3');
   });
 
   it('validates real Gregorian calendar dates, formats file sizes, and detects unsaved dirty edits', () => {

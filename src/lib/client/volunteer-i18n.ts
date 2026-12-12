@@ -167,6 +167,7 @@ export interface VolunteerMessages {
     readonly checkLines: string;
     readonly checkLineComplete: string;
     readonly checkAttachments: string;
+    readonly checkAttachmentClassification: string;
     readonly submitCta: string;
     readonly resubmitCta: string;
     readonly submittingCta: string;
@@ -411,6 +412,8 @@ const RO_MESSAGES: VolunteerMessages = {
     checkLines: 'Cel puțin o linie de cheltuială',
     checkLineComplete: 'Toate liniile au dată, furnizor, tip, număr și sumă validă',
     checkAttachments: 'Fiecare linie are cel puțin un document justificativ încărcat',
+    checkAttachmentClassification:
+      'Toate documentele sunt atestate STANDARD sau au o copie redactată verificată (E01)',
     submitCta: 'Depune decontul spre aprobare',
     resubmitCta: 'Retrimite spre aprobare',
     submittingCta: 'Se depune...',
@@ -693,6 +696,8 @@ const EN_MESSAGES: VolunteerMessages = {
     checkLines: 'At least one expense line',
     checkLineComplete: 'All lines have date, supplier, type, number, and valid amount',
     checkAttachments: 'Every line has at least one uploaded supporting document',
+    checkAttachmentClassification:
+      'All attachments are attested STANDARD or have a verified redacted copy (E01)',
     submitCta: 'Submit expense for approval',
     resubmitCta: 'Resubmit for approval',
     submittingCta: 'Submitting...',

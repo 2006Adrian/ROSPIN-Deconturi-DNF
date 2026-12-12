@@ -17,6 +17,7 @@ import {
   hasUnsavedExpenseDetails,
   isLineDraftDirty,
   isValidCalendarDate,
+  mergeRefreshedLineDrafts,
   minorToInputString,
   parseRonToMinor,
   sumLineAmountsMinor,
@@ -24,6 +25,7 @@ import {
   type BranchCode,
   type ClientExpenseLineDto,
   type DocumentTypeCode,
+  type EditableLineDraft,
   type IbanEditMode,
   type SupportedLocale,
   type ViewerSessionDto,
@@ -47,16 +49,6 @@ export interface ExpenseFormViewProps {
   readonly skipInitialFetch?: boolean;
   readonly onNavigate?: (href: string) => void;
   readonly apiClient?: VolunteerApiClient;
-}
-
-interface EditableLineDraft {
-  readonly localKey: string;
-  readonly persistedId?: string;
-  readonly date: string;
-  readonly supplier: string;
-  readonly documentType: DocumentTypeCode;
-  readonly documentNumber: string;
-  readonly amountInput: string;
 }
 
 const DOCUMENT_TYPES: readonly DocumentTypeCode[] = ['FISCAL_RECEIPT', 'INVOICE', 'RECEIPT'];
@@ -140,8 +132,9 @@ export function ExpenseFormView({
   }, []);
 
   /**
-   * Merges refreshed server state after a single line or attachment change WITHOUT wiping
+   * Merges refreshed server state after a line or attachment change WITHOUT wiping
    * unrelated unsaved local draft lines or dirty header fields.
+   * For attachment-only changes, omit `savedLocalKey` so unsaved edits on that same line are preserved.
    */
   const refreshExpensePreservingUnsaved = useCallback(
     async (targetId: string, savedLocalKey?: string) => {
@@ -151,44 +144,7 @@ export function ExpenseFormView({
       setHasConflict(false);
 
       const serverLines = toEditableLines(loaded.lines);
-      const serverById = new Map(serverLines.map((l) => [l.persistedId, l]));
-
-      setLineDrafts((prev) => {
-        const merged: EditableLineDraft[] = [];
-        const consumedServerIds = new Set<string>();
-
-        for (const item of prev) {
-          if (item.localKey === savedLocalKey && !item.persistedId) {
-            // Newly persisted line will be appended from serverLines below
-            continue;
-          }
-          if (item.persistedId) {
-            const fresh = serverById.get(item.persistedId);
-            if (!fresh) {
-              // Deleted on server
-              continue;
-            }
-            consumedServerIds.add(item.persistedId);
-            if (item.localKey === savedLocalKey) {
-              merged.push(fresh);
-            } else {
-              // Keep user's in-progress edits on sibling lines
-              merged.push(item);
-            }
-          } else {
-            // Preserve unrelated unsaved local lines
-            merged.push(item);
-          }
-        }
-
-        for (const srv of serverLines) {
-          if (srv.persistedId && !consumedServerIds.has(srv.persistedId)) {
-            merged.push(srv);
-          }
-        }
-
-        return merged;
-      });
+      setLineDrafts((prev) => mergeRefreshedLineDrafts(prev, serverLines, savedLocalKey));
     },
     [apiClient]
   );
@@ -1260,9 +1216,7 @@ export function ExpenseFormView({
                         attachments={persistedLine?.attachments ?? []}
                         editable={isEditable}
                         disabled={anyMutationBusy}
-                        onChanged={() =>
-                          refreshExpensePreservingUnsaved(expense.id, draft.localKey)
-                        }
+                        onChanged={() => refreshExpensePreservingUnsaved(expense.id)}
                         onConflict={() => reloadLatestFull(expense.id)}
                         apiClient={apiClient}
                       />
@@ -1351,6 +1305,12 @@ export function ExpenseFormView({
                 <li>
                   <span aria-hidden="true">{readiness.allLinesHaveAttachments ? '✓' : '○'}</span>
                   <span>{t.form.checkAttachments}</span>
+                </li>
+                <li>
+                  <span aria-hidden="true">
+                    {readiness.allAttachmentsClassifiedSafe ? '✓' : '○'}
+                  </span>
+                  <span>{t.form.checkAttachmentClassification}</span>
                 </li>
               </ul>
 
