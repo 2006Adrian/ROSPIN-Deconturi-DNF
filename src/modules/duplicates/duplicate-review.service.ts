@@ -11,11 +11,17 @@
  * - Resolving records a decision and its AuditLog in one transaction. It NEVER changes `Expense.status`.
  */
 
-import { Prisma, type DuplicateResolution, type PrismaClient } from '@prisma/client';
+import {
+  AttachmentSensitivityStatus,
+  Prisma,
+  type DuplicateResolution,
+  type PrismaClient,
+} from '@prisma/client';
 import { prisma } from '@/infrastructure/db/prisma';
 import { localDiskStorageProvider } from '@/infrastructure/storage/local-disk-storage.provider';
 import { auditService, type AuditService } from '@/modules/audit/audit.service';
 import type { AuthenticatedViewer } from '@/modules/auth/types';
+import { LocalReceiptImageDecoder } from '@/modules/ocr/image-decoder';
 import type {
   DuplicateMetadataField,
   DuplicateSignal,
@@ -57,6 +63,7 @@ const ATTACHMENT_SELECT = {
   sha256: true,
   storageKey: true,
   mimeType: true,
+  sensitivityStatus: true,
   expenseLineId: true,
   expenseLine: {
     select: {
@@ -278,7 +285,11 @@ export class DuplicateReviewService {
     ]) {
       attachments.set(row.id, row);
     }
-    const pageHashes = await this.pageHashes.readOrCompute([...attachments.values()]);
+    // Keep visual evidence consistent across reviewers without decoding restricted originals.
+    const visualAttachments = [...attachments.values()].filter(
+      (row) => row.sensitivityStatus === AttachmentSensitivityStatus.STANDARD
+    );
+    const pageHashes = await this.pageHashes.readOrCompute(visualAttachments);
     const documents = new Map(
       [...attachments].map(([id, row]) => [id, toDocument(row, pageHashes)] as const)
     );
@@ -372,7 +383,10 @@ export class DuplicateReviewService {
         sides[0].expenseLine.expense,
         sides[1].expenseLine.expense
       );
-      const pageHashes = await this.pageHashes.read(sides, tx);
+      const pageHashes = await this.pageHashes.read(
+        sides.filter((side) => side.sensitivityStatus === AttachmentSensitivityStatus.STANDARD),
+        tx
+      );
       const first = toDocument(sides[0], pageHashes);
       const second = toDocument(sides[1], pageHashes);
 
@@ -627,4 +641,6 @@ function toDto(
   };
 }
 
-export const duplicateReviewService = new DuplicateReviewService();
+export const duplicateReviewService = new DuplicateReviewService({
+  decoder: new LocalReceiptImageDecoder(),
+});

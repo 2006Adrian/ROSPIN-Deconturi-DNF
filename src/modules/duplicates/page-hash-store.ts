@@ -2,8 +2,7 @@
  * Cache of perceptual page hashes (`AttachmentPerceptualHash`, ADR-0001 amendment, #22).
  *
  * - Hashes are internal: never returned to a client and never logged.
- * - The original file is read and decoded on the server only to derive the hash; no viewer receives it
- *   (E01 applies to downloads and is untouched).
+ * - Callers only provide in-scope STANDARD attachments for visual comparison (E01).
  * - Without a decoder every document counts as not processed and the visual signal is unavailable.
  */
 

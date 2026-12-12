@@ -1,8 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Branch, DocumentType, ExpenseStatus, PrismaClient, Role } from '@prisma/client';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  AttachmentSensitivityStatus,
+  Branch,
+  DocumentType,
+  ExpenseStatus,
+  PrismaClient,
+  Role,
+} from '@prisma/client';
+import jpeg from 'jpeg-js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as postResolve } from '@/app/api/duplicate-reviews/[id]/resolve/route';
 import { GET as getReviews } from '@/app/api/expenses/[id]/duplicate-reviews/route';
+import { localDiskStorageProvider } from '@/infrastructure/storage/local-disk-storage.provider';
 import type { AuditService } from '@/modules/audit/audit.service';
 import { loadViewerById } from '@/modules/auth/session';
 import type { AuthenticatedViewer } from '@/modules/auth/types';
@@ -93,6 +105,7 @@ describePg('G1-05 duplicate reviews (real PostgreSQL)', () => {
                 mimeType: 'image/png',
                 sizeBytes: 1,
                 sha256: options.sha256 ?? sha(`unique-${sequence}`),
+                sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
               },
             },
           },
@@ -247,7 +260,7 @@ describePg('G1-05 duplicate reviews (real PostgreSQL)', () => {
         reviews: [],
         insufficientMetadata: [{ attachmentId: a.attachmentId, missingFields: ['documentNumber'] }],
         truncated: false,
-        visualComparison: 'UNAVAILABLE',
+        visualComparison: 'PARTIAL',
       });
     });
 
@@ -630,6 +643,57 @@ describePg('G1-05 duplicate reviews (real PostgreSQL)', () => {
         outdated: false,
       });
     });
+  });
+
+  it('distinguishes a recoded JPEG from a different receipt through the live route', async () => {
+    const storageDir = await mkdtemp(join(tmpdir(), 'rospin-duplicate-jpeg-'));
+    vi.stubEnv('ATTACHMENTS_STORAGE_DIR', storageDir);
+    vi.stubEnv('OCR_ENABLED', 'false');
+    const fixtureDir = join('tests', 'fixtures', 'ocr-benchmark', 'files');
+
+    async function store(content: Buffer): Promise<Receipt> {
+      const file = await localDiskStorageProvider.stage(content, 'image/jpeg');
+      await localDiskStorageProvider.finalize(file.storageKey);
+      const entry = await receipt('ana', CLUJ_NAPOCA, {
+        sha256: createHash('sha256').update(content).digest('hex'),
+        amountMinor: 3199,
+      });
+      await client.attachment.update({
+        where: { id: entry.attachmentId },
+        data: {
+          storageKey: file.storageKey,
+          mimeType: 'image/jpeg',
+          sizeBytes: content.length,
+        },
+      });
+      return entry;
+    }
+
+    try {
+      const original = await readFile(join(fixtureDir, 'hold-02-clear.jpg'));
+      const recoded = jpeg.encode(jpeg.decode(original), 50).data;
+      expect(recoded.equals(original)).toBe(false);
+      const source = await store(original);
+      const copy = await store(recoded);
+      await store(await readFile(join(fixtureDir, 'dev-03-clear.jpg')));
+
+      const { reviews } = await list('ana', source.expenseId);
+      expect(reviews).toHaveLength(1);
+      expect(reviews[0]!.signals).toMatchObject([
+        { type: 'PERCEPTUAL_SIMILARITY', page: 1, candidatePage: 1 },
+      ]);
+      expect([reviews[0]!.attachment.attachmentId, reviews[0]!.candidate.attachmentId]).toContain(
+        copy.attachmentId
+      );
+
+      await client.attachment.update({
+        where: { id: copy.attachmentId },
+        data: { sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE },
+      });
+      expect((await list('ana', source.expenseId)).reviews).toEqual([]);
+    } finally {
+      await rm(storageDir, { recursive: true, force: true });
+    }
   });
 
   describe('visual signal with a fake decoder', () => {
