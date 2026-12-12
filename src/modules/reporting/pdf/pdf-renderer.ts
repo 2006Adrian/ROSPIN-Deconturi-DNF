@@ -554,8 +554,9 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
   const subDetailWidth = MARGIN_X + CONTENT_WIDTH - 6 - subDetailX;
 
   payload.lines.forEach((line, index) => {
+    const safeSupplier = scrubFreeTextForRedactedVariant(line.supplier, payload.variant) ?? '—';
     const supplierWrapped = wrapTextToWidth(
-      sReg(line.supplier ?? '—'),
+      sReg(safeSupplier),
       regularFont,
       8.5,
       TABLE_COLS.supplier.width - 4
@@ -569,8 +570,10 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
           TABLE_COLS.supplier.width - 4
         )
       : [];
+    const safeDocumentNumber =
+      scrubFreeTextForRedactedVariant(line.documentNumber, payload.variant) ?? '—';
     const docNumWrapped = wrapTextToWidth(
-      sReg(line.documentNumber ?? '—'),
+      sReg(safeDocumentNumber),
       regularFont,
       8.5,
       TABLE_COLS.docNumber.width - 4
@@ -581,19 +584,21 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
       ? wrapTextToWidth(sReg(`Descriere: ${safeDescription}`), regularFont, 7.6, subDetailWidth)
       : [];
 
+    const normalizedOriginalCurrency = line.originalCurrency?.trim().toUpperCase() ?? null;
     const hasForeignCurrency =
-      typeof line.originalCurrency === 'string' &&
-      line.originalCurrency !== 'RON' &&
+      normalizedOriginalCurrency !== null &&
+      normalizedOriginalCurrency.length > 0 &&
+      normalizedOriginalCurrency !== 'RON' &&
       line.originalAmountMinor !== null &&
       line.originalAmountMinor !== undefined;
     let fxWrapped: string[] = [];
     if (hasForeignCurrency) {
       const fxParts: string[] = [
-        `Sumă valută: ${formatMinorToRon(line.originalAmountMinor!)} ${line.originalCurrency}`,
+        `Sumă valută: ${formatMinorToRon(line.originalAmountMinor!)} ${normalizedOriginalCurrency}`,
       ];
       if (line.exchangeRateMicros !== null && line.exchangeRateMicros !== undefined) {
         fxParts.push(
-          `Curs: ${formatExchangeRateMicros(line.exchangeRateMicros)} RON/${line.originalCurrency}`
+          `Curs: ${formatExchangeRateMicros(line.exchangeRateMicros)} RON/${normalizedOriginalCurrency}`
         );
       }
       if (line.exchangeRateDate) {

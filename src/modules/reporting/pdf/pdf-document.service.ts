@@ -560,6 +560,7 @@ export class PdfDocumentService {
                     sensitivityStatus: true,
                     redactedStorageKey: true,
                     redactionVerifiedAt: true,
+                    autoRedactionStatus: true,
                   },
                 },
               },
