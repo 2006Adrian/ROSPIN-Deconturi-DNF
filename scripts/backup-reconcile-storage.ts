@@ -4,11 +4,16 @@ import { localDiskStorageProvider } from '../src/infrastructure/storage/local-di
 async function reconcile() {
   const db = new PrismaClient();
   try {
-    const attachments = await db.attachment.findMany({
-      select: { storageKey: true, redactedStorageKey: true },
-    });
+    const [attachments, revisionAttachments] = await Promise.all([
+      db.attachment.findMany({
+        select: { storageKey: true, redactedStorageKey: true },
+      }),
+      db.expenseRevisionAttachment.findMany({
+        select: { storageKey: true, redactedStorageKey: true },
+      }),
+    ]);
     const retained = new Set(
-      attachments.flatMap(({ storageKey, redactedStorageKey }) =>
+      [...attachments, ...revisionAttachments].flatMap(({ storageKey, redactedStorageKey }) =>
         redactedStorageKey ? [storageKey, redactedStorageKey] : [storageKey]
       )
     );

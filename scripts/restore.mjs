@@ -8,6 +8,7 @@ import {
   digest,
   docker,
   storageProof,
+  validateTarListing,
   DATABASE_DUMP,
   MANIFEST,
   STORAGE,
@@ -42,11 +43,7 @@ try {
       ['run', '--rm', '--no-deps', '-T', '--entrypoint', 'tar', 'app', '-tvf', '-'],
       { inputFd: listing, capture: true }
     );
-    if (entries.split('\n').some((entry) => !entry.startsWith('-') && !entry.startsWith('d'))) {
-      throw new Error(
-        'The attachment archive contains entries other than directories or regular files.'
-      );
-    }
+    validateTarListing(entries);
   } finally {
     closeSync(listing);
   }
@@ -88,6 +85,10 @@ try {
     `Restore verified for ${project}. The database is running and the app can be started for inspection.`
   );
 } catch (error) {
-  compose(project, ['down', '--volumes']);
+  try {
+    compose(project, ['down', '--volumes']);
+  } catch {
+    // Preserve the original restore failure if best-effort cleanup also fails.
+  }
   throw error;
 }
