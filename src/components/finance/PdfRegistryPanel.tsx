@@ -81,7 +81,11 @@ export function PdfRegistryPanel({
           >
             {t.pdf.title}
           </h2>
-          <p className="staff-subtitle" style={{ fontSize: '0.82rem' }}>
+          <p
+            className="staff-subtitle"
+            style={{ fontSize: '0.82rem' }}
+            data-testid="pdf-registry-description"
+          >
             {t.pdf.provisionalNotice}
           </p>
         </div>

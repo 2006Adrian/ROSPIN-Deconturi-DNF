@@ -16,6 +16,8 @@ import { getMaxUploadSizeBytes } from './file-validation';
 const FORBIDDEN_UPLOAD_FIELDS = new Set<string>([
   'sensitivityStatus',
   'classificationSource',
+  'autoRedactionStatus',
+  'autoRedactionDetectedKinds',
   'storageKey',
   'redactedStorageKey',
   'sha256',

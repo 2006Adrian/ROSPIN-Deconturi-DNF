@@ -167,6 +167,8 @@ export interface StaffMessages {
     readonly e01SelectRedactedFile: string;
     readonly e01SuccessRestricted: string;
     readonly e01SuccessRedacted: string;
+    readonly verifyCurrencyBtn: string;
+    readonly verifyCurrencySuccess: string;
   };
   readonly pdf: {
     readonly title: string;
@@ -216,6 +218,14 @@ export interface StaffMessages {
     readonly colDocType: string;
     readonly colDocNumber: string;
     readonly colAmount: string;
+    readonly colSupplierCui: string;
+    readonly colDescription: string;
+    readonly colOriginalAmount: string;
+    readonly colExchangeRate: string;
+    readonly colExchangeRateDate: string;
+    readonly colExchangeRateSource: string;
+    readonly currencyVerifiedBadge: string;
+    readonly currencyPendingBadge: string;
     readonly noLines: string;
     readonly noAttachments: string;
   };

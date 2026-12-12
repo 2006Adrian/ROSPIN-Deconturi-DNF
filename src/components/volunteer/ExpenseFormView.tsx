@@ -22,17 +22,20 @@ import {
   getVolunteerMessages,
   hasUnsavedExpenseDetails,
   isLineDraftDirty,
-  isValidCalendarDate,
   mergeRefreshedLineDrafts,
   minorToInputString,
-  parseRonToMinor,
+  rateMicrosToInputString,
+  resolveLineDraftRonMinor,
   sumLineAmountsMinor,
   translateApiErrorCode,
+  validateAndBuildLinePayload,
   type BranchCode,
   type ClientExpenseLineDto,
+  type CurrencyMode,
   type DocumentTypeCode,
   type EditableLineDraft,
   type IbanEditMode,
+  type LineFieldErrors,
   type SupportedLocale,
   type ViewerSessionDto,
   type VolunteerApiClient,
@@ -59,19 +62,35 @@ export interface ExpenseFormViewProps {
 }
 
 const DOCUMENT_TYPES: readonly DocumentTypeCode[] = ['FISCAL_RECEIPT', 'INVOICE', 'RECEIPT'];
+const CURRENCY_MODES: readonly CurrencyMode[] = ['RON', 'EUR', 'OTHER'];
 const DEMO_QUICK_FILL_IBAN = SYNTHETIC_DEMO_IBANS[0] ?? 'RO00TEST0000000000001234';
 
 function toEditableLines(lines: readonly ClientExpenseLineDto[] | undefined): EditableLineDraft[] {
   if (!lines) return [];
-  return lines.map((line) => ({
-    localKey: line.id,
-    persistedId: line.id,
-    date: line.date ?? '',
-    supplier: line.supplier ?? '',
-    documentType: line.documentType ?? 'FISCAL_RECEIPT',
-    documentNumber: line.documentNumber ?? '',
-    amountInput: minorToInputString(line.amountMinor),
-  }));
+  return lines.map((line) => {
+    const rawCurrency = line.originalCurrency?.trim().toUpperCase();
+    const currencyMode: CurrencyMode =
+      !rawCurrency || rawCurrency === 'RON' ? 'RON' : rawCurrency === 'EUR' ? 'EUR' : 'OTHER';
+    const isForeign = currencyMode !== 'RON';
+
+    return {
+      localKey: line.id,
+      persistedId: line.id,
+      date: line.date ?? '',
+      supplier: line.supplier ?? '',
+      supplierCui: line.supplierCui ?? '',
+      description: line.description ?? '',
+      documentType: line.documentType ?? 'FISCAL_RECEIPT',
+      documentNumber: line.documentNumber ?? '',
+      amountInput: minorToInputString(line.amountMinor),
+      currencyMode,
+      customCurrency: currencyMode === 'OTHER' ? (rawCurrency ?? '') : '',
+      originalAmountInput: isForeign ? minorToInputString(line.originalAmountMinor) : '',
+      exchangeRateInput: isForeign ? rateMicrosToInputString(line.exchangeRateMicros) : '',
+      exchangeRateDate: isForeign ? (line.exchangeRateDate ?? '') : '',
+      exchangeRateSource: isForeign ? (line.exchangeRateSource ?? 'BNR_MANUAL') : '',
+    };
+  });
 }
 
 function formatMilestoneDate(iso: string | null): string | null {
@@ -125,9 +144,7 @@ export function ExpenseFormView({
   // Inline field-level error states for accessibility (aria-invalid + aria-describedby)
   const [branchError, setBranchError] = useState<string | null>(null);
   const [ibanError, setIbanError] = useState<string | null>(null);
-  const [lineErrors, setLineErrors] = useState<Record<string, { date?: string; amount?: string }>>(
-    {}
-  );
+  const [lineErrors, setLineErrors] = useState<Record<string, LineFieldErrors>>({});
 
   const syncFromExpense = useCallback((loaded: VolunteerExpenseDto) => {
     setExpense(loaded);
@@ -246,11 +263,9 @@ export function ExpenseFormView({
   const requiresBranchSelection = Boolean(viewer?.volunteerBranches.requiresSelection && !expense);
   const anyMutationBusy = saving || submitting || deleting || lineBusyKey !== null;
 
-  // Live integer preview total from line inputs
-  const parsedLineAmounts = lineDrafts.map((draft) => {
-    const parsed = parseRonToMinor(draft.amountInput);
-    return parsed.ok ? parsed.amountMinor : null;
-  });
+  // Live integer preview total from line inputs (direct RON or BigInt foreign conversion)
+  const lineResolutions = lineDrafts.map((draft) => resolveLineDraftRonMinor(draft));
+  const parsedLineAmounts = lineResolutions.map((res) => res.amountMinor);
   const liveTotal = sumLineAmountsMinor(parsedLineAmounts);
 
   const persistedLines = expense?.lines ?? [];
@@ -260,16 +275,24 @@ export function ExpenseFormView({
   if (expense) {
     lineDrafts.forEach((draft, idx) => {
       const persisted = persistedLines.find((l) => l.id === draft.persistedId);
-      const parsedAmount = parsedLineAmounts[idx] ?? null;
+      const resolution = lineResolutions[idx];
       if (
         isLineDraftDirty(
           {
             persistedId: draft.persistedId,
             date: draft.date,
             supplier: draft.supplier,
+            supplierCui: draft.supplierCui,
+            description: draft.description,
             documentType: draft.documentType,
             documentNumber: draft.documentNumber,
-            amountMinor: parsedAmount,
+            amountMinor: resolution?.amountMinor ?? null,
+            currencyMode: draft.currencyMode,
+            customCurrency: draft.customCurrency,
+            originalAmountMinor: resolution?.originalAmountMinor ?? null,
+            exchangeRateMicros: resolution?.exchangeRateMicros ?? null,
+            exchangeRateDate: draft.exchangeRateDate,
+            exchangeRateSource: draft.exchangeRateSource,
           },
           persisted
         )
@@ -283,23 +306,6 @@ export function ExpenseFormView({
   const readiness = expense
     ? evaluateSubmitReadiness(expense, persistedLines)
     : evaluateSubmitReadiness({ project: project || null, hasIban: Boolean(newIban.trim()) }, []);
-
-  function translateMoneyError(
-    reason: 'EMPTY' | 'INVALID_FORMAT' | 'TOO_MANY_DECIMALS' | 'NOT_POSITIVE' | 'OVERFLOW'
-  ): string {
-    switch (reason) {
-      case 'EMPTY':
-        return t.form.clientValidation.moneyEmpty;
-      case 'TOO_MANY_DECIMALS':
-        return t.form.clientValidation.moneyTooManyDecimals;
-      case 'NOT_POSITIVE':
-        return t.form.clientValidation.moneyNotPositive;
-      case 'OVERFLOW':
-        return t.form.clientValidation.moneyOverflow;
-      default:
-        return t.form.clientValidation.moneyInvalid;
-    }
-  }
 
   function handleApiError(err: unknown) {
     if (err instanceof ClientApiError) {
@@ -350,38 +356,21 @@ export function ExpenseFormView({
 
       // Optional draft lines added before first save
       const draftLinesPayload = [];
-      const nextLineErrors: Record<string, { date?: string; amount?: string }> = {};
+      const nextLineErrors: Record<string, LineFieldErrors> = {};
       for (const draft of lineDrafts) {
-        if (draft.date && !isValidCalendarDate(draft.date)) {
-          nextLineErrors[draft.localKey] = {
-            ...nextLineErrors[draft.localKey],
-            date: t.form.clientValidation.invalidDate,
-          };
+        const res = validateAndBuildLinePayload(draft, undefined, t);
+        if (!res.ok) {
+          nextLineErrors[draft.localKey] = res.fieldErrors;
+        } else {
+          draftLinesPayload.push(res.payload);
         }
-        let amountMinor: number | null = null;
-        if (draft.amountInput.trim().length > 0) {
-          const parsed = parseRonToMinor(draft.amountInput);
-          if (!parsed.ok) {
-            nextLineErrors[draft.localKey] = {
-              ...nextLineErrors[draft.localKey],
-              amount: translateMoneyError(parsed.reason),
-            };
-          } else {
-            amountMinor = parsed.amountMinor;
-          }
-        }
-        draftLinesPayload.push({
-          date: draft.date || null,
-          supplier: draft.supplier.trim() || null,
-          documentType: draft.documentType,
-          documentNumber: draft.documentNumber.trim() || null,
-          amountMinor,
-        });
       }
 
       if (Object.keys(nextLineErrors).length > 0) {
         setLineErrors(nextLineErrors);
-        setErrorMessage(t.errors.VALIDATION_ERROR);
+        const firstErrGroup = Object.values(nextLineErrors)[0];
+        const firstMsg = firstErrGroup ? Object.values(firstErrGroup).find(Boolean) : undefined;
+        setErrorMessage(firstMsg ?? t.errors.VALIDATION_ERROR);
         return;
       }
 
@@ -454,9 +443,17 @@ export function ExpenseFormView({
         localKey: `draft-line-${Date.now()}-${prev.length + 1}`,
         date: '',
         supplier: '',
+        supplierCui: '',
+        description: '',
         documentType: 'FISCAL_RECEIPT',
         documentNumber: '',
         amountInput: '',
+        currencyMode: 'RON',
+        customCurrency: '',
+        originalAmountInput: '',
+        exchangeRateInput: '',
+        exchangeRateDate: '',
+        exchangeRateSource: '',
       },
     ]);
   }
@@ -484,24 +481,12 @@ export function ExpenseFormView({
       return;
     }
 
-    const fieldErr: { date?: string; amount?: string } = {};
-    if (draft.date && !isValidCalendarDate(draft.date)) {
-      fieldErr.date = t.form.clientValidation.invalidDate;
-    }
-
-    let amountMinor: number | null = null;
-    if (draft.amountInput.trim().length > 0) {
-      const parsed = parseRonToMinor(draft.amountInput);
-      if (!parsed.ok) {
-        fieldErr.amount = translateMoneyError(parsed.reason);
-      } else {
-        amountMinor = parsed.amountMinor;
-      }
-    }
-
-    if (fieldErr.date || fieldErr.amount) {
-      setLineErrors((prev) => ({ ...prev, [draft.localKey]: fieldErr }));
-      setErrorMessage(fieldErr.amount ?? fieldErr.date ?? t.errors.VALIDATION_ERROR);
+    const persistedLine = persistedLines.find((l) => l.id === draft.persistedId);
+    const built = validateAndBuildLinePayload(draft, persistedLine, t);
+    if (!built.ok) {
+      setLineErrors((prev) => ({ ...prev, [draft.localKey]: built.fieldErrors }));
+      const firstMsg = Object.values(built.fieldErrors).find(Boolean);
+      setErrorMessage(firstMsg ?? t.errors.VALIDATION_ERROR);
       return;
     }
 
@@ -509,11 +494,7 @@ export function ExpenseFormView({
     try {
       const payload = {
         version: expense.version,
-        date: draft.date || null,
-        supplier: draft.supplier.trim() || null,
-        documentType: draft.documentType,
-        documentNumber: draft.documentNumber.trim() || null,
-        amountMinor,
+        ...built.payload,
       };
       if (draft.persistedId) {
         await apiClient.updateExpenseLine(expense.id, draft.persistedId, payload);
@@ -1215,6 +1196,42 @@ export function ExpenseFormView({
                       </div>
 
                       <div className="rospin-field">
+                        <label
+                          htmlFor={`line-supplier-cui-${draft.localKey}`}
+                          className="rospin-label"
+                        >
+                          {t.form.lineSupplierCuiLabel}
+                        </label>
+                        <input
+                          id={`line-supplier-cui-${draft.localKey}`}
+                          type="text"
+                          maxLength={32}
+                          className="rospin-input rospin-mono"
+                          placeholder={t.form.lineSupplierCuiPlaceholder}
+                          value={draft.supplierCui ?? ''}
+                          aria-invalid={lineErr?.supplierCui ? 'true' : undefined}
+                          aria-describedby={
+                            lineErr?.supplierCui
+                              ? `line-supplier-cui-err-${draft.localKey}`
+                              : undefined
+                          }
+                          onChange={(e) =>
+                            updateLocalLine(draft.localKey, { supplierCui: e.target.value })
+                          }
+                          disabled={!isEditable}
+                        />
+                        {lineErr?.supplierCui ? (
+                          <p
+                            id={`line-supplier-cui-err-${draft.localKey}`}
+                            className="rospin-field-error"
+                            role="alert"
+                          >
+                            {lineErr.supplierCui}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="rospin-field">
                         <label htmlFor={`line-doctype-${draft.localKey}`} className="rospin-label">
                           {t.form.lineDocTypeLabel}
                         </label>
@@ -1255,35 +1272,341 @@ export function ExpenseFormView({
                       </div>
 
                       <div className="rospin-field">
-                        <label htmlFor={`line-amount-${draft.localKey}`} className="rospin-label">
-                          {t.form.lineAmountLabel}
+                        <label htmlFor={`line-currency-${draft.localKey}`} className="rospin-label">
+                          {t.form.lineCurrencyLabel}
                         </label>
-                        <input
-                          id={`line-amount-${draft.localKey}`}
-                          type="text"
-                          inputMode="decimal"
-                          className="rospin-input rospin-mono"
-                          placeholder={t.form.lineAmountPlaceholder}
-                          value={draft.amountInput}
-                          aria-invalid={lineErr?.amount ? 'true' : undefined}
-                          aria-describedby={
-                            lineErr?.amount ? `line-amount-err-${draft.localKey}` : undefined
-                          }
-                          onChange={(e) =>
-                            updateLocalLine(draft.localKey, { amountInput: e.target.value })
-                          }
+                        <select
+                          id={`line-currency-${draft.localKey}`}
+                          className="rospin-select"
+                          value={draft.currencyMode ?? 'RON'}
+                          onChange={(e) => {
+                            const nextMode = e.target.value as CurrencyMode;
+                            if (nextMode === 'RON') {
+                              updateLocalLine(draft.localKey, { currencyMode: 'RON' });
+                            } else {
+                              updateLocalLine(draft.localKey, {
+                                currencyMode: nextMode,
+                                exchangeRateSource: draft.exchangeRateSource?.trim()
+                                  ? draft.exchangeRateSource
+                                  : 'BNR_MANUAL',
+                              });
+                            }
+                          }}
                           disabled={!isEditable}
-                        />
-                        {lineErr?.amount ? (
-                          <p
-                            id={`line-amount-err-${draft.localKey}`}
-                            className="rospin-field-error"
-                            role="alert"
-                          >
-                            {lineErr.amount}
-                          </p>
-                        ) : null}
+                        >
+                          {CURRENCY_MODES.map((mode) => (
+                            <option key={mode} value={mode}>
+                              {mode === 'RON'
+                                ? t.form.currencyOptionRon
+                                : mode === 'EUR'
+                                  ? t.form.currencyOptionEur
+                                  : t.form.currencyOptionOther}
+                            </option>
+                          ))}
+                        </select>
                       </div>
+
+                      {(draft.currencyMode ?? 'RON') === 'RON' ? (
+                        <div className="rospin-field">
+                          <label htmlFor={`line-amount-${draft.localKey}`} className="rospin-label">
+                            {t.form.lineAmountLabel}
+                          </label>
+                          <input
+                            id={`line-amount-${draft.localKey}`}
+                            type="text"
+                            inputMode="decimal"
+                            className="rospin-input rospin-mono"
+                            placeholder={t.form.lineAmountPlaceholder}
+                            value={draft.amountInput}
+                            aria-invalid={lineErr?.amount ? 'true' : undefined}
+                            aria-describedby={
+                              lineErr?.amount ? `line-amount-err-${draft.localKey}` : undefined
+                            }
+                            onChange={(e) =>
+                              updateLocalLine(draft.localKey, { amountInput: e.target.value })
+                            }
+                            disabled={!isEditable}
+                          />
+                          {lineErr?.amount ? (
+                            <p
+                              id={`line-amount-err-${draft.localKey}`}
+                              className="rospin-field-error"
+                              role="alert"
+                            >
+                              {lineErr.amount}
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {(draft.currencyMode ?? 'RON') !== 'RON' ? (
+                      <div
+                        className="rospin-cui-box"
+                        data-testid={`foreign-currency-panel-${draft.localKey}`}
+                      >
+                        {persistedLine?.originalCurrency &&
+                        persistedLine.originalCurrency !== 'RON' ? (
+                          <div style={{ marginBottom: '0.6rem' }}>
+                            <span
+                              className={`rospin-badge ${
+                                persistedLine.exchangeRateVerifiedAt
+                                  ? 'rospin-badge-paid'
+                                  : 'rospin-badge-verified'
+                              }`}
+                            >
+                              {persistedLine.exchangeRateVerifiedAt
+                                ? t.form.lineRateVerifiedBadge
+                                : t.form.lineRatePendingBadge}
+                            </span>
+                          </div>
+                        ) : null}
+
+                        <div className="rospin-grid rospin-grid-2">
+                          {draft.currencyMode === 'OTHER' ? (
+                            <div className="rospin-field">
+                              <label
+                                htmlFor={`line-custom-currency-${draft.localKey}`}
+                                className="rospin-label"
+                              >
+                                {t.form.lineCustomCurrencyLabel}
+                              </label>
+                              <input
+                                id={`line-custom-currency-${draft.localKey}`}
+                                type="text"
+                                maxLength={3}
+                                className="rospin-input rospin-mono"
+                                placeholder={t.form.lineCustomCurrencyPlaceholder}
+                                value={draft.customCurrency ?? ''}
+                                aria-invalid={lineErr?.customCurrency ? 'true' : undefined}
+                                aria-describedby={
+                                  lineErr?.customCurrency
+                                    ? `line-custom-currency-err-${draft.localKey}`
+                                    : undefined
+                                }
+                                onChange={(e) =>
+                                  updateLocalLine(draft.localKey, {
+                                    customCurrency: e.target.value.toUpperCase(),
+                                  })
+                                }
+                                disabled={!isEditable}
+                              />
+                              {lineErr?.customCurrency ? (
+                                <p
+                                  id={`line-custom-currency-err-${draft.localKey}`}
+                                  className="rospin-field-error"
+                                  role="alert"
+                                >
+                                  {lineErr.customCurrency}
+                                </p>
+                              ) : null}
+                            </div>
+                          ) : null}
+
+                          <div className="rospin-field">
+                            <label
+                              htmlFor={`line-orig-amount-${draft.localKey}`}
+                              className="rospin-label"
+                            >
+                              {t.form.lineOriginalAmountLabel}
+                            </label>
+                            <input
+                              id={`line-orig-amount-${draft.localKey}`}
+                              type="text"
+                              inputMode="decimal"
+                              className="rospin-input rospin-mono"
+                              placeholder={t.form.lineOriginalAmountPlaceholder}
+                              value={draft.originalAmountInput ?? ''}
+                              aria-invalid={lineErr?.originalAmount ? 'true' : undefined}
+                              aria-describedby={
+                                lineErr?.originalAmount
+                                  ? `line-orig-amount-err-${draft.localKey}`
+                                  : undefined
+                              }
+                              onChange={(e) =>
+                                updateLocalLine(draft.localKey, {
+                                  originalAmountInput: e.target.value,
+                                })
+                              }
+                              disabled={!isEditable}
+                            />
+                            {lineErr?.originalAmount ? (
+                              <p
+                                id={`line-orig-amount-err-${draft.localKey}`}
+                                className="rospin-field-error"
+                                role="alert"
+                              >
+                                {lineErr.originalAmount}
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div className="rospin-field">
+                            <label
+                              htmlFor={`line-exchange-rate-${draft.localKey}`}
+                              className="rospin-label"
+                            >
+                              {t.form.lineExchangeRateLabel}
+                            </label>
+                            <input
+                              id={`line-exchange-rate-${draft.localKey}`}
+                              type="text"
+                              inputMode="decimal"
+                              className="rospin-input rospin-mono"
+                              placeholder={t.form.lineExchangeRatePlaceholder}
+                              value={draft.exchangeRateInput ?? ''}
+                              aria-invalid={lineErr?.exchangeRate ? 'true' : undefined}
+                              aria-describedby={
+                                lineErr?.exchangeRate
+                                  ? `line-exchange-rate-err-${draft.localKey}`
+                                  : undefined
+                              }
+                              onChange={(e) =>
+                                updateLocalLine(draft.localKey, {
+                                  exchangeRateInput: e.target.value,
+                                })
+                              }
+                              disabled={!isEditable}
+                            />
+                            {lineErr?.exchangeRate ? (
+                              <p
+                                id={`line-exchange-rate-err-${draft.localKey}`}
+                                className="rospin-field-error"
+                                role="alert"
+                              >
+                                {lineErr.exchangeRate}
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div className="rospin-field">
+                            <label
+                              htmlFor={`line-exchange-rate-date-${draft.localKey}`}
+                              className="rospin-label"
+                            >
+                              {t.form.lineExchangeRateDateLabel}
+                            </label>
+                            <input
+                              id={`line-exchange-rate-date-${draft.localKey}`}
+                              type="date"
+                              className="rospin-input"
+                              value={draft.exchangeRateDate ?? ''}
+                              aria-invalid={lineErr?.exchangeRateDate ? 'true' : undefined}
+                              aria-describedby={
+                                lineErr?.exchangeRateDate
+                                  ? `line-exchange-rate-date-err-${draft.localKey}`
+                                  : undefined
+                              }
+                              onChange={(e) =>
+                                updateLocalLine(draft.localKey, {
+                                  exchangeRateDate: e.target.value,
+                                })
+                              }
+                              disabled={!isEditable}
+                            />
+                            {lineErr?.exchangeRateDate ? (
+                              <p
+                                id={`line-exchange-rate-date-err-${draft.localKey}`}
+                                className="rospin-field-error"
+                                role="alert"
+                              >
+                                {lineErr.exchangeRateDate}
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div className="rospin-field">
+                            <label
+                              htmlFor={`line-exchange-rate-source-${draft.localKey}`}
+                              className="rospin-label"
+                            >
+                              {t.form.lineExchangeRateSourceLabel}
+                            </label>
+                            <input
+                              id={`line-exchange-rate-source-${draft.localKey}`}
+                              type="text"
+                              maxLength={120}
+                              className="rospin-input rospin-mono"
+                              placeholder={t.form.lineExchangeRateSourcePlaceholder}
+                              value={draft.exchangeRateSource ?? ''}
+                              aria-invalid={lineErr?.exchangeRateSource ? 'true' : undefined}
+                              aria-describedby={
+                                lineErr?.exchangeRateSource
+                                  ? `line-exchange-rate-source-err-${draft.localKey}`
+                                  : undefined
+                              }
+                              onChange={(e) =>
+                                updateLocalLine(draft.localKey, {
+                                  exchangeRateSource: e.target.value,
+                                })
+                              }
+                              disabled={!isEditable}
+                            />
+                            {lineErr?.exchangeRateSource ? (
+                              <p
+                                id={`line-exchange-rate-source-err-${draft.localKey}`}
+                                className="rospin-field-error"
+                                role="alert"
+                              >
+                                {lineErr.exchangeRateSource}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div style={{ marginTop: '0.25rem' }}>
+                          <div className="rospin-help">{t.form.lineRonPreviewLabel}</div>
+                          <div
+                            className="rospin-mono"
+                            style={{ fontWeight: 800, fontSize: '1.05rem', marginTop: '0.15rem' }}
+                            data-testid={`line-ron-preview-${draft.localKey}`}
+                          >
+                            {lineResolutions[index]?.amountMinor !== null &&
+                            lineResolutions[index]?.amountMinor !== undefined
+                              ? formatMinorToRon(lineResolutions[index]!.amountMinor!, locale)
+                              : t.form.lineRonPreviewPending}
+                          </div>
+                          <p className="rospin-help" style={{ marginTop: '0.25rem' }}>
+                            {t.form.lineForeignRateHint}
+                          </p>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <div className="rospin-field">
+                      <label
+                        htmlFor={`line-description-${draft.localKey}`}
+                        className="rospin-label"
+                      >
+                        {t.form.lineDescriptionLabel}
+                      </label>
+                      <input
+                        id={`line-description-${draft.localKey}`}
+                        type="text"
+                        maxLength={500}
+                        className="rospin-input"
+                        placeholder={t.form.lineDescriptionPlaceholder}
+                        value={draft.description ?? ''}
+                        aria-invalid={lineErr?.description ? 'true' : undefined}
+                        aria-describedby={
+                          lineErr?.description
+                            ? `line-description-err-${draft.localKey}`
+                            : undefined
+                        }
+                        onChange={(e) =>
+                          updateLocalLine(draft.localKey, { description: e.target.value })
+                        }
+                        disabled={!isEditable}
+                      />
+                      {lineErr?.description ? (
+                        <p
+                          id={`line-description-err-${draft.localKey}`}
+                          className="rospin-field-error"
+                          role="alert"
+                        >
+                          {lineErr.description}
+                        </p>
+                      ) : null}
                     </div>
 
                     {isEditable ? (

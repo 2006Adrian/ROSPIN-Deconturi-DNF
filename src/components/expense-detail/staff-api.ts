@@ -226,6 +226,23 @@ export class StaffApiClient {
     return data.expense;
   }
 
+  /** G1-12/G1-13 — Scoped FINANCIAR verifies a foreign-currency line conversion rate (`#72`). */
+  async verifyLineCurrency(
+    expenseId: string,
+    lineId: string,
+    version: number
+  ): Promise<ExpenseDto> {
+    const data = await this.requestJson<{ expense?: ExpenseDto }>(
+      `/api/expenses/${encodeURIComponent(expenseId)}/lines/${encodeURIComponent(lineId)}/verify-exchange-rate`,
+      {
+        method: 'POST',
+        body: { version },
+        requiresCsrf: true,
+      }
+    );
+    return data.expense ?? (await this.getExpense(expenseId));
+  }
+
   async payExpense(id: string, version: number): Promise<ExpenseDto> {
     const data = await this.requestJson<{ expense: ExpenseDto }>(
       `/api/expenses/${encodeURIComponent(id)}/pay`,

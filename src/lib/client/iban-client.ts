@@ -5,21 +5,32 @@
 
 import { isValidG0ProjectCode } from '@/shared/contracts/projects';
 import { isAttachmentDtoReadyForCoordinatorReview } from '@/shared/privacy/attachment-e01';
+import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
 import {
   isMaskedIbanPlaceholder,
   isValidDemoIbanFormat,
   normalizeIban,
 } from '@/shared/privacy/iban-mask';
-import { CLIENT_MAX_EXPENSE_TOTAL_MINOR, sumLineAmountsMinor } from './money';
+import {
+  CLIENT_MAX_EXPENSE_TOTAL_MINOR,
+  convertForeignMinorToRonMinor,
+  parseDecimalToMinor,
+  parseExchangeRateToMicros,
+  parseRonToMinor,
+  sumLineAmountsMinor,
+  type DecimalParseFailureReason,
+} from './money';
 import type {
   AttachmentSensitivityCode,
   ClientAttachmentDto,
   ClientExpenseLineDto,
   DocumentTypeCode,
+  DraftExpenseLinePayload,
   PatchExpensePayload,
   UploadAttachmentInput,
   VolunteerExpenseDto,
 } from './types';
+import type { VolunteerMessages } from './volunteer-i18n';
 
 export const ALLOWED_CLIENT_ATTACHMENT_MIMES: readonly string[] = [
   'image/jpeg',
@@ -79,6 +90,21 @@ export function hasUnsavedExpenseDetails(
   return current.newIban.trim().length > 0;
 }
 
+export type CurrencyMode = 'RON' | 'EUR' | 'OTHER';
+
+export function resolveDraftCurrencyCode(draft: {
+  readonly currencyMode?: CurrencyMode;
+  readonly customCurrency?: string;
+}): string {
+  if (!draft.currencyMode || draft.currencyMode === 'RON') {
+    return 'RON';
+  }
+  if (draft.currencyMode === 'EUR') {
+    return 'EUR';
+  }
+  return (draft.customCurrency ?? '').trim().toUpperCase();
+}
+
 /**
  * Detects whether a line draft differs from its persisted server state (or has not been saved yet).
  */
@@ -87,19 +113,43 @@ export function isLineDraftDirty(
     readonly persistedId?: string;
     readonly date: string;
     readonly supplier: string;
+    readonly supplierCui?: string;
+    readonly description?: string;
     readonly documentType: string;
     readonly documentNumber: string;
     readonly amountMinor: number | null;
+    readonly currencyMode?: CurrencyMode;
+    readonly customCurrency?: string;
+    readonly originalAmountMinor?: number | null;
+    readonly exchangeRateMicros?: number | null;
+    readonly exchangeRateDate?: string;
+    readonly exchangeRateSource?: string;
   },
   persisted: ClientExpenseLineDto | undefined
 ): boolean {
   if (!draft.persistedId || !persisted) return true;
+
+  const persistedCurrency = (persisted.originalCurrency ?? 'RON').trim().toUpperCase() || 'RON';
+  const draftCurrency = resolveDraftCurrencyCode(draft) || 'OTHER';
+  const isForeignDraft = draftCurrency !== 'RON';
+  const effOrigMinor = isForeignDraft ? (draft.originalAmountMinor ?? null) : null;
+  const effRateMicros = isForeignDraft ? (draft.exchangeRateMicros ?? null) : null;
+  const effRateDate = isForeignDraft ? draft.exchangeRateDate?.trim() || null : null;
+  const effRateSource = isForeignDraft ? draft.exchangeRateSource?.trim() || null : null;
+
   return (
     (draft.date || null) !== (persisted.date ?? null) ||
     (draft.supplier.trim() || null) !== (persisted.supplier ?? null) ||
+    ((draft.supplierCui ?? '').trim() || null) !== (persisted.supplierCui ?? null) ||
+    ((draft.description ?? '').trim() || null) !== (persisted.description ?? null) ||
     draft.documentType !== (persisted.documentType ?? 'FISCAL_RECEIPT') ||
     (draft.documentNumber.trim() || null) !== (persisted.documentNumber ?? null) ||
-    draft.amountMinor !== (persisted.amountMinor ?? null)
+    draft.amountMinor !== (persisted.amountMinor ?? null) ||
+    draftCurrency !== persistedCurrency ||
+    effOrigMinor !== (persisted.originalAmountMinor ?? null) ||
+    effRateMicros !== (persisted.exchangeRateMicros ?? null) ||
+    effRateDate !== (persisted.exchangeRateDate ?? null) ||
+    effRateSource !== (persisted.exchangeRateSource ?? null)
   );
 }
 
@@ -225,9 +275,261 @@ export interface EditableLineDraft {
   readonly persistedId?: string;
   readonly date: string;
   readonly supplier: string;
+  readonly supplierCui?: string;
+  readonly description?: string;
   readonly documentType: DocumentTypeCode;
   readonly documentNumber: string;
   readonly amountInput: string;
+  readonly currencyMode?: CurrencyMode;
+  readonly customCurrency?: string;
+  readonly originalAmountInput?: string;
+  readonly exchangeRateInput?: string;
+  readonly exchangeRateDate?: string;
+  readonly exchangeRateSource?: string;
+}
+
+export interface LineFieldErrors {
+  readonly date?: string;
+  readonly supplierCui?: string;
+  readonly description?: string;
+  readonly amount?: string;
+  readonly customCurrency?: string;
+  readonly originalAmount?: string;
+  readonly exchangeRate?: string;
+  readonly exchangeRateDate?: string;
+  readonly exchangeRateSource?: string;
+}
+
+export type LinePayloadBuildResult =
+  | { readonly ok: true; readonly payload: DraftExpenseLinePayload }
+  | { readonly ok: false; readonly fieldErrors: LineFieldErrors };
+
+function translateMoneyReason(
+  reason: DecimalParseFailureReason,
+  messages: Pick<VolunteerMessages, 'form'>
+): string {
+  switch (reason) {
+    case 'EMPTY':
+      return messages.form.clientValidation.moneyEmpty;
+    case 'TOO_MANY_DECIMALS':
+      return messages.form.clientValidation.moneyTooManyDecimals;
+    case 'NOT_POSITIVE':
+      return messages.form.clientValidation.moneyNotPositive;
+    case 'OVERFLOW':
+      return messages.form.clientValidation.moneyOverflow;
+    default:
+      return messages.form.clientValidation.moneyInvalid;
+  }
+}
+
+function translateExchangeRateReason(
+  reason: DecimalParseFailureReason,
+  messages: Pick<VolunteerMessages, 'form'>
+): string {
+  switch (reason) {
+    case 'EMPTY':
+      return messages.form.clientValidation.exchangeRateEmpty;
+    case 'TOO_MANY_DECIMALS':
+      return messages.form.clientValidation.exchangeRateTooManyDecimals;
+    case 'NOT_POSITIVE':
+      return messages.form.clientValidation.exchangeRateNotPositive;
+    case 'OVERFLOW':
+      return messages.form.clientValidation.exchangeRateOverflow;
+    default:
+      return messages.form.clientValidation.exchangeRateInvalid;
+  }
+}
+
+/**
+ * Computes live RON minor units for a line draft (either direct RON input or deterministic
+ * `BigInt` foreign-currency conversion preview).
+ */
+export function resolveLineDraftRonMinor(draft: EditableLineDraft): {
+  readonly amountMinor: number | null;
+  readonly originalAmountMinor: number | null;
+  readonly exchangeRateMicros: number | null;
+} {
+  const mode = draft.currencyMode ?? 'RON';
+  if (mode === 'RON') {
+    const parsed = parseRonToMinor(draft.amountInput);
+    return {
+      amountMinor: parsed.ok ? parsed.amountMinor : null,
+      originalAmountMinor: null,
+      exchangeRateMicros: null,
+    };
+  }
+
+  const parsedOrig = parseDecimalToMinor(draft.originalAmountInput ?? '');
+  const parsedRate = parseExchangeRateToMicros(draft.exchangeRateInput ?? '');
+  const originalAmountMinor = parsedOrig.ok ? parsedOrig.amountMinor : null;
+  const exchangeRateMicros = parsedRate.ok ? parsedRate.exchangeRateMicros : null;
+
+  if (originalAmountMinor === null || exchangeRateMicros === null) {
+    return { amountMinor: null, originalAmountMinor, exchangeRateMicros };
+  }
+
+  const converted = convertForeignMinorToRonMinor(originalAmountMinor, exchangeRateMicros);
+  return {
+    amountMinor: converted.ok ? converted.amountMinor : null,
+    originalAmountMinor,
+    exchangeRateMicros,
+  };
+}
+
+/**
+ * Validates and builds a `#69`/`#72`-compliant `ExpenseLine` create/patch payload,
+ * enforcing E06 IBAN-in-text checks and coherent foreign-currency metadata without
+ * ever guessing an exchange rate date silently.
+ */
+export function validateAndBuildLinePayload(
+  draft: EditableLineDraft,
+  persisted: Pick<ClientExpenseLineDto, 'originalCurrency'> | undefined,
+  messages: Pick<VolunteerMessages, 'form' | 'errors'>
+): LinePayloadBuildResult {
+  const fieldErrors: {
+    date?: string;
+    supplierCui?: string;
+    description?: string;
+    amount?: string;
+    customCurrency?: string;
+    originalAmount?: string;
+    exchangeRate?: string;
+    exchangeRateDate?: string;
+    exchangeRateSource?: string;
+  } = {};
+
+  if (draft.date && !isValidCalendarDate(draft.date)) {
+    fieldErrors.date = messages.form.clientValidation.invalidDate;
+  }
+
+  const trimmedCui = (draft.supplierCui ?? '').trim();
+  if (trimmedCui.length > 32) {
+    fieldErrors.supplierCui = messages.form.clientValidation.supplierCuiTooLong;
+  } else if (
+    trimmedCui.length > 0 &&
+    detectForbiddenIbanInText(trimmedCui, 'supplierCui').detected
+  ) {
+    fieldErrors.supplierCui = messages.errors.SENSITIVE_DATA_FORBIDDEN_IN_TEXT;
+  }
+
+  const trimmedDesc = (draft.description ?? '').trim();
+  if (trimmedDesc.length > 500) {
+    fieldErrors.description = messages.form.clientValidation.descriptionTooLong;
+  } else if (
+    trimmedDesc.length > 0 &&
+    detectForbiddenIbanInText(trimmedDesc, 'description').detected
+  ) {
+    fieldErrors.description = messages.errors.SENSITIVE_DATA_FORBIDDEN_IN_TEXT;
+  }
+
+  const mode = draft.currencyMode ?? 'RON';
+  if (mode === 'RON') {
+    let amountMinor: number | null = null;
+    if (draft.amountInput.trim().length > 0) {
+      const parsed = parseRonToMinor(draft.amountInput);
+      if (!parsed.ok) {
+        fieldErrors.amount = translateMoneyReason(parsed.reason, messages);
+      } else {
+        amountMinor = parsed.amountMinor;
+      }
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      return { ok: false, fieldErrors };
+    }
+
+    const wasForeign = Boolean(persisted?.originalCurrency && persisted.originalCurrency !== 'RON');
+    return {
+      ok: true,
+      payload: {
+        date: draft.date || null,
+        supplier: draft.supplier.trim() || null,
+        supplierCui: trimmedCui || null,
+        description: trimmedDesc || null,
+        documentType: draft.documentType,
+        documentNumber: draft.documentNumber.trim() || null,
+        amountMinor,
+        ...(wasForeign
+          ? {
+              originalCurrency: null,
+              originalAmountMinor: null,
+              exchangeRateMicros: null,
+              exchangeRateDate: null,
+              exchangeRateSource: null,
+            }
+          : {}),
+      },
+    };
+  }
+
+  const currencyCode = resolveDraftCurrencyCode(draft);
+  if (!/^[A-Z]{3}$/.test(currencyCode) || currencyCode === 'RON') {
+    fieldErrors.customCurrency = messages.form.clientValidation.currencyCodeInvalid;
+  }
+
+  const parsedOrig = parseDecimalToMinor(draft.originalAmountInput ?? '');
+  if (!parsedOrig.ok) {
+    fieldErrors.originalAmount = translateMoneyReason(parsedOrig.reason, messages);
+  }
+
+  const parsedRate = parseExchangeRateToMicros(draft.exchangeRateInput ?? '');
+  if (!parsedRate.ok) {
+    fieldErrors.exchangeRate = translateExchangeRateReason(parsedRate.reason, messages);
+  }
+
+  const trimmedRateDate = (draft.exchangeRateDate ?? '').trim();
+  if (!trimmedRateDate || !isValidCalendarDate(trimmedRateDate)) {
+    fieldErrors.exchangeRateDate = messages.form.clientValidation.exchangeRateDateRequired;
+  }
+
+  const trimmedRateSource = (draft.exchangeRateSource ?? '').trim();
+  if (!trimmedRateSource) {
+    fieldErrors.exchangeRateSource = messages.form.clientValidation.exchangeRateSourceRequired;
+  } else if (trimmedRateSource.length > 120) {
+    fieldErrors.exchangeRateSource = messages.form.clientValidation.exchangeRateSourceTooLong;
+  } else if (detectForbiddenIbanInText(trimmedRateSource, 'exchangeRateSource').detected) {
+    fieldErrors.exchangeRateSource = messages.errors.SENSITIVE_DATA_FORBIDDEN_IN_TEXT;
+  }
+
+  let convertedAmountMinor: number | null = null;
+  if (parsedOrig.ok && parsedRate.ok) {
+    const converted = convertForeignMinorToRonMinor(
+      parsedOrig.amountMinor,
+      parsedRate.exchangeRateMicros
+    );
+    if (!converted.ok) {
+      fieldErrors.originalAmount = translateMoneyReason(converted.reason, messages);
+    } else {
+      convertedAmountMinor = converted.amountMinor;
+    }
+  }
+
+  if (
+    Object.keys(fieldErrors).length > 0 ||
+    !parsedOrig.ok ||
+    !parsedRate.ok ||
+    convertedAmountMinor === null
+  ) {
+    return { ok: false, fieldErrors };
+  }
+
+  return {
+    ok: true,
+    payload: {
+      date: draft.date || null,
+      supplier: draft.supplier.trim() || null,
+      supplierCui: trimmedCui || null,
+      description: trimmedDesc || null,
+      documentType: draft.documentType,
+      documentNumber: draft.documentNumber.trim() || null,
+      amountMinor: convertedAmountMinor,
+      originalCurrency: currencyCode,
+      originalAmountMinor: parsedOrig.amountMinor,
+      exchangeRateMicros: parsedRate.exchangeRateMicros,
+      exchangeRateDate: trimmedRateDate,
+      exchangeRateSource: trimmedRateSource,
+    },
+  };
 }
 
 /**
@@ -320,16 +622,30 @@ export function evaluateSubmitReadiness(
 
   const allLinesComplete =
     hasAtLeastOneLine &&
-    lines.every(
-      (line) =>
+    lines.every((line) => {
+      const baseOk =
         Boolean(line.date && isValidCalendarDate(line.date)) &&
         Boolean(line.supplier && line.supplier.trim().length > 0) &&
         Boolean(line.documentType) &&
         Boolean(line.documentNumber && line.documentNumber.trim().length > 0) &&
         typeof line.amountMinor === 'number' &&
         Number.isInteger(line.amountMinor) &&
-        line.amountMinor > 0
-    );
+        line.amountMinor > 0;
+      if (!baseOk) return false;
+      const isForeign = Boolean(line.originalCurrency && line.originalCurrency !== 'RON');
+      if (!isForeign) return true;
+      return (
+        /^[A-Z]{3}$/.test(line.originalCurrency ?? '') &&
+        typeof line.originalAmountMinor === 'number' &&
+        Number.isInteger(line.originalAmountMinor) &&
+        line.originalAmountMinor > 0 &&
+        typeof line.exchangeRateMicros === 'number' &&
+        Number.isInteger(line.exchangeRateMicros) &&
+        line.exchangeRateMicros > 0 &&
+        Boolean(line.exchangeRateDate && isValidCalendarDate(line.exchangeRateDate)) &&
+        Boolean(line.exchangeRateSource && line.exchangeRateSource.trim().length > 0)
+      );
+    });
 
   const allLinesHaveAttachments =
     hasAtLeastOneLine && lines.every((line) => (line.attachments?.length ?? 0) >= 1);

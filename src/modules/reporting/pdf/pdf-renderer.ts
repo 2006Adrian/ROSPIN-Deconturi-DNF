@@ -1,9 +1,10 @@
 /**
- * In-memory PDF renderer for numbered "Decont de cheltuieli" documents (Issue #11 / G0-06).
+ * In-memory PDF renderer for numbered "Decont de cheltuieli" documents (Issues #11 / G0-06, #71 / G1-11).
  *
  * Enforces:
  * - [PDF] pp. 3, 7–8 (numbered "Decont de cheltuieli", AC-4 full IBAN strictly FINANCIAR)
- * - [DECISION] E05 (PRE_PAYMENT / FINAL revisions, VOIDED watermark, provisional pending #33 / BP-01)
+ * - [MENTOR] BP-01 / BP-06 (#33, #38): official legal name `Asociația Romanian Space Initiative · CIF/CUI 45667935`, clean finalized layout
+ * - [DECISION] E05 (PRE_PAYMENT / FINAL revisions, VOIDED watermark; historical revisions stay immutable)
  * - [DECISION] E07 (redacted variant receives ONLY masked IBAN via `maskIban`, never raw IBAN)
  * - [DECISION] E12 (bundled local OFL-1.1 Noto Sans font supporting ă â î ș ț Ș Ț; zero CDN fetches)
  * - [PDF] p. 7 (amounts formatted deterministically from integer minor units via `formatMinorToRon`)
@@ -20,11 +21,16 @@ import {
 } from '@prisma/client';
 import { PDFDocument, type PDFFont, type PDFPage, degrees, rgb } from 'pdf-lib';
 import { formatMinorToRon } from '@/modules/expenses/money';
+import { G0_DEMO_PROJECTS } from '@/shared/contracts/projects';
+import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
 import { maskIban } from '@/shared/privacy/iban-mask';
 import { loadBundledPdfFonts, sanitizePdfText } from './fonts';
 
-export const PROVISIONAL_TEMPLATE_VERSION = 'v0-provisional-bp01';
+export const TEMPLATE_VERSION = 'v1-rospin-hackathon';
+/** @deprecated Use `TEMPLATE_VERSION` (`v1-rospin-hackathon`). */
+export const PROVISIONAL_TEMPLATE_VERSION = TEMPLATE_VERSION;
 export const DOCUMENT_NUMBER_PREFIX = 'DEC';
+export const ROSPIN_LEGAL_IDENTITY = 'Asociația Romanian Space Initiative · CIF/CUI 45667935';
 
 const A4_WIDTH = 595.28;
 const A4_HEIGHT = 841.89;
@@ -37,8 +43,6 @@ const COLOR_TEXT = rgb(0.11, 0.14, 0.19);
 const COLOR_MUTED = rgb(0.36, 0.42, 0.5);
 const COLOR_BORDER = rgb(0.8, 0.84, 0.9);
 const COLOR_HEADER_BG = rgb(0.93, 0.95, 0.98);
-const COLOR_WARN_BG = rgb(0.99, 0.96, 0.88);
-const COLOR_WARN_BORDER = rgb(0.84, 0.62, 0.16);
 const COLOR_VOID_RED = rgb(0.8, 0.1, 0.1);
 const COLOR_VOID_BG = rgb(0.99, 0.91, 0.91);
 const COLOR_ACCENT = rgb(0.09, 0.27, 0.54);
@@ -65,9 +69,16 @@ const KIND_LABELS: Readonly<Record<DocumentRevisionKind, string>> = {
 export interface RenderExpensePdfLineInput {
   readonly date: Date | null;
   readonly supplier: string | null;
+  readonly supplierCui?: string | null;
+  readonly description?: string | null;
   readonly documentType: DocumentType | null;
   readonly documentNumber: string | null;
   readonly amountMinor: number | null;
+  readonly originalCurrency?: string | null;
+  readonly originalAmountMinor?: number | null;
+  readonly exchangeRateMicros?: number | null;
+  readonly exchangeRateDate?: Date | null;
+  readonly exchangeRateSource?: string | null;
 }
 
 export interface RenderExpensePdfInput {
@@ -142,6 +153,43 @@ function formatBucharestDateTime(date: Date | null): string {
 function formatDateOnly(date: Date | null): string {
   if (!date) return '—';
   return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Formats an integer scaled exchange rate (`× 1,000,000`) deterministically without floats.
+ * Preserves at least 4 decimal places (BNR convention) and up to 6 when non-zero digits exist.
+ */
+export function formatExchangeRateMicros(micros: number): string {
+  if (!Number.isInteger(micros) || !Number.isSafeInteger(micros) || micros <= 0) {
+    throw new Error(`Invalid exchangeRateMicros: ${String(micros)}`);
+  }
+  const exact = BigInt(micros);
+  const whole = exact / 1_000_000n;
+  let frac = String(exact % 1_000_000n).padStart(6, '0');
+  while (frac.length > 4 && frac.endsWith('0')) {
+    frac = frac.slice(0, -1);
+  }
+  return `${whole.toString()}.${frac}`;
+}
+
+function formatProjectLabel(projectCode: string | null): string {
+  if (!projectCode) return '—';
+  const entry = G0_DEMO_PROJECTS.find((p) => p.code === projectCode);
+  if (!entry) return projectCode;
+  return entry.nameRo.includes(projectCode) ? entry.nameRo : `${entry.nameRo} (${projectCode})`;
+}
+
+function scrubFreeTextForRedactedVariant(
+  value: string | null | undefined,
+  variant: 'full' | 'redacted'
+): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  if (variant === 'redacted' && detectForbiddenIbanInText(trimmed).detected) {
+    return '•••';
+  }
+  return trimmed;
 }
 
 function wrapTextToWidth(
@@ -289,7 +337,7 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
   pdfDoc.setSubject(
     sanitizePdfText(`ROSPIN Deconturi - ${payload.kind} (${payload.variant})`, fonts.regularFontkit)
   );
-  pdfDoc.setCreator('ROSPIN Deconturi PDF Generator (provisional template)');
+  pdfDoc.setCreator('ROSPIN Deconturi PDF Generator');
   pdfDoc.setProducer('pdf-lib + @pdf-lib/fontkit');
   pdfDoc.setCreationDate(payload.generatedAt);
   pdfDoc.setModificationDate(payload.generatedAt);
@@ -303,35 +351,7 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
   let page = pdfDoc.addPage([A4_WIDTH, A4_HEIGHT]);
   let y = A4_HEIGHT - TOP_MARGIN;
 
-  // 1. Provisional layout notice (BP-01 / #33)
-  const noticeText = sBold(
-    'ATENȚIE — ȘABLON PROVIZORIU: Layout provizoriu până la confirmarea modelului oficial ROSPIN (#33 / BP-01).'
-  );
-  const noticeLines = wrapTextToWidth(noticeText, boldFont, 8.2, CONTENT_WIDTH - 16);
-  const noticeHeight = noticeLines.length * 12 + 10;
-  page.drawRectangle({
-    x: MARGIN_X,
-    y: y - noticeHeight,
-    width: CONTENT_WIDTH,
-    height: noticeHeight,
-    color: COLOR_WARN_BG,
-    borderColor: COLOR_WARN_BORDER,
-    borderWidth: 0.9,
-  });
-  let noticeY = y - 13;
-  for (const nl of noticeLines) {
-    page.drawText(nl, {
-      x: MARGIN_X + 8,
-      y: noticeY,
-      size: 8.2,
-      font: boldFont,
-      color: COLOR_TEXT,
-    });
-    noticeY -= 12;
-  }
-  y -= noticeHeight + 14;
-
-  // 2. Title & Document Number
+  // 1. Title, Document Number & Official ROSPIN Legal Identity (BP-01 / BP-06)
   const titleText = sBold('DECONT DE CHELTUIELI');
   page.drawText(titleText, {
     x: MARGIN_X,
@@ -350,14 +370,26 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
     font: boldFont,
     color: COLOR_TEXT,
   });
-  y -= 26;
+  y -= 28;
 
   const branchLabel = BRANCH_LABELS[payload.branch] ?? payload.branch;
-  page.drawText(
-    sReg(`ROSPIN — Romanian Space Initiative · Filiala ${branchLabel} · Date fictive demo`),
-    { x: MARGIN_X, y: y - 6, size: 9, font: regularFont, color: COLOR_MUTED }
-  );
-  y -= 16;
+  page.drawText(sBold(ROSPIN_LEGAL_IDENTITY), {
+    x: MARGIN_X,
+    y: y - 4,
+    size: 9.5,
+    font: boldFont,
+    color: COLOR_TEXT,
+  });
+  y -= 14;
+
+  page.drawText(sReg(`Filiala ${branchLabel} · Document justificativ de decontare`), {
+    x: MARGIN_X,
+    y: y - 4,
+    size: 8.5,
+    font: regularFont,
+    color: COLOR_MUTED,
+  });
+  y -= 14;
 
   page.drawLine({
     start: { x: MARGIN_X, y },
@@ -460,7 +492,7 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
     'Versiuni:',
     `Conținut c${payload.expenseContentVersion} / Rând v${payload.expenseRowVersion}`,
     'Proiect:',
-    payload.project ?? '—'
+    formatProjectLabel(payload.project)
   );
   drawMetaRow(
     'Filială:',
@@ -469,7 +501,7 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
     formatBucharestDateTime(payload.generatedAt)
   );
   drawMetaFullRow('Solicitant:', `${payload.authorName} (${payload.authorId})`);
-  drawMetaRow('Generat de:', payload.generatedByName, 'Șablon:', PROVISIONAL_TEMPLATE_VERSION);
+  drawMetaRow('Generat de:', payload.generatedByName, 'Șablon:', TEMPLATE_VERSION);
 
   // Dedicated full-width IBAN row so long IBANs/policy notes never collide.
   drawMetaFullRow('IBAN rambursare:', `${payload.ibanDisplay}  (${payload.ibanPolicyNote})`, {
@@ -518,21 +550,77 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
     }
   };
 
+  const subDetailX = TABLE_COLS.date.x;
+  const subDetailWidth = MARGIN_X + CONTENT_WIDTH - 6 - subDetailX;
+
   payload.lines.forEach((line, index) => {
+    const safeSupplier = scrubFreeTextForRedactedVariant(line.supplier, payload.variant) ?? '—';
     const supplierWrapped = wrapTextToWidth(
-      sReg(line.supplier ?? '—'),
+      sReg(safeSupplier),
       regularFont,
       8.5,
       TABLE_COLS.supplier.width - 4
     );
+    const safeSupplierCui = scrubFreeTextForRedactedVariant(line.supplierCui, payload.variant);
+    const cuiWrapped = safeSupplierCui
+      ? wrapTextToWidth(
+          sReg(`CUI/CIF: ${safeSupplierCui}`),
+          regularFont,
+          7.5,
+          TABLE_COLS.supplier.width - 4
+        )
+      : [];
+    const safeDocumentNumber =
+      scrubFreeTextForRedactedVariant(line.documentNumber, payload.variant) ?? '—';
     const docNumWrapped = wrapTextToWidth(
-      sReg(line.documentNumber ?? '—'),
+      sReg(safeDocumentNumber),
       regularFont,
       8.5,
       TABLE_COLS.docNumber.width - 4
     );
-    const lineCount = Math.max(supplierWrapped.length, docNumWrapped.length, 1);
-    const rowHeight = Math.max(20, lineCount * 11 + 8);
+
+    const safeDescription = scrubFreeTextForRedactedVariant(line.description, payload.variant);
+    const descWrapped = safeDescription
+      ? wrapTextToWidth(sReg(`Descriere: ${safeDescription}`), regularFont, 7.6, subDetailWidth)
+      : [];
+
+    const normalizedOriginalCurrency = line.originalCurrency?.trim().toUpperCase() ?? null;
+    const hasForeignCurrency =
+      normalizedOriginalCurrency !== null &&
+      normalizedOriginalCurrency.length > 0 &&
+      normalizedOriginalCurrency !== 'RON' &&
+      line.originalAmountMinor !== null &&
+      line.originalAmountMinor !== undefined;
+    let fxWrapped: string[] = [];
+    if (hasForeignCurrency) {
+      const fxParts: string[] = [
+        `Sumă valută: ${formatMinorToRon(line.originalAmountMinor!)} ${normalizedOriginalCurrency}`,
+      ];
+      if (line.exchangeRateMicros !== null && line.exchangeRateMicros !== undefined) {
+        fxParts.push(
+          `Curs: ${formatExchangeRateMicros(line.exchangeRateMicros)} RON/${normalizedOriginalCurrency}`
+        );
+      }
+      if (line.exchangeRateDate) {
+        fxParts.push(`Data curs: ${formatDateOnly(line.exchangeRateDate)}`);
+      }
+      const safeRateSource = scrubFreeTextForRedactedVariant(
+        line.exchangeRateSource,
+        payload.variant
+      );
+      if (safeRateSource) {
+        fxParts.push(`Sursă: ${safeRateSource}`);
+      }
+      fxWrapped = wrapTextToWidth(sReg(fxParts.join(' · ')), regularFont, 7.6, subDetailWidth);
+    }
+
+    const supplierHeight =
+      supplierWrapped.length * 11 + (cuiWrapped.length > 0 ? cuiWrapped.length * 9.5 + 1.5 : 0);
+    const docNumHeight = docNumWrapped.length * 11;
+    const primaryHeight = Math.max(supplierHeight, docNumHeight, 11);
+    const subLinesCount = descWrapped.length + fxWrapped.length;
+    const subHeight = subLinesCount > 0 ? 4 + subLinesCount * 9.5 : 0;
+    const rowHeight = Math.max(20, primaryHeight + subHeight + 10);
 
     ensureSpace(rowHeight, true);
 
@@ -569,6 +657,18 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
         color: COLOR_TEXT,
       });
     });
+    if (cuiWrapped.length > 0) {
+      const cuiStartY = rowTopTextY - supplierWrapped.length * 11 - 1;
+      cuiWrapped.forEach((txt, cuiIdx) => {
+        page.drawText(txt, {
+          x: TABLE_COLS.supplier.x,
+          y: cuiStartY - cuiIdx * 9.5,
+          size: 7.5,
+          font: regularFont,
+          color: COLOR_MUTED,
+        });
+      });
+    }
     const docTypeLabel = line.documentType
       ? (DOC_TYPE_LABELS[line.documentType] ?? line.documentType)
       : '—';
@@ -601,6 +701,30 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
       font: regularFont,
       color: COLOR_TEXT,
     });
+
+    if (subLinesCount > 0) {
+      let subY = y - primaryHeight - 13;
+      for (const txt of descWrapped) {
+        page.drawText(txt, {
+          x: subDetailX,
+          y: subY,
+          size: 7.6,
+          font: regularFont,
+          color: COLOR_MUTED,
+        });
+        subY -= 9.5;
+      }
+      for (const txt of fxWrapped) {
+        page.drawText(txt, {
+          x: subDetailX,
+          y: subY,
+          size: 7.6,
+          font: regularFont,
+          color: COLOR_TEXT,
+        });
+        subY -= 9.5;
+      }
+    }
 
     y -= rowHeight;
   });
@@ -758,7 +882,7 @@ export async function renderExpensePdfPair(input: RenderExpensePdfInput): Promis
     redactedPdfBytes,
     fullSha256,
     redactedSha256,
-    templateVersion: PROVISIONAL_TEMPLATE_VERSION,
+    templateVersion: TEMPLATE_VERSION,
   };
 }
 

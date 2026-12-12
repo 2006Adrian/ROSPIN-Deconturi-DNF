@@ -1,3 +1,4 @@
+import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
 import { Findings, isUnreliable } from './findings';
 import { type Cell, type Row, isMasked } from './text';
 import { isValidCui } from './values';
@@ -157,11 +158,17 @@ function parseSupplier(
   );
 }
 
+const FOREIGN_VAT_RE =
+  /\b(?:VAT|UST-ID|UID|NIF)\s*(?:ID|NO|NR)?[\s:.]*([A-Z]{2}[A-Z0-9]{4,14})(?![A-Z0-9])/;
+const RO_PREFIXED_TAX_VALUE_RE = new RegExp(
+  `(?<![A-Z])${TAX_ID}[\\s:.]*(?:(R[O0]) ?)?(\\d{2,10})(?!\\d)`
+);
+
 function parseBeneficiaryCui(
   rows: readonly Row[],
   sections: readonly PartySection[],
   out: Findings
-): void {
+): Set<Cell> {
   const buyer: { cui: string; row: Row; text: string; hasOwnLabel: boolean }[] = [];
   const buyerCells = new Set<Cell>();
 
@@ -175,15 +182,19 @@ function parseBeneficiaryCui(
         // Label and value in separate cells of the same row.
         const next = row.cells[row.cells.indexOf(cell) + 1];
         const value = next && /^(?:R[O0] ?)?(\d{2,10})$/.exec(next.folded.trim())?.[1];
-        if (value)
+        if (value) {
+          buyerCells.add(next);
           buyer.push({ cui: value, row, text: `${cell.text} ${next.text}`, hasOwnLabel: true });
+        }
       }
     }
   }
   for (const section of sections.filter((s) => s.role === 'BUYER')) {
-    const entry = section.entries.find((e) => TAX_ID_RE.test(e.folded) && !buyerCells.has(e.cell));
+    for (const entry of section.entries) {
+      buyerCells.add(entry.cell);
+    }
+    const entry = section.entries.find((e) => TAX_ID_RE.test(e.folded));
     if (!entry) continue;
-    buyerCells.add(entry.cell);
     const cui = TAX_ID_VALUE_RE.exec(entry.folded)?.[1];
     if (cui) buyer.push({ cui, row: entry.row, text: entry.text, hasOwnLabel: false });
   }
@@ -197,16 +208,31 @@ function parseBeneficiaryCui(
   }
 
   const found = buyer[0];
-  if (!found) return out.warn('BENEFICIARY_CUI_NOT_FOUND');
+  if (!found) {
+    out.warn('BENEFICIARY_CUI_NOT_FOUND');
+    return buyerCells;
+  }
   const reject = (warning: Parameters<Findings['warn']>[0]) => {
     out.warn(warning);
     for (const b of buyer) out.addEvidence('beneficiaryCui', b.row, 'cui.candidate', 'LOW', b.text);
   };
-  if (new Set(buyer.map((b) => b.cui)).size > 1) return reject('BENEFICIARY_CUI_AMBIGUOUS');
-  if (supplierCuis.has(found.cui)) return reject('BENEFICIARY_CUI_MATCHES_SUPPLIER');
-  if (!isValidCui(found.cui)) return reject('BENEFICIARY_CUI_INVALID');
+  if (new Set(buyer.map((b) => b.cui)).size > 1) {
+    reject('BENEFICIARY_CUI_AMBIGUOUS');
+    return buyerCells;
+  }
+  if (supplierCuis.has(found.cui)) {
+    reject('BENEFICIARY_CUI_MATCHES_SUPPLIER');
+    return buyerCells;
+  }
+  if (!isValidCui(found.cui)) {
+    reject('BENEFICIARY_CUI_INVALID');
+    return buyerCells;
+  }
   // With a single tax code on the whole document, its place alone does not prove whose it is.
-  if (!found.hasOwnLabel && supplierCuis.size === 0) return reject('BENEFICIARY_CUI_UNCONFIRMED');
+  if (!found.hasOwnLabel && supplierCuis.size === 0) {
+    reject('BENEFICIARY_CUI_UNCONFIRMED');
+    return buyerCells;
+  }
   out.set('beneficiaryCui', found.cui);
   out.addEvidence(
     'beneficiaryCui',
@@ -215,10 +241,118 @@ function parseBeneficiaryCui(
     found.hasOwnLabel ? 'HIGH' : 'MEDIUM',
     found.text
   );
+  return buyerCells;
+}
+
+interface SupplierCuiCandidate {
+  readonly value: string;
+  readonly dedupKey: string;
+  readonly row: Row;
+  readonly text: string;
+  readonly inSection: boolean;
+}
+
+function extractSupplierCuiFromText(
+  folded: string,
+  text: string,
+  row: Row,
+  inSection: boolean
+): SupplierCuiCandidate | null {
+  if (isMasked(text)) return null;
+  const roMatch = RO_PREFIXED_TAX_VALUE_RE.exec(folded);
+  if (roMatch && roMatch[2]) {
+    const digits = roMatch[2];
+    if (!isValidCui(digits)) return null;
+    const value = roMatch[1] ? `RO${digits}` : digits;
+    if (detectForbiddenIbanInText(value).detected) return null;
+    return { value, dedupKey: `RO:${digits}`, row, text, inSection };
+  }
+  const foreignMatch = FOREIGN_VAT_RE.exec(folded);
+  if (foreignMatch && foreignMatch[1]) {
+    const code = foreignMatch[1];
+    if (code.startsWith('RO') || detectForbiddenIbanInText(code).detected) return null;
+    return { value: code, dedupKey: code, row, text, inSection };
+  }
+  return null;
+}
+
+function parseSupplierCui(
+  rows: readonly Row[],
+  sections: readonly PartySection[],
+  buyerCells: ReadonlySet<Cell>,
+  out: Findings
+): void {
+  const candidates: SupplierCuiCandidate[] = [];
+
+  for (const section of sections.filter((s) => s.role === 'SUPPLIER')) {
+    for (const entry of section.entries) {
+      if (buyerCells.has(entry.cell)) continue;
+      const hit = extractSupplierCuiFromText(entry.folded, entry.text, entry.row, true);
+      if (hit) candidates.push(hit);
+    }
+  }
+
+  if (candidates.length === 0) {
+    for (const row of rows) {
+      row.cells.forEach((cell, idx) => {
+        if (buyerCells.has(cell) || BUYER_TAX_ID_RE.test(cell.folded)) return;
+        const direct = extractSupplierCuiFromText(cell.folded, cell.text, row, false);
+        if (direct) {
+          candidates.push(direct);
+          return;
+        }
+        if (TAX_ID_RE.test(cell.folded)) {
+          const next = row.cells[idx + 1];
+          if (next && !buyerCells.has(next)) {
+            const sepMatch = /^(?:(R[O0]) ?)?(\d{2,10})$/.exec(next.folded.trim());
+            if (sepMatch && sepMatch[2] && isValidCui(sepMatch[2])) {
+              const value = sepMatch[1] ? `RO${sepMatch[2]}` : sepMatch[2];
+              candidates.push({
+                value,
+                dedupKey: `RO:${sepMatch[2]}`,
+                row,
+                text: `${cell.text} ${next.text}`,
+                inSection: false,
+              });
+            }
+          }
+        }
+      });
+    }
+  }
+
+  const beneficiaryDigits = out.fields.beneficiaryCui;
+  const filtered = candidates.filter(
+    (c) => !beneficiaryDigits || c.dedupKey !== `RO:${beneficiaryDigits}`
+  );
+  const first = filtered[0];
+  if (!first) return;
+
+  const distinctKeys = new Set(filtered.map((c) => c.dedupKey));
+  if (distinctKeys.size > 1) {
+    for (const c of filtered) {
+      out.addEvidence('supplierCui', c.row, 'cui.supplier-candidate', 'LOW', c.text);
+    }
+    return;
+  }
+
+  if (filtered.length === 1 && isUnreliable(first.row)) {
+    return;
+  }
+
+  out.set('supplierCui', first.value.slice(0, 32));
+  out.addEvidence(
+    'supplierCui',
+    first.row,
+    first.inSection ? 'cui.supplier-section' : 'cui.supplier-header',
+    first.inSection ? 'HIGH' : 'MEDIUM',
+    first.text
+  );
 }
 
 export function parseParties(rows: readonly Row[], out: Findings): void {
   const sections = findSections(rows);
   parseSupplier(rows, sections, out);
-  parseBeneficiaryCui(rows, sections, out);
+  const buyerCells = parseBeneficiaryCui(rows, sections, out);
+  parseSupplierCui(rows, sections, buyerCells, out);
 }

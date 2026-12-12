@@ -53,6 +53,7 @@ const evidenceListSchema = z
 export const receiptExtractionV2Schema = z
   .object({
     supplier: z.string().trim().min(1).max(200).nullable(),
+    supplierCui: z.string().trim().min(1).max(32).nullable().optional(),
     documentDate: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -65,15 +66,32 @@ export const receiptExtractionV2Schema = z
       .string()
       .regex(/^\d{2,10}$/)
       .nullable(),
+    detectedCurrency: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{3}$/)
+      .nullable()
+      .optional(),
+    foreignAmountMinor: z
+      .number()
+      .int()
+      .positive()
+      .max(MAX_LINE_AMOUNT_MINOR)
+      .nullable()
+      .optional(),
     warnings: z.array(z.enum(EXTRACTION_WARNINGS)),
     evidence: z
       .object({
         supplier: evidenceListSchema,
+        supplierCui: evidenceListSchema,
         documentDate: evidenceListSchema,
         documentType: evidenceListSchema,
         documentNumber: evidenceListSchema,
         amountMinor: evidenceListSchema,
         beneficiaryCui: evidenceListSchema,
+        detectedCurrency: evidenceListSchema,
+        foreignAmountMinor: evidenceListSchema,
       })
       .strict(),
     engineVersion: z.string().min(1).max(200),

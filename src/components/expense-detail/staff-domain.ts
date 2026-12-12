@@ -209,6 +209,15 @@ export function getAttachmentUiAccess(
     };
   }
 
+  if (attachment.autoRedactionStatus === 'FAILED' && !attachment.hasVerifiedRedaction) {
+    return {
+      mode: 'PLACEHOLDER',
+      downloadUrl: null,
+      canFinanceMarkRestricted: false,
+      canFinanceUploadRedacted: false,
+    };
+  }
+
   if (attachment.sensitivityStatus === 'STANDARD') {
     return {
       mode: 'ORIGINAL_STANDARD',
