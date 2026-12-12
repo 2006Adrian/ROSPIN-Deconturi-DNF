@@ -620,7 +620,7 @@
 /* Finance 2-column layout on wide screens */
 .staff-two-col {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 

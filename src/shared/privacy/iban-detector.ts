@@ -3,7 +3,7 @@
  *
  * Rules (E06 §7.2):
  * 1. Extract delimited candidates from free text without blindly concatenating unrelated prose.
- * 2. Normalize candidate to uppercase and strip internal spaces/hyphens.
+ * 2. Normalize candidate to uppercase and strip internal whitespace, hyphens and dots.
  * 3. Detect:
  *    - IBAN with known country code + exact country length AND valid ISO 7064 MOD-97 checksum;
  *    - Romanian 24-character BBAN structure (`RO` + 2 digits + 4 letters + 16 alphanumeric)
@@ -103,6 +103,9 @@ export const IBAN_COUNTRY_LENGTHS: Readonly<Record<string, number>> = {
 const SYNTHETIC_SET = new Set(SYNTHETIC_DEMO_IBANS.map(normalizeIban));
 const ROMANIAN_IBAN_STRUCTURE_RE = /^RO\d{2}[A-Z]{4}[A-Z0-9]{16}$/;
 const TOKEN_START_RE = /^[A-Za-z]{2}\d{2}[A-Za-z0-9]*$/;
+const COUNTRY_TOKEN_RE = /^[A-Za-z]{2}$/;
+const ATTACHED_LABEL_RE = /^IBAN(?=[A-Za-z]{2}(?:\d{2}|$))/i;
+const GROUP_SEPARATOR_RE = /^[\s.-]+$/;
 const ALNUM_TOKEN_RE = /[A-Za-z0-9]+/g;
 
 /**
@@ -175,11 +178,13 @@ export function detectForbiddenIbanInText(text: string, field?: string): IbanDet
 
   for (let i = 0; i < tokens.length; i++) {
     const first = tokens[i]!;
-    if (!TOKEN_START_RE.test(first.value)) continue;
+    const firstValue = first.value.replace(ATTACHED_LABEL_RE, '');
+    const splitCountry = COUNTRY_TOKEN_RE.test(firstValue);
+    if (!splitCountry && !TOKEN_START_RE.test(firstValue)) continue;
 
-    // Accumulate contiguous or single-space / single-hyphen separated IBAN groups,
+    // Accumulate delimited IBAN groups,
     // checking at each token boundary so trailing prose words are never absorbed.
-    let combined = first.value.toUpperCase();
+    let combined = firstValue.toUpperCase();
     const directHit = classifyCandidate(combined);
     if (directHit) {
       return { detected: true, field, position: first.start, reason: directHit };
@@ -189,8 +194,8 @@ export function detectForbiddenIbanInText(text: string, field?: string): IbanDet
       const prev = tokens[j - 1]!;
       const curr = tokens[j]!;
       const separator = text.slice(prev.end, curr.start);
-      // Only allow single space or hyphen between IBAN groups
-      if (separator !== ' ' && separator !== '-') break;
+      if (!GROUP_SEPARATOR_RE.test(separator)) break;
+      if (splitCountry && j === i + 1 && !/^\d{2}/.test(curr.value)) break;
 
       combined += curr.value.toUpperCase();
       if (combined.length > 34) break;
