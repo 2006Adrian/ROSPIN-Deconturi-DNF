@@ -131,7 +131,43 @@ if (!fontLicense.includes('SIL OPEN FONT LICENSE Version 1.1')) {
   process.exit(1);
 }
 
+// E16 / E13: bundled local OCR traineddata models must ship with their Apache-2.0 license and manifest.
+const ocrLicensePath = join(
+  process.cwd(),
+  'src',
+  'modules',
+  'ocr',
+  'assets',
+  'tessdata',
+  'LICENSE'
+);
+const ocrManifestPath = join(
+  process.cwd(),
+  'src',
+  'modules',
+  'ocr',
+  'assets',
+  'tessdata',
+  'manifest.json'
+);
+if (!existsSync(ocrLicensePath) || !existsSync(ocrManifestPath)) {
+  console.error(
+    '\nERROR: Bundled OCR license or manifest is missing under src/modules/ocr/assets/tessdata/.'
+  );
+  process.exit(1);
+}
+const ocrLicense = readFileSync(ocrLicensePath, 'utf8');
+if (!ocrLicense.includes('Apache License') || !ocrLicense.includes('Version 2.0')) {
+  console.error(
+    '\nERROR: src/modules/ocr/assets/tessdata/LICENSE is not the expected Apache-2.0 text.'
+  );
+  process.exit(1);
+}
+
 console.log(
   `\nOK: Verified ${Object.keys(packages).length - 1} locked packages against allowlist.`
 );
 console.log('OK: Bundled OFL-1.1 font license present (assets/fonts/LICENSE).');
+console.log(
+  'OK: Bundled Apache-2.0 OCR tessdata license present (src/modules/ocr/assets/tessdata/LICENSE).'
+);
