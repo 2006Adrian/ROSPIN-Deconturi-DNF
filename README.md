@@ -73,22 +73,22 @@ What happens automatically on startup (`docker-entrypoint.sh`):
 
 Copy `.env.example` to `.env` for local host development (`.env` is gitignored — **never commit `.env` or real secrets**):
 
-| Variable | `.env.example` Default | Purpose |
-|---|---|---|
-| `DATABASE_URL` | `postgresql://rospin_demo:rospin_demo_password@localhost:5432/rospin_deconturi?schema=public` | PostgreSQL connection string (Docker overrides host to `postgres:5432`) |
-| `APP_ORIGIN` | `http://localhost:3000` | Allowed origin for CSRF `Origin` validation (`E08`) |
-| `SESSION_SECRET` | `replace-with-local-demo-session-secret-min-32-chars` | HMAC signing secret (>= 32 chars; production fails closed on placeholders; Docker generates a random 256-bit local demo secret if unset) |
-| `SESSION_TTL_SECONDS` | `28800` | Signed demo session cookie lifetime in seconds (8 hours) |
-| `ATTACHMENTS_STORAGE_DIR` | `./storage/attachments` | Private local disk storage directory (must stay outside `public/`; Docker uses `/var/lib/rospin/attachments` volume) |
-| `MAX_UPLOAD_SIZE_BYTES` | `10485760` | Maximum uploaded attachment size in bytes (10 MiB) |
-| `OCR_ENABLED` | `false` | G1 extension flag (disabled in G0) |
-| `PDF_EXTRACTION_ENABLED` | `false` | G1 extension flag (disabled in G0) |
-| `DUPLICATE_REVIEW_ENABLED` | `false` | G1 extension flag (disabled in G0) |
-| `AUTO_REDACTION_ENABLED` | `false` | G1 extension flag (implemented in `#70` / `#79`; disabled by default, awaits `#25` security gate addendum) |
-| `PROJECT_BUDGETS_ENABLED` | `false` | G1 extension flag (disabled in G0; gated on `#36`) |
-| `ADVANCES_ENABLED` | `false` | G1 extension flag (disabled in G0; gated on `#37`) |
-| `XLSX_EXPORT_ENABLED` | `false` | G2 extension flag (disabled in G0) |
-| `NOTIFICATIONS_ENABLED` | `false` | G2 extension flag (disabled in G0) |
+| Variable                   | `.env.example` Default                                                                        | Purpose                                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`             | `postgresql://rospin_demo:rospin_demo_password@localhost:5432/rospin_deconturi?schema=public` | PostgreSQL connection string (Docker overrides host to `postgres:5432`)                                                                  |
+| `APP_ORIGIN`               | `http://localhost:3000`                                                                       | Allowed origin for CSRF `Origin` validation (`E08`)                                                                                      |
+| `SESSION_SECRET`           | `replace-with-local-demo-session-secret-min-32-chars`                                         | HMAC signing secret (>= 32 chars; production fails closed on placeholders; Docker generates a random 256-bit local demo secret if unset) |
+| `SESSION_TTL_SECONDS`      | `28800`                                                                                       | Signed demo session cookie lifetime in seconds (8 hours)                                                                                 |
+| `ATTACHMENTS_STORAGE_DIR`  | `./storage/attachments`                                                                       | Private local disk storage directory (must stay outside `public/`; Docker uses `/var/lib/rospin/attachments` volume)                     |
+| `MAX_UPLOAD_SIZE_BYTES`    | `10485760`                                                                                    | Maximum uploaded attachment size in bytes (10 MiB)                                                                                       |
+| `OCR_ENABLED`              | `false`                                                                                       | G1 extension flag (disabled in G0)                                                                                                       |
+| `PDF_EXTRACTION_ENABLED`   | `false`                                                                                       | G1 extension flag (disabled in G0)                                                                                                       |
+| `DUPLICATE_REVIEW_ENABLED` | `false`                                                                                       | G1 extension flag (disabled in G0)                                                                                                       |
+| `AUTO_REDACTION_ENABLED`   | `false`                                                                                       | G1 extension flag (implemented in `#70` / `#79`; disabled by default, awaits `#25` security gate addendum)                               |
+| `PROJECT_BUDGETS_ENABLED`  | `false`                                                                                       | G1 extension flag (disabled in G0; gated on `#36`)                                                                                       |
+| `ADVANCES_ENABLED`         | `false`                                                                                       | G1 extension flag (disabled in G0; gated on `#37`)                                                                                       |
+| `XLSX_EXPORT_ENABLED`      | `false`                                                                                       | G2 extension flag (disabled in G0)                                                                                                       |
+| `NOTIFICATIONS_ENABLED`    | `false`                                                                                       | G2 extension flag (disabled in G0)                                                                                                       |
 
 > **Docker Compose runtime note:** `docker-compose.yml` also sets `ROSPIN_LOCAL_DEMO_AUTO_SECRET=${ROSPIN_LOCAL_DEMO_AUTO_SECRET:-true}` so `docker-entrypoint.sh` generates a fresh random 256-bit `SESSION_SECRET` on clean-machine startup when `SESSION_SECRET` is omitted. For persistent sessions across container restarts, pass an explicit 32+ char `SESSION_SECRET` and set `ROSPIN_LOCAL_DEMO_AUTO_SECRET=false`.
 
@@ -99,6 +99,7 @@ Copy `.env.example` to `.env` for local host development (`.env` is gitignored �
 For the delivery profile and the timed technical handover, see [ROSPIN technical handover](docs/handover.md).
 
 ### Active in G0 Core MVP
+
 - **Common ROSPIN Model & 9 Official Roles:** `User`, `UserRole` (branch-scoped or global `branch = null`), `AuditLog`, `PointTransaction` (plus `awardPoints()` simulation; Deconturi does not award points), `Branch` (`BUCURESTI`, `CLUJ_NAPOCA`, `TIMISOARA`, `PITESTI`, `BUZAU`).
 - **Official ROSPIN Project Catalog & G0 Compatibility:** All 8 official ROSPIN projects (`ROSPIN_SAT_1`, `FAST_EXPO`, `ROSDC`, `ADMIN_HQ`, `RIVER_ROVER`, `ROSPIN_SCHOOL`, `FILIALA_CLUJ_NAPOCA`, `OTHER`) plus the 2 retained G0 demo codes (`MASTERCLASS`, `ROSPIN_ACADEMY`) in `src/shared/contracts/projects.ts` (seeded into `Project` by `prisma/seed.ts`).
 - **Demo Session, CSRF & RBAC (`E08`, `E15`):** Signed `HttpOnly` cookie sessions (`GET/POST/DELETE /api/session`), session-bound CSRF tokens (`GET /api/csrf`, `X-CSRF-Token`), strict server-side RBAC and branch scope on every route, `404` out-of-scope masking.
@@ -122,26 +123,27 @@ For the delivery profile and the timed technical handover, see [ROSPIN technical
 
 All 16 seeded accounts are fictional (`@example.com`) and cover all 9 official ROSPIN roles, dual-role `AC-3` testing, `E15` branch scoping, and `E04` minor eligibility:
 
-| Seed User ID | Name | Roles & Branch Scope | Primary Demo / Test Purpose |
-|---|---|---|---|
-| `seed-user-voluntar-cluj` | Demo Voluntar Cluj | `VOLUNTAR` (`CLUJ_NAPOCA`) | Standard volunteer flow (`AC-1`) |
-| `seed-user-voluntar-multi` | Demo Voluntar Multi-Filială (E15) | `VOLUNTAR` (`CLUJ_NAPOCA`, `TIMISOARA`) | Multi-branch selection (`E15`) |
-| `seed-user-voluntar-global` | Demo Voluntar Global (E15) | `VOLUNTAR` (Global) | All-branch volunteer scope (`E15`) |
-| `seed-user-coord-cluj` | Demo Coordonator Cluj | `COORDONATOR_FILIALA` (`CLUJ_NAPOCA`) | Approve/reject Cluj expenses (`AC-2`, `AC-4` masked IBAN) |
-| `seed-user-coord-bucuresti` | Demo Coordonator București | `COORDONATOR_FILIALA` (`BUCURESTI`) | Cross-branch isolation (`404` on Cluj expenses) |
-| `seed-user-dual-cluj` | Demo Coordonator-Voluntar Cluj (AC-3) | `VOLUNTAR` + `COORDONATOR_FILIALA` (`CLUJ_NAPOCA`) | **AC-3 self-approval fixture** (author of `seed-expense-ac3-self-approval`) |
-| `seed-user-financiar-global` | Demo Financiar Global | `FINANCIAR` (Global) | Verify, pay, PDF, CSV, full IBAN (`AC-2`, `AC-4`) |
-| `seed-user-financiar-cluj` | Demo Financiar Cluj | `FINANCIAR` (`CLUJ_NAPOCA`) | Branch-scoped Finance (`E15`) |
-| `seed-user-admin` | Demo Admin ROSPIN | `ADMIN` (Global) | Global read-only oversight (masked IBAN only per `AC-4`) |
-| `seed-user-resp-voluntari` | Demo Responsabil Voluntari | `RESPONSABIL_VOLUNTARI` (`CLUJ_NAPOCA`) | Non-expense official role |
-| `seed-user-editor-curs` | Demo Editor Curs | `EDITOR_CURS` (Global) | Non-expense official role |
-| `seed-user-editor-stiri` | Demo Editor Știri | `EDITOR_STIRI` (Global) | Non-expense official role |
-| `seed-user-staff-eveniment` | Demo Staff Eveniment | `STAFF_EVENIMENT` (`BUZAU`) | Non-expense official role |
-| `seed-user-participant` | Demo Participant | `PARTICIPANT` (`CLUJ_NAPOCA`) | Non-expense official role |
-| `seed-user-minor-15` | Demo Elev Minor 15 ani (Acord Sintetic) | `VOLUNTAR` (`CLUJ_NAPOCA`) | Under-16 minor with synthetic consent marker (`E04`) |
-| `seed-user-minor-17` | Demo Elev Minor 17 ani | `VOLUNTAR` (`CLUJ_NAPOCA`) | 17-year-old minor fixture (`E04`) |
+| Seed User ID                 | Name                                    | Roles & Branch Scope                               | Primary Demo / Test Purpose                                                 |
+| ---------------------------- | --------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
+| `seed-user-voluntar-cluj`    | Demo Voluntar Cluj                      | `VOLUNTAR` (`CLUJ_NAPOCA`)                         | Standard volunteer flow (`AC-1`)                                            |
+| `seed-user-voluntar-multi`   | Demo Voluntar Multi-Filială (E15)       | `VOLUNTAR` (`CLUJ_NAPOCA`, `TIMISOARA`)            | Multi-branch selection (`E15`)                                              |
+| `seed-user-voluntar-global`  | Demo Voluntar Global (E15)              | `VOLUNTAR` (Global)                                | All-branch volunteer scope (`E15`)                                          |
+| `seed-user-coord-cluj`       | Demo Coordonator Cluj                   | `COORDONATOR_FILIALA` (`CLUJ_NAPOCA`)              | Approve/reject Cluj expenses (`AC-2`, `AC-4` masked IBAN)                   |
+| `seed-user-coord-bucuresti`  | Demo Coordonator București              | `COORDONATOR_FILIALA` (`BUCURESTI`)                | Cross-branch isolation (`404` on Cluj expenses)                             |
+| `seed-user-dual-cluj`        | Demo Coordonator-Voluntar Cluj (AC-3)   | `VOLUNTAR` + `COORDONATOR_FILIALA` (`CLUJ_NAPOCA`) | **AC-3 self-approval fixture** (author of `seed-expense-ac3-self-approval`) |
+| `seed-user-financiar-global` | Demo Financiar Global                   | `FINANCIAR` (Global)                               | Verify, pay, PDF, CSV, full IBAN (`AC-2`, `AC-4`)                           |
+| `seed-user-financiar-cluj`   | Demo Financiar Cluj                     | `FINANCIAR` (`CLUJ_NAPOCA`)                        | Branch-scoped Finance (`E15`)                                               |
+| `seed-user-admin`            | Demo Admin ROSPIN                       | `ADMIN` (Global)                                   | Global read-only oversight (masked IBAN only per `AC-4`)                    |
+| `seed-user-resp-voluntari`   | Demo Responsabil Voluntari              | `RESPONSABIL_VOLUNTARI` (`CLUJ_NAPOCA`)            | Non-expense official role                                                   |
+| `seed-user-editor-curs`      | Demo Editor Curs                        | `EDITOR_CURS` (Global)                             | Non-expense official role                                                   |
+| `seed-user-editor-stiri`     | Demo Editor Știri                       | `EDITOR_STIRI` (Global)                            | Non-expense official role                                                   |
+| `seed-user-staff-eveniment`  | Demo Staff Eveniment                    | `STAFF_EVENIMENT` (`BUZAU`)                        | Non-expense official role                                                   |
+| `seed-user-participant`      | Demo Participant                        | `PARTICIPANT` (`CLUJ_NAPOCA`)                      | Non-expense official role                                                   |
+| `seed-user-minor-15`         | Demo Elev Minor 15 ani (Acord Sintetic) | `VOLUNTAR` (`CLUJ_NAPOCA`)                         | Under-16 minor with synthetic consent marker (`E04`)                        |
+| `seed-user-minor-17`         | Demo Elev Minor 17 ani                  | `VOLUNTAR` (`CLUJ_NAPOCA`)                         | 17-year-old minor fixture (`E04`)                                           |
 
 ### Pre-Seeded Fictional Expenses
+
 - `seed-expense-ac3-self-approval` (`SUBMITTED`, `75.00 RON`, project `ROSDC`, authored by `seed-user-dual-cluj`, `RO00TEST0000000000001234`) — ready for `AC-3` UI and `curl` tests.
 - `seed-expense-restricted-fixture` (`SUBMITTED`, `120.00 RON`, project `MASTERCLASS`, authored by `seed-user-voluntar-cluj`, `RO00TEST0000000000005678`, `RESTRICTED_SENSITIVE` attachment) — ready for `E01` privacy checks.
 - `seed-expense-draft-volunteer` (`DRAFT`, `0.00 RON`, authored by `seed-user-voluntar-cluj`) — partial draft fixture (`E09`).
@@ -151,6 +153,7 @@ All 16 seeded accounts are fictional (`@example.com`) and cover all 9 official R
 ## Step-by-Step Acceptance Walkthrough (`AC-1`–`AC-4`)
 
 ### `AC-1` — Volunteer submits `45.50 RON + 104.50 RON = 150.00 RON`
+
 1. Open `http://localhost:3000/ro/login` and sign in as **`Demo Voluntar Cluj`** (`seed-user-voluntar-cluj`).
 2. Click **`+ Decont nou`** (or top bar **`Decont nou`** → `/ro/volunteer/expenses/new`), select project **`ROSDC`**, enter synthetic IBAN **`RO00TEST0000000000001234`**, and click **`Salvează ciorna`**.
 3. Click **`+ Adaugă linie de cheltuială`** for line 1: date `2026-12-10`, supplier `Papetărie Demo SRL`, type `Bon fiscal`, number `BF-AC1-01`, amount `45.50`, click **`Salvează linia`**, then select a synthetic receipt (e.g. `tests/fixtures/receipts/valid-receipt.png`), check the E01 attestation box (`STANDARD`), and click **`Încarcă documentul`**.
@@ -158,6 +161,7 @@ All 16 seeded accounts are fictional (`@example.com`) and cover all 9 official R
 5. Confirm **`Total autoritar server`** displays **`150,00 RON`** (`15000` minor units) and click **`Depune decontul spre aprobare`** (`SUBMITTED`).
 
 ### `AC-2` — Coordinator approves, Finance verifies & pays, paid expense appears in monthly CSV
+
 1. Switch user (top-bar quick selector or `/ro/login`) to **`Demo Coordonator Cluj`** (`seed-user-coord-cluj`), open `/ro/coordinator`, and click **`Aprobă decontul`** on the `150.00 RON` expense (`APPROVED`).
 2. Switch user to **`Demo Financiar Cluj`** (`seed-user-financiar-cluj`), open `/ro/finance`:
    - In the **`De verificat`** tab, click **`Marchează verificat`** (`VERIFIED`).
@@ -167,12 +171,14 @@ All 16 seeded accounts are fictional (`@example.com`) and cover all 9 official R
 3. In the **Export contabil lunar (CSV)** card on `/ro/finance`, pick project **`ROSDC`** and the current `YYYY-MM` month, then click **`Descarcă export CSV`**. Confirm the `150.00 RON` paid expense is included (and no full IBAN column appears).
 
 ### `AC-3` — Coordinator cannot approve own expense (UI + direct HTTP)
+
 1. Switch user to **`Demo Coordonator-Voluntar Cluj (AC-3)`** (`seed-user-dual-cluj`) and open `/ro/coordinator`.
 2. Locate `seed-expense-ac3-self-approval`: the UI displays the AC-3 self-approval notice and disables **`Aprobă decontul`** (and **`Respinge`**).
 3. Run the direct `curl` verification below to prove the backend also rejects direct HTTP approval with `403 SELF_APPROVAL_FORBIDDEN`.
 
 ### `AC-4` — Full IBAN visible ONLY to authorized `FINANCIAR`
-1. Inspect the `150.00 RON` expense as **`Demo Voluntar Cluj`**, **`Demo Coordonator Cluj`**, and **`Demo Admin ROSPIN`**: all see only the masked IBAN **`RO00 **** 1234`**.
+
+1. Inspect the `150.00 RON` expense as **`Demo Voluntar Cluj`**, **`Demo Coordonator Cluj`**, and **`Demo Admin ROSPIN`**: all see only the masked IBAN **`RO00 \*\*** 1234`\*\*.
 2. Inspect the same expense as **`Demo Financiar Cluj`** or **`Demo Financiar Global`**: the full synthetic IBAN **`RO00TEST0000000000001234`** is visible.
 3. Open the expense detail (`/ro/expenses/<expenseId>`) and download the PDF: non-finance users receive **`Descarcă PDF mascat`** (`redactedPdfBytes`, masked IBAN; `?variant=full` returns `403`), whereas authorized `FINANCIAR` receives **`Descarcă PDF complet (FINANCIAR)`** (`fullPdfBytes`).
 
@@ -266,6 +272,8 @@ HTTP_STATUS=403
 ```bash
 docker compose down -v
 docker compose up --build
+# Or, to restart the OCR-first demo profile:
+docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
 ```
 
 ---
@@ -288,21 +296,21 @@ npm run dev
 
 ## Automated Tests & Verification Commands
 
-| Command | Scope |
-|---|---|
-| `npm run check:guards` | Policy & secret guards (no `prisma db push`, MIT `LICENSE`, `.env.example`, secret patterns) |
-| `npm run check:licenses` | Allowlist check over all 567 locked npm packages + bundled `OFL-1.1` font & `Apache-2.0` OCR model licenses (`E16`) |
-| `npm run format:check` | Prettier style check across `src/`, `prisma/`, `tests/`, `scripts/` |
-| `npm run lint` | ESLint check |
-| `npm run typecheck` | TypeScript strict check (`tsc --noEmit`) |
-| `npm run test:unit` | Fast unit & SSR privacy tests (no DB required) |
-| `npm run test:integration` | Real PostgreSQL integration tests (requires `DATABASE_URL`) |
-| `npx vitest run tests/acceptance tests/security --no-file-parallelism` | Protected G0 & G1 acceptance (`AC-1`–`AC-4`) & security/IBAN anti-leak suites (requires `DATABASE_URL`) |
-| `docker compose exec -T app node scripts/smoke-pdf-fonts.mjs` | Verifies bundled Romanian Noto Sans fonts & PDF generation inside the built container (`E12`) |
-| `docker compose exec -T app node scripts/smoke-ocr-docker.mjs` | Verifies offline local Tesseract OCR & PDFium extraction inside the built container (`E13`) |
-| `npm run build` | Production Next.js build |
+| Command                                                                | Scope                                                                                                               |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `npm run check:guards`                                                 | Policy & secret guards (no `prisma db push`, MIT `LICENSE`, `.env.example`, secret patterns)                        |
+| `npm run check:licenses`                                               | Allowlist check over all 567 locked npm packages + bundled `OFL-1.1` font & `Apache-2.0` OCR model licenses (`E16`) |
+| `npm run format:check`                                                 | Prettier style check across `src/`, `prisma/`, `tests/`, `scripts/`                                                 |
+| `npm run lint`                                                         | ESLint check                                                                                                        |
+| `npm run typecheck`                                                    | TypeScript strict check (`tsc --noEmit`)                                                                            |
+| `npm run test:unit`                                                    | Fast unit & SSR privacy tests (no DB required)                                                                      |
+| `npm run test:integration`                                             | Real PostgreSQL integration tests (requires `DATABASE_URL`)                                                         |
+| `npx vitest run tests/acceptance tests/security --no-file-parallelism` | Protected G0, G1 & G2 acceptance (`AC-1`–`AC-4`) & security/IBAN anti-leak suites (requires `DATABASE_URL`)         |
+| `docker compose exec -T app node scripts/smoke-pdf-fonts.mjs`          | Verifies bundled Romanian Noto Sans fonts & PDF generation inside the built container (`E12`)                       |
+| `docker compose exec -T app node scripts/smoke-ocr-docker.mjs`         | Verifies offline local Tesseract OCR & PDFium extraction inside the built container (`E13`)                         |
+| `npm run build`                                                        | Production Next.js build                                                                                            |
 
-Real observed execution results for the G0 release gate are recorded in [docs/qa-reports/G0-gate-report.md](docs/qa-reports/G0-gate-report.md).
+Real observed execution results are recorded in the QA gate reports: [G0](docs/qa-reports/G0-gate-report.md) (signed off), [G1 Track 1](docs/qa-reports/G1-gate-report.md) (`#25` Track 1 addendum open for `#70`–`#73`), and [G2](docs/qa-reports/G2-gate-report.md) (automated matrix passing; independent `#31` sign-off open).
 
 ---
 
@@ -311,17 +319,17 @@ Real observed execution results for the G0 release gate are recorded in [docs/qa
 - **Application license:** [MIT License](LICENSE)
 - **Direct runtime libraries & bundled fonts (summary):**
 
-| Component | Locked Version | License | Role |
-|---|---:|---|---|
-| `next`, `react`, `react-dom` | `15.5.29` / `19.1.0` | `MIT` | App Router full-stack web runtime |
-| `next-intl` | `4.1.0` | `MIT` | RO/EN localization |
-| `@prisma/client` / `prisma` | `6.9.0` | `Apache-2.0` | PostgreSQL ORM & versioned migrations |
-| `zod` | `3.25.56` | `MIT` | Server-side input validation |
-| `pdf-lib`, `@pdf-lib/fontkit` | `1.17.1` / `1.1.1` | `MIT` | In-memory numbered PDF generation & font embedding |
-| `tesseract.js`, `@hyzyla/pdfium`, `jpeg-js`, `pngjs` | `7.0.0` / `3.0.1` / `0.4.4` / `7.0.0` | `Apache-2.0` / `MIT` / `BSD-3-Clause` / `MIT` | Local offline OCR, bounded image/PDF decoding & auto-redaction (`E13`, gated by flags) |
-| `xlsx` | `0.20.3` | `Apache-2.0` | Formula-safe multi-sheet XLSX accounting export (gated by flag) |
-| `NotoSans-Regular.ttf`, `NotoSans-Bold.ttf` (`assets/fonts/`) | `NotoSans-v2.015` | `OFL-1.1` | Locally bundled Romanian diacritics PDF fonts (`E12`) |
-| `ron.traineddata`, `eng.traineddata` (`src/modules/ocr/assets/tessdata/`) | `tessdata_fast@87416418` | `Apache-2.0` | Locally bundled offline Tesseract OCR language models (`E13`) |
+| Component                                                                 |                        Locked Version | License                                       | Role                                                                                   |
+| ------------------------------------------------------------------------- | ------------------------------------: | --------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `next`, `react`, `react-dom`                                              |                  `15.5.29` / `19.1.0` | `MIT`                                         | App Router full-stack web runtime                                                      |
+| `next-intl`                                                               |                               `4.1.0` | `MIT`                                         | RO/EN localization                                                                     |
+| `@prisma/client` / `prisma`                                               |                               `6.9.0` | `Apache-2.0`                                  | PostgreSQL ORM & versioned migrations                                                  |
+| `zod`                                                                     |                             `3.25.56` | `MIT`                                         | Server-side input validation                                                           |
+| `pdf-lib`, `@pdf-lib/fontkit`                                             |                    `1.17.1` / `1.1.1` | `MIT`                                         | In-memory numbered PDF generation & font embedding                                     |
+| `tesseract.js`, `@hyzyla/pdfium`, `jpeg-js`, `pngjs`                      | `7.0.0` / `3.0.1` / `0.4.4` / `7.0.0` | `Apache-2.0` / `MIT` / `BSD-3-Clause` / `MIT` | Local offline OCR, bounded image/PDF decoding & auto-redaction (`E13`, gated by flags) |
+| `xlsx`                                                                    |                              `0.20.3` | `Apache-2.0`                                  | Formula-safe multi-sheet XLSX accounting export (gated by flag)                        |
+| `NotoSans-Regular.ttf`, `NotoSans-Bold.ttf` (`assets/fonts/`)             |                     `NotoSans-v2.015` | `OFL-1.1`                                     | Locally bundled Romanian diacritics PDF fonts (`E12`)                                  |
+| `ron.traineddata`, `eng.traineddata` (`src/modules/ocr/assets/tessdata/`) |              `tessdata_fast@87416418` | `Apache-2.0`                                  | Locally bundled offline Tesseract OCR language models (`E13`)                          |
 
 - **Complete dependency & asset inventory (all direct, dev, and 567 transitive locked packages audited via `npm run check:licenses`):** [docs/licenses.md](docs/licenses.md).
 
@@ -331,5 +339,5 @@ Real observed execution results for the G0 release gate are recorded in [docs/qa
 
 - **5-minute live demo script & 15-minute handover guide:** [docs/demo-guide.md](docs/demo-guide.md)
 - **Known limitations, disabled G1/G2 flags & open ROSPIN policy clarifications:** [docs/limitations.md](docs/limitations.md)
-- **QA gate reports:** [G0](docs/qa-reports/G0-gate-report.md), [G1 Track 1](docs/qa-reports/G1-gate-report.md)
+- **QA gate reports:** [G0](docs/qa-reports/G0-gate-report.md), [G1 Track 1](docs/qa-reports/G1-gate-report.md), [G2](docs/qa-reports/G2-gate-report.md)
 - **ROSPIN Platform contacts (`docs/ROSPIN 3.docx.pdf` p. 8):** Simonel David (ROSPIN Platform lead); Maria Podea & Larisa Vlasiu (ROSPIN Cluj-Napoca mentors) — `cluj-napoca@rospin.org` · `rospin.org`.

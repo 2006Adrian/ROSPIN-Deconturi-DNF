@@ -14,32 +14,32 @@ This document records the explicit boundaries, demo-only assumptions, open ROSPI
 
 All optional extensions are disabled by default (`false` in `.env.example` and `docker-compose.yml`) so G0 remains self-contained and auditable. The optional `docker-compose.demo.yml` turns five of them on for the OCR-first demo:
 
-| Flag | Demo profile | Release evidence |
-|---|---|---|
-| `OCR_ENABLED`, `PDF_EXTRACTION_ENABLED`, `DUPLICATE_REVIEW_ENABLED` | On | Passed in the [G1 Track 1 report](qa-reports/G1-gate-report.md); `#25` still needs its Track 1 addendum for merged `#70`–`#73` |
-| `XLSX_EXPORT_ENABLED`, `NOTIFICATIONS_ENABLED` | On | Automated checks pass in the [G2 report](qa-reports/G2-gate-report.md); independent sign-off is open in `#31` |
-| `AUTO_REDACTION_ENABLED` | Off | Implemented in `#70` (`#79`); awaits its security gate addendum in `#25` |
-| `PROJECT_BUDGETS_ENABLED`, `ADVANCES_ENABLED` | Off | Not implemented; wait for `#36` and `#37` |
+| Flag                                                                | Demo profile | Release evidence                                                                                                               |
+| ------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `OCR_ENABLED`, `PDF_EXTRACTION_ENABLED`, `DUPLICATE_REVIEW_ENABLED` | On           | Passed in the [G1 Track 1 report](qa-reports/G1-gate-report.md); `#25` still needs its Track 1 addendum for merged `#70`–`#73` |
+| `XLSX_EXPORT_ENABLED`, `NOTIFICATIONS_ENABLED`                      | On           | Automated checks pass in the [G2 report](qa-reports/G2-gate-report.md); independent sign-off is open in `#31`                  |
+| `AUTO_REDACTION_ENABLED`                                            | Off          | Implemented in `#70` (`#79`); awaits its security gate addendum in `#25`                                                       |
+| `PROJECT_BUDGETS_ENABLED`, `ADVANCES_ENABLED`                       | Off          | Not implemented; wait for `#36` and `#37`                                                                                      |
 
 Known limits of the receipt flow:
 
-- OCR accuracy was measured only on 40 fictional documents (`npx tsx scripts/ocr/benchmark.ts`, at `e3a3330`). Every field was right on 22 of 22 development documents and 17 of 18 held-out ones. The remaining total, on a blurred photo, was left empty and no wrong value was suggested. Accuracy on real phone photos has not been measured, so a person has to check every value.
+- OCR accuracy was measured only on 40 fictional script-rendered documents (`npx tsx scripts/ocr/benchmark.ts`, at `e3a3330`; see [tests/fixtures/ocr-benchmark/README.md](../tests/fixtures/ocr-benchmark/README.md)). Every field was right on 22 of 22 development documents and on 17 of 18 held-out ones after fixing a monospaced-PDF date bug revealed by the initial frozen holdout run (which scored 12 of 18 all-fields-right with 0 wrong suggestions). The remaining miss, the total on a synthetically blurred receipt (`hold-04`), was left empty and no wrong value was suggested. Accuracy on real phone photos has not been measured, so a person has to check every value.
 - The volunteer saves a draft and an empty line before uploading the receipt that fills it in.
-- Duplicate results are warnings. Receipts classified as sensitive, including automatically masked ones, are compared by exact file and entered details, not visually. The visual comparison is reported as incomplete for them, and while other documents have not been processed.
+- Duplicate results are warnings. Receipts not classified as `STANDARD` (unclassified, sensitive, or automatically masked ones) are compared by exact file and entered details, not visually. The visual comparison is reported as incomplete whenever any candidate receipt is skipped or has not been processed.
 - Foreign-currency support (`#72` / `#73`, merged in `#76` / `#77`) uses an exchange rate and reference date typed in by a person and verified by Finance (`BigInt` half-up conversion, zero external API calls). The official ROSPIN policy for the BNR reference date (and whether Finance edits or rejects an incorrect rate) is not yet confirmed.
 
 Implementation status per flag:
 
-| Flag                       | G0 Default | Phase / Issue            | Status                                                                                                                                                  |
-| -------------------------- | ---------: | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OCR_ENABLED`              |    `false` | G1 (`#21` / `#23`)       | Local server extraction & inline human review UI implemented behind flag; manual entry is primary in G0                                                 |
-| `PDF_EXTRACTION_ENABLED`   |    `false` | G1 (`#21` / `#23`)       | Local text and scanned PDF extraction implemented behind flag                                                                                           |
-| `DUPLICATE_REVIEW_ENABLED` |    `false` | G1 (`#22` / `#23`)       | Scoped server comparison & manual duplicate review UI implemented behind flag                                                                           |
-| `AUTO_REDACTION_ENABLED`   |    `false` | G1 (`#69` / `#70`)       | Local OCR IBAN/CNP detection & irreversible image/flattened-PDF redaction implemented behind flag (fail-closed `E01` fallback); awaits `#25` QA gate    |
-| `PROJECT_BUDGETS_ENABLED`  |    `false` | G1 (`#18` / `#19` / `#24`) | Additive schema migrated; workflow activation blocked on policy `#36`                                                                                   |
-| `ADVANCES_ENABLED`         |    `false` | G1 (`#18` / `#20` / `#24`) | Additive schema migrated; workflow activation blocked on policy `#37`                                                                                   |
-| `XLSX_EXPORT_ENABLED`      |    `false` | G2 (`#28` / `#29` / `#71`) | Scoped multi-sheet XLSX accounting export (with aligned `ExpenseLines` CUI/description/FX columns) implemented behind flag; G0 uses formula-safe CSV    |
-| `NOTIFICATIONS_ENABLED`    |    `false` | G2 (`#26` / `#27` / `#29`) | Revisions (with retained attachments), checklist, inbox, dashboards & mobile steps behind flag                                                          |
+| Flag                       | G0 Default | Phase / Issue              | Status                                                                                                                                               |
+| -------------------------- | ---------: | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OCR_ENABLED`              |    `false` | G1 (`#21` / `#23`)         | Local server extraction & inline human review UI implemented behind flag; manual entry is primary in G0                                              |
+| `PDF_EXTRACTION_ENABLED`   |    `false` | G1 (`#21` / `#23`)         | Local text and scanned PDF extraction implemented behind flag                                                                                        |
+| `DUPLICATE_REVIEW_ENABLED` |    `false` | G1 (`#22` / `#23`)         | Scoped server comparison & manual duplicate review UI implemented behind flag                                                                        |
+| `AUTO_REDACTION_ENABLED`   |    `false` | G1 (`#69` / `#70`)         | Local OCR IBAN/CNP detection & irreversible image/flattened-PDF redaction implemented behind flag (fail-closed `E01` fallback); awaits `#25` QA gate |
+| `PROJECT_BUDGETS_ENABLED`  |    `false` | G1 (`#18` / `#19` / `#24`) | Additive schema migrated; workflow activation blocked on policy `#36`                                                                                |
+| `ADVANCES_ENABLED`         |    `false` | G1 (`#18` / `#20` / `#24`) | Additive schema migrated; workflow activation blocked on policy `#37`                                                                                |
+| `XLSX_EXPORT_ENABLED`      |    `false` | G2 (`#28` / `#29` / `#71`) | Scoped multi-sheet XLSX accounting export (with aligned `ExpenseLines` CUI/description/FX columns) implemented behind flag; G0 uses formula-safe CSV |
+| `NOTIFICATIONS_ENABLED`    |    `false` | G2 (`#26` / `#27` / `#29`) | Revisions (with retained attachments), checklist, inbox, dashboards & mobile steps behind flag                                                       |
 
 ## 3. ROSPIN Policy Clarifications & Deferred Governance (`#33`–`#39`)
 
