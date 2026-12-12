@@ -33,6 +33,17 @@ describe('G0-10 review guards (role switch, focus, lang, responsive CSS)', () =>
     expect(modal).toMatch(/reasonRef\.current\?\.focus\(\)/);
   });
 
+  it('gives the expense detail panels different keys and loads their shared styles', () => {
+    const detail = readSource('src/components/expense-detail/ExpenseDetailView.tsx');
+    // Equal sibling keys made React leave an old panel on the page after every transition.
+    const keys = [...detail.matchAll(/<(?:DuplicateReviewPanel|RevisionTimeline)\s+key=\{(.+)\}/g)];
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys.map((match) => match[1])).size).toBe(2);
+    expect(readSource('src/components/expense-detail/StaffShell.tsx')).toContain(
+      "import '@/components/shared/rospin-shell.css'"
+    );
+  });
+
   it('syncs the document root language with the active locale', () => {
     const provider = readSource('src/components/shared/LocaleProvider.tsx');
     expect(provider).toMatch(/document\.documentElement\.lang = locale/);

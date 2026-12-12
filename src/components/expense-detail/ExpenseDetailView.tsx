@@ -458,7 +458,7 @@ export function ExpenseDetailView({
               (branch === null || branch === expense.branch)
           ) ? (
             <DuplicateReviewPanel
-              key={`${viewer.id}:${expense.id}:${expense.version}`}
+              key={`duplicates:${viewer.id}:${expense.id}:${expense.version}`}
               expenseId={expense.id}
               locale={locale}
               staff
@@ -711,7 +711,7 @@ export function ExpenseDetailView({
 
           {operationsEnabled ? (
             <RevisionTimeline
-              key={`${viewer.id}:${expense.id}:${expense.version}`}
+              key={`revisions:${viewer.id}:${expense.id}:${expense.version}`}
               expenseId={expense.id}
               locale={locale}
             />

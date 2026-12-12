@@ -5,6 +5,8 @@ import { UnifiedTopBar, type UnifiedNavKey } from '@/components/shared/UnifiedTo
 import type { ViewerSessionDto } from '@/shared/dto/expense-dto';
 import { defaultStaffApiClient, type StaffApiClient } from './staff-api';
 import type { StaffLocale } from './staff-i18n';
+// The duplicate, revision and dashboard panels use the shared `rospin-*` classes.
+import '@/components/shared/rospin-shell.css';
 import './staff-shell.css';
 
 export interface StaffShellProps {
