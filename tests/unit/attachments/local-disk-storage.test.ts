@@ -96,10 +96,32 @@ describe('G0-05 LocalDiskStorageProvider (E10)', () => {
     await mkdir(nestedOrphanDir, { recursive: true });
     await writeFile(join(nestedOrphanDir, 'orphan-object.png'), Buffer.from('orphan-obj'));
 
-    const deleted = await provider.cleanupOrphans(new Set([validStaged.storageKey]));
+    const deleted = await provider.cleanupOrphans(new Set([validStaged.storageKey]), {
+      stagingMinAgeMs: 0,
+    });
     expect(deleted.sort()).toEqual([orphanStaged.storageKey, 'stale-dir/orphan-object.png'].sort());
     expect(await provider.exists(validStaged.storageKey)).toBe(true);
     expect(await provider.exists(orphanStaged.storageKey)).toBe(false);
     expect(await provider.exists('stale-dir/orphan-object.png')).toBe(false);
+  });
+
+  it('defaults to a staging grace window and self-heals DB-committed keys stuck in staging/', async () => {
+    const { dir, provider } = await createTempProvider();
+
+    const freshOrphan = await provider.stage(Buffer.from('active-upload'), 'image/png');
+    const committedStuck = await provider.stage(Buffer.from('committed-bytes'), 'application/pdf');
+
+    const deleted = await provider.cleanupOrphans(new Set([committedStuck.storageKey]));
+
+    // A fresh staged upload must NOT be deleted by a concurrent cleanup (E09 race).
+    expect(deleted).toEqual([]);
+    expect(await provider.exists(freshOrphan.storageKey)).toBe(true);
+
+    // A DB-committed key left in staging/ after a crash is promoted to objects/ and readable.
+    const promoted = await readFile(join(dir, 'objects', committedStuck.storageKey));
+    expect(promoted.equals(Buffer.from('committed-bytes'))).toBe(true);
+    expect(
+      (await provider.read(committedStuck.storageKey)).equals(Buffer.from('committed-bytes'))
+    ).toBe(true);
   });
 });

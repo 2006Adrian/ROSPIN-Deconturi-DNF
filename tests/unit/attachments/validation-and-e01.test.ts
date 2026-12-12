@@ -10,6 +10,8 @@ import {
 } from '@/modules/attachments/file-validation';
 import {
   parseClassificationPatchInput,
+  parseDeleteAttachmentVersion,
+  parseGetAttachmentQuery,
   parseRedactedUploadFormData,
   parseUploadAttachmentFormData,
 } from '@/modules/attachments/schemas';
@@ -141,12 +143,14 @@ describe('G0-05 E01 Upload Attestation & Governance Schemas', () => {
   it('derives UNCLASSIFIED when unchecked, STANDARD when confirmed, RESTRICTED_SENSITIVE when declared sensitive', () => {
     const unchecked = new FormData();
     unchecked.append('file', dummyFile);
+    unchecked.append('version', '1');
     expect(parseUploadAttachmentFormData(unchecked).derivedSensitivityStatus).toBe(
       AttachmentSensitivityStatus.UNCLASSIFIED
     );
 
     const confirmed = new FormData();
     confirmed.append('file', dummyFile);
+    confirmed.append('version', '1');
     confirmed.append('confirmedNoSensitiveData', 'true');
     confirmed.append('containsSensitiveData', 'false');
     expect(parseUploadAttachmentFormData(confirmed).derivedSensitivityStatus).toBe(
@@ -155,6 +159,7 @@ describe('G0-05 E01 Upload Attestation & Governance Schemas', () => {
 
     const sensitive = new FormData();
     sensitive.append('file', dummyFile);
+    sensitive.append('version', '1');
     sensitive.append('containsSensitiveData', 'true');
     expect(parseUploadAttachmentFormData(sensitive).derivedSensitivityStatus).toBe(
       AttachmentSensitivityStatus.RESTRICTED_SENSITIVE
@@ -162,6 +167,7 @@ describe('G0-05 E01 Upload Attestation & Governance Schemas', () => {
 
     const declaredSensitive = new FormData();
     declaredSensitive.append('file', dummyFile);
+    declaredSensitive.append('version', '1');
     declaredSensitive.append('declaredSensitive', 'true');
     expect(parseUploadAttachmentFormData(declaredSensitive).derivedSensitivityStatus).toBe(
       AttachmentSensitivityStatus.RESTRICTED_SENSITIVE
@@ -171,11 +177,13 @@ describe('G0-05 E01 Upload Attestation & Governance Schemas', () => {
   it('rejects client-submitted sensitivityStatus and contradictory attestation flags', () => {
     const spoofed = new FormData();
     spoofed.append('file', dummyFile);
+    spoofed.append('version', '1');
     spoofed.append('sensitivityStatus', 'STANDARD');
     expect(() => parseUploadAttachmentFormData(spoofed)).toThrow(AppError);
 
     const bothTrue = new FormData();
     bothTrue.append('file', dummyFile);
+    bothTrue.append('version', '1');
     bothTrue.append('confirmedNoSensitiveData', 'true');
     bothTrue.append('containsSensitiveData', 'true');
     expect(() => parseUploadAttachmentFormData(bothTrue)).toThrow(AppError);
@@ -186,9 +194,10 @@ describe('G0-05 E01 Upload Attestation & Governance Schemas', () => {
       kind: 'FINANCE_STATUS',
       sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
     });
-    expect(parseClassificationPatchInput({ confirmedNoSensitiveData: true })).toEqual({
+    expect(parseClassificationPatchInput({ confirmedNoSensitiveData: true, version: 3 })).toEqual({
       kind: 'AUTHOR_ATTESTATION',
       targetStatus: 'STANDARD',
+      version: 3,
     });
     expect(() => parseClassificationPatchInput({ confirmedNoSensitiveData: false })).toThrow(
       AppError
@@ -198,5 +207,53 @@ describe('G0-05 E01 Upload Attestation & Governance Schemas', () => {
     redactedFd.append('file', dummyFile);
     redactedFd.append('verifyRedaction', 'true');
     expect(parseRedactedUploadFormData(redactedFd).verifyRedaction).toBe(true);
+  });
+
+  it('requires optimistic `version` on author uploads/classification and rejects duplicate keys', async () => {
+    const missingVersion = new FormData();
+    missingVersion.append('file', dummyFile);
+    expect(() => parseUploadAttachmentFormData(missingVersion)).toThrow(AppError);
+
+    const duplicateVersion = new FormData();
+    duplicateVersion.append('file', dummyFile);
+    duplicateVersion.append('version', '1');
+    duplicateVersion.append('version', '2');
+    expect(() => parseUploadAttachmentFormData(duplicateVersion)).toThrow(/mai multe ori/);
+
+    const duplicateFlags = new FormData();
+    duplicateFlags.append('file', dummyFile);
+    duplicateFlags.append('version', '1');
+    duplicateFlags.append('confirmedNoSensitiveData', 'true');
+    duplicateFlags.append('confirmedNoSensitiveData', 'false');
+    expect(() => parseUploadAttachmentFormData(duplicateFlags)).toThrow(/mai multe ori/);
+
+    expect(() => parseClassificationPatchInput({ confirmedNoSensitiveData: true })).toThrow(
+      AppError
+    );
+    // Finance governance keeps `version` optional for API compatibility.
+    expect(
+      parseClassificationPatchInput({ sensitivityStatus: 'RESTRICTED_SENSITIVE' }).version
+    ).toBeUndefined();
+
+    expect(() =>
+      parseGetAttachmentQuery(new URLSearchParams('variant=redacted&variant=original'))
+    ).toThrow(AppError);
+
+    await expect(
+      parseDeleteAttachmentVersion(new Request('http://localhost:3000/api/attachments/x'))
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      parseDeleteAttachmentVersion(
+        new Request('http://localhost:3000/api/attachments/x?version=1&version=2')
+      )
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      parseDeleteAttachmentVersion(
+        new Request('http://localhost:3000/api/attachments/x', {
+          method: 'DELETE',
+          body: JSON.stringify({ version: 4 }),
+        })
+      )
+    ).resolves.toBe(4);
   });
 });

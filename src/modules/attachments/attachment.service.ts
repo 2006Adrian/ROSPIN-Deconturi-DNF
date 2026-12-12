@@ -105,9 +105,10 @@ export class AttachmentService {
     options: { readonly maxUploadSizeBytes?: number } = {}
   ): Promise<UploadAttachmentResult> {
     const parsed = parseUploadAttachmentFormData(formData);
-    const validated = await validateUploadedFile(parsed.file, options);
 
-    // Pre-check visibility, ownership, editable status, line existence, and version before staging
+    // Pre-check visibility, ownership, editable status, line existence, and version BEFORE
+    // buffering the file bytes via `file.arrayBuffer()` (auth/DB failures must win over
+    // content validation and must never force an unauthorized body into memory).
     const preflight = await this.db.expense.findUnique({
       where: { id: expenseId },
       select: {
@@ -130,7 +131,7 @@ export class AttachmentService {
       throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Linia nu a fost găsită.');
     }
 
-    if (parsed.version !== undefined && preflight.version !== parsed.version) {
+    if (preflight.version !== parsed.version) {
       throw new AppError(
         409,
         ERROR_CODES.CONFLICT,
@@ -138,6 +139,7 @@ export class AttachmentService {
       );
     }
 
+    const validated = await validateUploadedFile(parsed.file, options);
     const staged = await this.storage.stage(validated.buffer, validated.mimeType);
 
     let result: {
@@ -168,7 +170,7 @@ export class AttachmentService {
           throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Linia nu a fost găsită.');
         }
 
-        if (parsed.version !== undefined && existing.version !== parsed.version) {
+        if (existing.version !== parsed.version) {
           throw new AppError(
             409,
             ERROR_CODES.CONFLICT,
@@ -392,7 +394,7 @@ export class AttachmentService {
   async remove(
     viewer: AuthenticatedViewer,
     attachmentId: string,
-    expectedVersion?: number
+    expectedVersion: number
   ): Promise<{ readonly deleted: true; readonly expense: ExpenseDto }> {
     const { keysToDelete, updatedExpense } = await this.db.$transaction(async (tx) => {
       const attachment = await tx.attachment.findUnique({
@@ -421,7 +423,7 @@ export class AttachmentService {
       const expense = attachment.expenseLine.expense;
       assertCanEditExpense(viewer, expense);
 
-      if (expectedVersion !== undefined && expense.version !== expectedVersion) {
+      if (expense.version !== expectedVersion) {
         throw new AppError(
           409,
           ERROR_CODES.CONFLICT,
@@ -552,13 +554,36 @@ export class AttachmentService {
           );
         }
 
-        if (parsed.version !== undefined && expense.version !== parsed.version) {
+        // E01 §2.4: lock the parent expense so a concurrent `WorkflowService.approve` cannot
+        // pass its readiness check and approve an expense after Finance escalates an attachment.
+        const lockedRows = await tx.$queryRaw<
+          Array<{ id: string; status: ExpenseStatus; version: number }>
+        >`SELECT id, status, version FROM "Expense" WHERE id = ${expense.id} FOR UPDATE`;
+        const lockedExpense = lockedRows[0];
+        if (!lockedExpense) {
+          throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
+        }
+
+        if (lockedExpense.status === ExpenseStatus.PAID) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Clasificarea atașamentelor nu mai poate fi modificată după plata decontului.'
+          );
+        }
+
+        if (parsed.version !== undefined && lockedExpense.version !== parsed.version) {
           throw new AppError(
             409,
             ERROR_CODES.CONFLICT,
             'Versiunea decontului nu mai este actuală. Reîncarcă datele.'
           );
         }
+
+        await tx.expense.update({
+          where: { id: lockedExpense.id },
+          data: { version: { increment: 1 } },
+        });
 
         await tx.attachment.update({
           where: { id: attachmentId },
@@ -581,12 +606,13 @@ export class AttachmentService {
             fromStatus: attachment.sensitivityStatus,
             toStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
             classificationSource: AttachmentClassificationSource.FINANCE_REVIEW,
+            version: lockedExpense.version + 1,
           },
         });
       } else {
         assertCanEditExpense(viewer, expense);
 
-        if (parsed.version !== undefined && expense.version !== parsed.version) {
+        if (expense.version !== parsed.version) {
           throw new AppError(
             409,
             ERROR_CODES.CONFLICT,
@@ -594,14 +620,13 @@ export class AttachmentService {
           );
         }
 
-        if (
-          parsed.targetStatus === 'STANDARD' &&
-          attachment.sensitivityStatus === AttachmentSensitivityStatus.RESTRICTED_SENSITIVE
-        ) {
+        // E01 §2.2: Finance review provenance is authoritative. The author must never be able to
+        // overwrite `FINANCE_REVIEW` / `classifiedById` for an already-restricted attachment.
+        if (attachment.sensitivityStatus === AttachmentSensitivityStatus.RESTRICTED_SENSITIVE) {
           throw new AppError(
             409,
             ERROR_CODES.CONFLICT,
-            'Clasificarea RESTRICTED_SENSITIVE nu poate fi coborâtă la STANDARD.'
+            'Clasificarea RESTRICTED_SENSITIVE stabilită de FINANCIAR este finală și nu poate fi modificată de autor.'
           );
         }
 
@@ -676,7 +701,6 @@ export class AttachmentService {
     options: { readonly maxUploadSizeBytes?: number } = {}
   ): Promise<{ readonly attachment: AttachmentDto }> {
     const parsed = parseRedactedUploadFormData(formData);
-    const validated = await validateUploadedFile(parsed.file, options);
 
     const preflight = await this.db.attachment.findUnique({
       where: { id: attachmentId },
@@ -710,6 +734,31 @@ export class AttachmentService {
       );
     }
 
+    if (preflight.expenseLine.expense.status === ExpenseStatus.PAID) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        'Copia redactată nu mai poate fi modificată după plata decontului.'
+      );
+    }
+
+    if (preflight.sensitivityStatus !== AttachmentSensitivityStatus.RESTRICTED_SENSITIVE) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        'Copia redactată poate fi încărcată exclusiv pentru un atașament RESTRICTED_SENSITIVE.'
+      );
+    }
+
+    if (!parsed.verifyRedaction && preflight.redactionVerifiedAt !== null) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        'O copie redactată deja verificată nu poate fi retrogradată la „neverificată”.'
+      );
+    }
+
+    const validated = await validateUploadedFile(parsed.file, options);
     const staged = await this.storage.stage(validated.buffer, validated.mimeType);
 
     let txResult: {
@@ -750,6 +799,46 @@ export class AttachmentService {
             ERROR_CODES.FORBIDDEN,
             'Încărcarea și verificarea copiei redactate sunt permise exclusiv pentru rolul FINANCIAR în scope.'
           );
+        }
+
+        // Lock the parent expense so a concurrent approve/verify cannot race the redacted-copy change.
+        const lockedRows = await tx.$queryRaw<
+          Array<{ id: string; status: ExpenseStatus; version: number }>
+        >`SELECT id, status, version FROM "Expense" WHERE id = ${expense.id} FOR UPDATE`;
+        const lockedExpense = lockedRows[0];
+        if (!lockedExpense) {
+          throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
+        }
+
+        if (lockedExpense.status === ExpenseStatus.PAID) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Copia redactată nu mai poate fi modificată după plata decontului.'
+          );
+        }
+
+        if (attachment.sensitivityStatus !== AttachmentSensitivityStatus.RESTRICTED_SENSITIVE) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Copia redactată poate fi încărcată exclusiv pentru un atașament RESTRICTED_SENSITIVE.'
+          );
+        }
+
+        if (!parsed.verifyRedaction && attachment.redactionVerifiedAt !== null) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'O copie redactată deja verificată nu poate fi retrogradată la „neverificată”.'
+          );
+        }
+
+        if (lockedExpense.status === ExpenseStatus.SUBMITTED) {
+          await tx.expense.update({
+            where: { id: lockedExpense.id },
+            data: { version: { increment: 1 } },
+          });
         }
 
         const now = new Date();

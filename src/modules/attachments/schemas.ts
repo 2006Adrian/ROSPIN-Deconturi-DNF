@@ -11,6 +11,7 @@
 import { AttachmentSensitivityStatus } from '@prisma/client';
 import { z } from 'zod';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
+import { getMaxUploadSizeBytes } from './file-validation';
 
 const FORBIDDEN_UPLOAD_FIELDS = new Set<string>([
   'sensitivityStatus',
@@ -67,7 +68,7 @@ const ClassificationAuthorSchema = z
     confirmedNoSensitiveData: z.boolean().optional(),
     containsSensitiveData: z.boolean().optional(),
     declaredSensitive: z.boolean().optional(),
-    version: PositiveVersionSchema.optional(),
+    version: PositiveVersionSchema,
   })
   .strict();
 
@@ -75,7 +76,7 @@ export type AttachmentDownloadVariant = 'original' | 'redacted' | undefined;
 
 export interface ParsedUploadAttachmentInput {
   readonly file: Blob & { readonly name?: string };
-  readonly version?: number;
+  readonly version: number;
   readonly derivedSensitivityStatus: AttachmentSensitivityStatus;
 }
 
@@ -93,8 +94,41 @@ export type ParsedClassificationPatchInput =
   | {
       readonly kind: 'AUTHOR_ATTESTATION';
       readonly targetStatus: 'STANDARD' | 'RESTRICTED_SENSITIVE';
-      readonly version?: number;
+      readonly version: number;
     };
+
+/**
+ * Rejects duplicate multipart field keys (`version` twice, contradictory attestation flags, ...)
+ * instead of silently keeping the first/last value.
+ */
+function assertUniqueFormKeys(formData: FormData): void {
+  const seen = new Set<string>();
+  for (const key of formData.keys()) {
+    if (seen.has(key)) {
+      throw new AppError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        `Câmpul '${key}' nu poate fi trimis de mai multe ori.`
+      );
+    }
+    seen.add(key);
+  }
+}
+
+function searchParamsToUniqueRecord(searchParams: URLSearchParams): Record<string, string> {
+  const raw: Record<string, string> = {};
+  for (const [key, value] of searchParams.entries()) {
+    if (Object.prototype.hasOwnProperty.call(raw, key)) {
+      throw new AppError(
+        400,
+        ERROR_CODES.INVALID_QUERY,
+        `Parametrul query "${key}" nu poate fi duplicat.`
+      );
+    }
+    raw[key] = value;
+  }
+  return raw;
+}
 
 function parseFormBoolean(
   value: FormDataEntryValue | null,
@@ -165,6 +199,7 @@ export function deriveUploadSensitivityStatus(flags: {
 }
 
 export function parseUploadAttachmentFormData(formData: FormData): ParsedUploadAttachmentInput {
+  assertUniqueFormKeys(formData);
   for (const key of formData.keys()) {
     if (FORBIDDEN_UPLOAD_FIELDS.has(key)) {
       throw new AppError(
@@ -180,29 +215,33 @@ export function parseUploadAttachmentFormData(formData: FormData): ParsedUploadA
 
   const file = assertSingleFileEntry(formData, 'file');
 
-  let version: number | undefined;
   const rawVersion = formData.get('version');
-  if (rawVersion !== null) {
-    if (typeof rawVersion !== 'string' || rawVersion.trim().length === 0) {
-      throw new AppError(
-        400,
-        ERROR_CODES.VALIDATION_ERROR,
-        'Versiunea trebuie să fie un întreg pozitiv.'
-      );
-    }
-    const parsedVersion = z.coerce.number().int().positive().safeParse(rawVersion.trim());
-    if (!parsedVersion.success) {
-      throw new AppError(
-        400,
-        ERROR_CODES.VALIDATION_ERROR,
-        'Versiunea trebuie să fie un întreg pozitiv.',
-        {
-          issues: parsedVersion.error.issues,
-        }
-      );
-    }
-    version = parsedVersion.data;
+  if (rawVersion === null) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      'Versiunea decontului (`version`) este obligatorie pentru încărcarea unui atașament.'
+    );
   }
+  if (typeof rawVersion !== 'string' || rawVersion.trim().length === 0) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      'Versiunea trebuie să fie un întreg pozitiv.'
+    );
+  }
+  const parsedVersion = z.coerce.number().int().positive().safeParse(rawVersion.trim());
+  if (!parsedVersion.success) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      'Versiunea trebuie să fie un întreg pozitiv.',
+      {
+        issues: parsedVersion.error.issues,
+      }
+    );
+  }
+  const version = parsedVersion.data;
 
   const confirmedNoSensitiveData =
     parseFormBoolean(formData.get('confirmedNoSensitiveData'), 'confirmedNoSensitiveData') ?? false;
@@ -235,7 +274,7 @@ export function parseUploadAttachmentFormData(formData: FormData): ParsedUploadA
 
   return {
     file,
-    ...(version !== undefined ? { version } : {}),
+    version,
     derivedSensitivityStatus,
   };
 }
@@ -243,10 +282,7 @@ export function parseUploadAttachmentFormData(formData: FormData): ParsedUploadA
 export function parseGetAttachmentQuery(searchParams: URLSearchParams): {
   readonly variant: AttachmentDownloadVariant;
 } {
-  const raw: Record<string, string> = {};
-  for (const [k, v] of searchParams.entries()) {
-    raw[k] = v;
-  }
+  const raw = searchParamsToUniqueRecord(searchParams);
   const parsed = GetAttachmentQuerySchema.safeParse(raw);
   if (!parsed.success) {
     throw new AppError(400, ERROR_CODES.INVALID_QUERY, 'Parametri de descărcare invalizi.', {
@@ -256,14 +292,11 @@ export function parseGetAttachmentQuery(searchParams: URLSearchParams): {
   return { variant: parsed.data.variant };
 }
 
-export async function parseDeleteAttachmentVersion(request: Request): Promise<number | undefined> {
+export async function parseDeleteAttachmentVersion(request: Request): Promise<number> {
   const searchParams = new URL(request.url).searchParams;
   let queryVersion: number | undefined;
   if ([...searchParams.keys()].length > 0) {
-    const rawQuery: Record<string, string> = {};
-    for (const [k, v] of searchParams.entries()) {
-      rawQuery[k] = v;
-    }
+    const rawQuery = searchParamsToUniqueRecord(searchParams);
     const parsedQuery = DeleteAttachmentQuerySchema.safeParse(rawQuery);
     if (!parsedQuery.success) {
       throw new AppError(
@@ -302,7 +335,15 @@ export async function parseDeleteAttachmentVersion(request: Request): Promise<nu
     );
   }
 
-  return bodyVersion ?? queryVersion;
+  const resolvedVersion = bodyVersion ?? queryVersion;
+  if (resolvedVersion === undefined) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      'Versiunea decontului (`version`) este obligatorie pentru ștergerea unui atașament.'
+    );
+  }
+  return resolvedVersion;
 }
 
 export function parseClassificationPatchInput(raw: unknown): ParsedClassificationPatchInput {
@@ -365,11 +406,26 @@ export function parseClassificationPatchInput(raw: unknown): ParsedClassificatio
   return {
     kind: 'AUTHOR_ATTESTATION',
     targetStatus: sensitive ? 'RESTRICTED_SENSITIVE' : 'STANDARD',
-    ...(parsed.data.version !== undefined ? { version: parsed.data.version } : {}),
+    version: parsed.data.version,
   };
 }
 
 export async function readMultipartFormData(request: Request): Promise<FormData> {
+  const contentLengthHeader = request.headers.get('content-length');
+  if (contentLengthHeader !== null) {
+    const contentLength = Number(contentLengthHeader);
+    const maxBytes = getMaxUploadSizeBytes();
+    // Allow a small multipart envelope overhead while still rejecting obviously oversized bodies
+    // before Next.js buffers the whole request into memory.
+    if (Number.isFinite(contentLength) && contentLength > maxBytes + 64 * 1024) {
+      throw new AppError(
+        413,
+        ERROR_CODES.PAYLOAD_TOO_LARGE,
+        `Fișierul depășește dimensiunea maximă admisă (${maxBytes} octeți).`
+      );
+    }
+  }
+
   try {
     return await request.formData();
   } catch {
@@ -382,6 +438,7 @@ export async function readMultipartFormData(request: Request): Promise<FormData>
 }
 
 export function parseRedactedUploadFormData(formData: FormData): ParsedRedactedUploadInput {
+  assertUniqueFormKeys(formData);
   for (const key of formData.keys()) {
     if (!ALLOWED_REDACTED_FIELDS.has(key)) {
       throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, `Câmp necunoscut în formular: ${key}.`);

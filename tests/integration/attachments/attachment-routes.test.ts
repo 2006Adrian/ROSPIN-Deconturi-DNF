@@ -326,6 +326,17 @@ describePg(
       );
       expect(coordRedactedRes.status).toBe(403);
 
+      // Finance escalates UNCLASSIFIED -> RESTRICTED_SENSITIVE (redacted copies are only valid there)
+      const escalateRes = await patchClassification(
+        new Request(`http://localhost:3000/api/attachments/${attachment.id}/classification`, {
+          method: 'PATCH',
+          headers: finCluj.jsonHeaders(),
+          body: JSON.stringify({ sensitivityStatus: 'RESTRICTED_SENSITIVE' }),
+        }),
+        { params: Promise.resolve({ id: attachment.id }) }
+      );
+      expect(escalateRes.status).toBe(200);
+
       // Finance uploads UNVERIFIED redacted copy first -> non-finance STILL denied
       const unverifiedFd = new FormData();
       unverifiedFd.append(
@@ -375,6 +386,26 @@ describePg(
       expect(verifiedRes.status).toBe(200);
       const verifiedDto = ((await verifiedRes.json()) as { attachment: AttachmentDto }).attachment;
       expect(verifiedDto.hasVerifiedRedaction).toBe(true);
+
+      // E01 §2.4: once verified, a later `verifyRedaction=false` upload must NOT un-verify it (409)
+      const revertFd = new FormData();
+      revertFd.append(
+        'file',
+        new File([new Uint8Array(redactedPdf)], 'revert-redacted.pdf', { type: 'application/pdf' })
+      );
+      revertFd.append('verifyRedaction', 'false');
+      const revertRes = await postRedacted(
+        new Request(`http://localhost:3000/api/attachments/${attachment.id}/redacted`, {
+          method: 'POST',
+          headers: multipartHeaders(finCluj),
+          body: revertFd,
+        }),
+        { params: Promise.resolve({ id: attachment.id }) }
+      );
+      expect(revertRes.status).toBe(409);
+      expect(((await revertRes.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.CONFLICT
+      );
 
       // Coordinator gets verified redacted PDF via ?variant=redacted
       const coordRedactedGet = await getAttachment(
@@ -483,7 +514,10 @@ describePg(
         new Request(`http://localhost:3000/api/attachments/${attachment.id}/classification`, {
           method: 'PATCH',
           headers: vol.jsonHeaders(),
-          body: JSON.stringify({ confirmedNoSensitiveData: true }),
+          body: JSON.stringify({
+            confirmedNoSensitiveData: true,
+            version: afterUploadExp.version + 1,
+          }),
         }),
         { params: Promise.resolve({ id: attachment.id }) }
       );
@@ -518,7 +552,7 @@ describePg(
         new Request(`http://localhost:3000/api/attachments/${attachment.id}`, {
           method: 'DELETE',
           headers: vol.jsonHeaders(),
-          body: JSON.stringify({ version: afterUploadExp.version }),
+          body: JSON.stringify({ version: afterUploadExp.version + 1 }),
         }),
         { params: Promise.resolve({ id: attachment.id }) }
       );
@@ -636,6 +670,7 @@ describePg(
           'file',
           new File([new Uint8Array(badCase.bytes)], badCase.name, { type: badCase.type })
         );
+        badFd.append('version', String(expense.version));
         const badRes = await postAttachment(
           new Request(
             `http://localhost:3000/api/expenses/${expense.id}/lines/${lineId}/attachments`,
@@ -655,6 +690,7 @@ describePg(
       pngBytes.copy(tooBig, 0);
       const bigFd = new FormData();
       bigFd.append('file', new File([new Uint8Array(tooBig)], 'huge.png', { type: 'image/png' }));
+      bigFd.append('version', String(expense.version));
       const bigRes = await postAttachment(
         new Request(
           `http://localhost:3000/api/expenses/${expense.id}/lines/${lineId}/attachments`,
@@ -674,6 +710,7 @@ describePg(
         'file',
         new File([new Uint8Array(pngBytes)], '../../etc/passwd.png', { type: 'image/png' })
       );
+      travFd.append('version', String(expense.version));
       const travRes = await postAttachment(
         new Request(
           `http://localhost:3000/api/expenses/${expense.id}/lines/${lineId}/attachments`,
@@ -694,6 +731,7 @@ describePg(
           'file',
           new File([new Uint8Array(pngBytes)], 'bon.png', { type: 'image/png' })
         );
+        intrFd.append('version', String(expense.version));
         const intrRes = await postAttachment(
           new Request(
             `http://localhost:3000/api/expenses/${expense.id}/lines/${lineId}/attachments`,
@@ -711,6 +749,7 @@ describePg(
       // Upload one valid attachment, then promote expense to SUBMITTED and PAID -> upload/delete return 409
       const validFd = new FormData();
       validFd.append('file', new File([new Uint8Array(pngBytes)], 'ok.png', { type: 'image/png' }));
+      validFd.append('version', String(expense.version));
       validFd.append('confirmedNoSensitiveData', 'true');
       const validRes = await postAttachment(
         new Request(
@@ -724,7 +763,12 @@ describePg(
         { params: Promise.resolve({ id: expense.id, lineId }) }
       );
       expect(validRes.status).toBe(201);
-      const validAttId = ((await validRes.json()) as { attachment: AttachmentDto }).attachment.id;
+      const validBody = (await validRes.json()) as {
+        attachment: AttachmentDto;
+        expense: ExpenseDto;
+      };
+      const validAttId = validBody.attachment.id;
+      const versionAfterUpload = validBody.expense.version;
       createdAttachmentIds.push(validAttId);
 
       for (const lockedStatus of [ExpenseStatus.SUBMITTED, ExpenseStatus.PAID]) {
@@ -738,6 +782,7 @@ describePg(
           'file',
           new File([new Uint8Array(pngBytes)], 'late.png', { type: 'image/png' })
         );
+        lockedUpFd.append('version', String(versionAfterUpload));
         const lockedUpRes = await postAttachment(
           new Request(
             `http://localhost:3000/api/expenses/${expense.id}/lines/${lineId}/attachments`,

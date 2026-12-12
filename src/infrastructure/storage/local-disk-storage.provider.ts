@@ -277,7 +277,7 @@ export class LocalDiskStorageProvider implements StorageProvider {
     const deleted = new Set<string>();
     const objectsDir = this.getObjectsDir();
     const stagingDir = this.getStagingDir();
-    const minAgeMs = options.stagingMinAgeMs ?? 0;
+    const minAgeMs = options.stagingMinAgeMs ?? 5 * 60 * 1000;
     const cutoffMs = Date.now() - Math.max(0, minAgeMs);
 
     const objectFiles: Array<{
@@ -305,6 +305,21 @@ export class LocalDiskStorageProvider implements StorageProvider {
       readonly mtimeMs: number;
     }> = [];
     await collectFiles(stagingDir, stagingDir, stagingFiles);
+
+    // Self-heal E09 crash window: if the DB tx committed but finalize() never moved the file,
+    // the key exists in staging/ and not in objects/. Promote it instead of treating it as garbage.
+    for (const key of validStorageKeys) {
+      const stagingPath = resolveContainedPath(stagingDir, key);
+      const objectPath = resolveContainedPath(objectsDir, key);
+      if (
+        (await isRegularFileNoSymlink(stagingPath)) &&
+        !(await isRegularFileNoSymlink(objectPath))
+      ) {
+        await mkdir(dirname(objectPath), { recursive: true });
+        await rename(stagingPath, objectPath);
+      }
+    }
+
     for (const file of stagingFiles) {
       if (!validStorageKeys.has(file.key) && (minAgeMs <= 0 || file.mtimeMs <= cutoffMs)) {
         try {
