@@ -370,6 +370,24 @@ export class ExpenseService {
         },
       });
 
+      if (attachmentKeys.length > 0) {
+        const retainedRows = await tx.expenseRevisionAttachment.findMany({
+          where: {
+            OR: [
+              { storageKey: { in: attachmentKeys } },
+              { redactedStorageKey: { in: attachmentKeys } },
+            ],
+          },
+          select: { storageKey: true, redactedStorageKey: true },
+        });
+        const retained = new Set<string>();
+        for (const row of retainedRows) {
+          retained.add(row.storageKey);
+          if (row.redactedStorageKey) retained.add(row.redactedStorageKey);
+        }
+        return attachmentKeys.filter((key) => !retained.has(key));
+      }
+
       return attachmentKeys;
     });
 

@@ -114,6 +114,11 @@ export async function listExpenseRevisions(
       )
   );
   const verified = attachments.every(isAttachmentReadyForCoordinatorReview);
+  const attachmentsOk =
+    verified && lines.length > 0 && lines.every((line) => line.attachments.length > 0);
+  const totalMatches =
+    lines.reduce((sum, line) => sum + (line.amountMinor ?? 0), 0) === expense.totalMinor;
+  const uniqueHashes = new Set(hashes).size === hashes.length;
   return {
     revisions: revisions.map((revision) => ({
       ...revision,
@@ -126,22 +131,18 @@ export async function listExpenseRevisions(
       { code: 'COMPLETE_LINES', level: complete ? 'INFO' : 'BLOCKING', passed: complete },
       {
         code: 'ATTACHMENTS',
-        level: verified && lines.every((line) => line.attachments.length > 0) ? 'INFO' : 'BLOCKING',
-        passed: verified && lines.length > 0 && lines.every((line) => line.attachments.length > 0),
+        level: attachmentsOk ? 'INFO' : 'BLOCKING',
+        passed: attachmentsOk,
       },
       {
         code: 'TOTAL',
-        level:
-          lines.reduce((sum, line) => sum + (line.amountMinor ?? 0), 0) === expense.totalMinor
-            ? 'INFO'
-            : 'WARNING',
-        passed:
-          lines.reduce((sum, line) => sum + (line.amountMinor ?? 0), 0) === expense.totalMinor,
+        level: totalMatches ? 'INFO' : 'WARNING',
+        passed: totalMatches,
       },
       {
         code: 'REPEATED_FILES',
-        level: new Set(hashes).size === hashes.length ? 'INFO' : 'WARNING',
-        passed: new Set(hashes).size === hashes.length,
+        level: uniqueHashes ? 'INFO' : 'WARNING',
+        passed: uniqueHashes,
       },
     ],
   };

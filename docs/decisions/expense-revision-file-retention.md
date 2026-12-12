@@ -1,19 +1,18 @@
-# Proposed decision for submitted attachment retention
+# Decision for submitted attachment retention
 
-Status: pending maintainer review for #27. The current G2 draft keeps submitted line metadata and
-attachment counts. A rejected expense can already replace or remove a current attachment. The
-previously submitted file needs its own retention reference so that current editing continues to work.
+Status: **Implemented** for #26 / #27 via [`ADR-0002-g2-revisions-notifications.md`](./ADR-0002-g2-revisions-notifications.md)
+and additive migration `prisma/migrations/20261212143000_g2_revision_attachment_retention/migration.sql`.
 
-Add a private revision-to-file reference, keyed by revision, attachment ID and storage key. Create the
-reference in the same PostgreSQL transaction as the submitted revision. Keep both the original and the
-redacted object keys when either existed at submission. The revision response can use an opaque
-attachment reference. Storage keys and raw document text stay on the server.
+## Implemented mechanism
 
-When an attachment is removed or a redaction replaced, delete the current metadata through the
-existing workflow. The post-commit storage cleanup must retain any key referenced by a revision.
-The offline orphan reconciliation uses the union of current and historical storage references.
-Access to historical documents must use current expense permissions and document sensitivity review.
-
-This touches Foundation-owned migrations and Documents-owned storage lifecycle paths. Review the
-additive migration and test the original and redacted versions across submit, reject, replacement,
-cleanup and backup/restore before enabling the release profile.
+- `ExpenseRevisionAttachment` stores a private server-side reference keyed by `(expenseRevisionId, sourceAttachmentId)`
+  together with `storageKey`, optional `redactedStorageKey`, and non-sensitive metadata (`originalName`, `mimeType`,
+  `sizeBytes`, `sha256`, `redactedSha256`, `sensitivityStatus`).
+- `revisionWorkflowHook` writes `ExpenseRevision` and all current line `ExpenseRevisionAttachment` rows in the same
+  PostgreSQL transaction as the `SUBMITTED` transition. Storage keys never appear in `GET /api/expenses/:id/revisions`.
+- Post-commit disk cleanup in `AttachmentService.remove()`, `AttachmentService.uploadRedacted()`, and
+  `ExpenseService.remove()` checks `ExpenseRevisionAttachment` inside the database transaction and skips deleting any
+  original or redacted storage key still referenced by a historical revision.
+- `AttachmentService.reconcileOrphanedStorageFiles()` and offline orphan reconciliation retain the union of current
+  `Attachment` keys and historical `ExpenseRevisionAttachment` keys.
+- Access to current documents continues to enforce live expense permissions and E01 sensitivity review.
