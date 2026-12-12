@@ -14,6 +14,11 @@ import { AttachmentSensitivityStatus, Branch, DocumentType } from '@prisma/clien
 import { z } from 'zod';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
 import { isValidG0ProjectCode } from '@/shared/contracts/projects';
+import {
+  hasVerifiedRedactedCopy,
+  isAttachmentDtoReadyForCoordinatorReview,
+  isAttachmentReadyForCoordinatorReview,
+} from '@/shared/privacy/attachment-e01';
 import { assertNoForbiddenIbanInFreeText } from '@/shared/privacy/iban-detector';
 import {
   isMaskedIbanPlaceholder,
@@ -82,18 +87,13 @@ export const IsoCalendarDateSchema = z
   .refine(isValidIsoCalendarDate, 'Data trebuie să fie o dată calendaristică validă');
 
 /**
- * [DECISION] E01 & E09 — Authoritative server check for whether an attachment is safe for
- * submission/coordinator review (`STANDARD`, or `UNCLASSIFIED`/`RESTRICTED_SENSITIVE` with verified redaction).
+ * Re-export the single authoritative E01 attachment predicates (`src/shared/privacy/attachment-e01.ts`).
  */
-export function isAttachmentReadyForCoordinatorReview(attachment: {
-  readonly sensitivityStatus: AttachmentSensitivityStatus;
-  readonly redactionVerifiedAt?: Date | string | null;
-}): boolean {
-  if (attachment.sensitivityStatus === AttachmentSensitivityStatus.STANDARD) {
-    return true;
-  }
-  return attachment.redactionVerifiedAt !== null && attachment.redactionVerifiedAt !== undefined;
-}
+export {
+  hasVerifiedRedactedCopy,
+  isAttachmentDtoReadyForCoordinatorReview,
+  isAttachmentReadyForCoordinatorReview,
+};
 
 export const SessionLoginInputSchema = z
   .object({
@@ -316,6 +316,7 @@ export function buildPersistedSubmitExpenseSnapshotSchema(
         .positive('Fișierul atașat nu poate fi gol')
         .max(maxUploadSizeBytes, `Fișierul depășește limita de ${maxUploadSizeBytes} octeți`),
       sensitivityStatus: AttachmentSensitivityStatusSchema,
+      redactedStorageKey: z.string().nullable().optional().default(null),
       redactionVerifiedAt: z
         .union([z.date(), z.string().datetime()])
         .nullable()
@@ -325,11 +326,13 @@ export function buildPersistedSubmitExpenseSnapshotSchema(
     .strict()
     .superRefine((att, ctx) => {
       if (!isAttachmentReadyForCoordinatorReview(att)) {
+        const missingKey =
+          typeof att.redactedStorageKey !== 'string' || att.redactedStorageKey.trim().length === 0;
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          path: ['redactionVerifiedAt'],
+          path: [missingKey ? 'redactedStorageKey' : 'redactionVerifiedAt'],
           message:
-            'Atașamentele UNCLASSIFIED sau RESTRICTED_SENSITIVE necesită o copie redactată verificată (E01/E09).',
+            'Atașamentele UNCLASSIFIED sau RESTRICTED_SENSITIVE necesită o copie redactată stocată și verificată (E01/E09).',
         });
       }
     });

@@ -22,11 +22,23 @@ function extractCookiePair(setCookieHeader: string): string {
 }
 
 describe('G0-02 Session & CSRF (Technical Errata E08)', () => {
-  it('fails closed in production when SESSION_SECRET is missing or shorter than 32 chars', () => {
+  it('fails closed in production when SESSION_SECRET is missing, shorter than 32 chars, or a known demo placeholder', () => {
     expect(() => getSessionSecret({ NODE_ENV: 'production' })).toThrow(/SESSION_SECRET/);
     expect(() =>
       getSessionSecret({ NODE_ENV: 'production', SESSION_SECRET: 'too-short-secret' })
     ).toThrow(/SESSION_SECRET/);
+    expect(() =>
+      getSessionSecret({
+        NODE_ENV: 'production',
+        SESSION_SECRET: 'local-demo-only-session-secret-change-me-32chars',
+      })
+    ).toThrow(/placeholder/i);
+    expect(() =>
+      getSessionSecret({
+        NODE_ENV: 'production',
+        SESSION_SECRET: 'replace-with-local-demo-session-secret-min-32-chars',
+      })
+    ).toThrow(/placeholder/i);
     expect(
       getSessionSecret({
         NODE_ENV: 'production',

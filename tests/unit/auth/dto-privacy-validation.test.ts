@@ -18,6 +18,8 @@ import {
   MAX_LINE_AMOUNT_MINOR,
   PG_INT4_MAX,
   WorkflowActionInputSchema,
+  hasVerifiedRedactedCopy,
+  isAttachmentDtoReadyForCoordinatorReview,
   isAttachmentReadyForCoordinatorReview,
   isValidIsoCalendarDate,
   parseDraftExpenseInput,
@@ -157,11 +159,79 @@ describe('G0-02 Unified DTO Boundary (Technical Errata E07 & AC-4)', () => {
     }
   });
 
-  it('never leaks internal storageKey paths in AttachmentDto', () => {
+  it('never leaks internal storageKey or redactedStorageKey paths in AttachmentDto and requires both key + timestamp for hasVerifiedRedaction', () => {
     const vol = makeViewer('vol-cj', [{ role: Role.VOLUNTAR, branch: Branch.CLUJ_NAPOCA }]);
-    const dto = toExpenseDto(SAMPLE_EXPENSE, vol);
-    expect(dto.lines?.[0]?.attachments?.[0]?.downloadUrl).toBe('/api/attachments/att-1');
-    expect(JSON.stringify(dto)).not.toContain('storageKey');
+    const baseAttachment = SAMPLE_EXPENSE.lines![0]!.attachments![0]!;
+
+    // Timestamp WITHOUT redactedStorageKey MUST NOT count as verified
+    const timestampOnlyDto = toExpenseDto(
+      {
+        ...SAMPLE_EXPENSE,
+        lines: [
+          {
+            ...SAMPLE_EXPENSE.lines![0]!,
+            attachments: [
+              {
+                ...baseAttachment,
+                sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+                redactedStorageKey: null,
+                redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
+              },
+            ],
+          },
+        ],
+      },
+      vol
+    );
+    expect(timestampOnlyDto.lines?.[0]?.attachments?.[0]?.hasVerifiedRedaction).toBe(false);
+
+    // redactedStorageKey WITHOUT redactionVerifiedAt MUST NOT count as verified
+    const keyOnlyDto = toExpenseDto(
+      {
+        ...SAMPLE_EXPENSE,
+        lines: [
+          {
+            ...SAMPLE_EXPENSE.lines![0]!,
+            attachments: [
+              {
+                ...baseAttachment,
+                sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+                redactedStorageKey: 'redacted/secret-key-1.pdf',
+                redactionVerifiedAt: null,
+              },
+            ],
+          },
+        ],
+      },
+      vol
+    );
+    expect(keyOnlyDto.lines?.[0]?.attachments?.[0]?.hasVerifiedRedaction).toBe(false);
+    expect(JSON.stringify(keyOnlyDto)).not.toContain('redacted/secret-key-1.pdf');
+
+    // BOTH redactedStorageKey AND redactionVerifiedAt -> verified, without leaking key
+    const bothPresentDto = toExpenseDto(
+      {
+        ...SAMPLE_EXPENSE,
+        lines: [
+          {
+            ...SAMPLE_EXPENSE.lines![0]!,
+            attachments: [
+              {
+                ...baseAttachment,
+                sensitivityStatus: AttachmentSensitivityStatus.UNCLASSIFIED,
+                redactedStorageKey: 'redacted/verified-key-2.pdf',
+                redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
+              },
+            ],
+          },
+        ],
+      },
+      vol
+    );
+    expect(bothPresentDto.lines?.[0]?.attachments?.[0]?.hasVerifiedRedaction).toBe(true);
+    expect(bothPresentDto.lines?.[0]?.attachments?.[0]?.downloadUrl).toBe('/api/attachments/att-1');
+    expect(JSON.stringify(bothPresentDto)).not.toContain('storageKey');
+    expect(JSON.stringify(bothPresentDto)).not.toContain('redacted/verified-key-2.pdf');
   });
 });
 
@@ -397,16 +467,55 @@ describe('G0-02 Partial DRAFT vs Server-Authoritative Submit Snapshot (E09) & IB
     }
   });
 
-  it('enforces E01/E09 redactionVerifiedAt on persisted submit snapshot (STANDARD vs UNCLASSIFIED/RESTRICTED_SENSITIVE)', () => {
-    // STANDARD without redactionVerifiedAt -> allowed
+  it('enforces E01/E09 redactedStorageKey + redactionVerifiedAt on persisted submit snapshot (STANDARD vs UNCLASSIFIED/RESTRICTED_SENSITIVE)', () => {
+    // Authoritative predicate checks
+    expect(
+      hasVerifiedRedactedCopy({
+        redactedStorageKey: 'redacted/att-1.pdf',
+        redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
+      })
+    ).toBe(true);
+    expect(
+      hasVerifiedRedactedCopy({
+        redactedStorageKey: null,
+        redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
+      })
+    ).toBe(false);
+    expect(
+      hasVerifiedRedactedCopy({
+        redactedStorageKey: '   ',
+        redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
+      })
+    ).toBe(false);
+    expect(
+      hasVerifiedRedactedCopy({
+        redactedStorageKey: 'redacted/att-1.pdf',
+        redactionVerifiedAt: null,
+      })
+    ).toBe(false);
+
+    // STANDARD without redaction -> allowed
     expect(
       isAttachmentReadyForCoordinatorReview({
         sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+        redactedStorageKey: null,
         redactionVerifiedAt: null,
       })
     ).toBe(true);
+    expect(
+      isAttachmentDtoReadyForCoordinatorReview({
+        sensitivityStatus: AttachmentSensitivityStatus.UNCLASSIFIED,
+        hasVerifiedRedaction: true,
+      })
+    ).toBe(true);
+    expect(
+      isAttachmentDtoReadyForCoordinatorReview({
+        sensitivityStatus: AttachmentSensitivityStatus.UNCLASSIFIED,
+        hasVerifiedRedaction: false,
+      })
+    ).toBe(false);
 
-    // UNCLASSIFIED without redactionVerifiedAt -> rejected with 422 EXPENSE_INCOMPLETE
+    // UNCLASSIFIED without verified redaction -> rejected with 422 EXPENSE_INCOMPLETE
     const unclassifiedUnverified = makeValidPersistedSubmitSnapshot();
     unclassifiedUnverified.lines[0]!.attachments[0] = {
       id: 'att-unclass',
@@ -423,17 +532,51 @@ describe('G0-02 Partial DRAFT vs Server-Authoritative Submit Snapshot (E09) & IB
       expect((err as AppError).code).toBe(ERROR_CODES.EXPENSE_INCOMPLETE);
     }
 
-    // RESTRICTED_SENSITIVE without redactionVerifiedAt -> rejected with 422 EXPENSE_INCOMPLETE
-    const restrictedUnverified = makeValidPersistedSubmitSnapshot();
-    restrictedUnverified.lines[0]!.attachments[0] = {
-      id: 'att-restricted',
-      mimeType: 'application/pdf',
-      sizeBytes: 2048,
-      sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+    // RESTRICTED_SENSITIVE with timestamp ONLY (missing redactedStorageKey) -> rejected with 422 EXPENSE_INCOMPLETE
+    const restrictedTimestampOnly = {
+      ...makeValidPersistedSubmitSnapshot(),
+      lines: [
+        {
+          ...makeValidPersistedSubmitSnapshot().lines[0]!,
+          attachments: [
+            {
+              id: 'att-restricted-no-file',
+              mimeType: 'application/pdf' as const,
+              sizeBytes: 2048,
+              sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+              redactedStorageKey: null,
+              redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
+            },
+          ],
+        },
+        makeValidPersistedSubmitSnapshot().lines[1]!,
+      ],
     };
-    expect(() => validatePersistedExpenseForSubmit(restrictedUnverified)).toThrow(AppError);
+    expect(() => validatePersistedExpenseForSubmit(restrictedTimestampOnly)).toThrow(AppError);
 
-    // UNCLASSIFIED & RESTRICTED_SENSITIVE WITH verified redaction (Date or ISO string) -> allowed
+    // RESTRICTED_SENSITIVE with key ONLY (missing redactionVerifiedAt) -> rejected with 422 EXPENSE_INCOMPLETE
+    const restrictedKeyOnly = {
+      ...makeValidPersistedSubmitSnapshot(),
+      lines: [
+        {
+          ...makeValidPersistedSubmitSnapshot().lines[0]!,
+          attachments: [
+            {
+              id: 'att-restricted-unverified',
+              mimeType: 'application/pdf' as const,
+              sizeBytes: 2048,
+              sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+              redactedStorageKey: 'redacted/att-unverified.pdf',
+              redactionVerifiedAt: null,
+            },
+          ],
+        },
+        makeValidPersistedSubmitSnapshot().lines[1]!,
+      ],
+    };
+    expect(() => validatePersistedExpenseForSubmit(restrictedKeyOnly)).toThrow(AppError);
+
+    // UNCLASSIFIED & RESTRICTED_SENSITIVE WITH BOTH redactedStorageKey + redactionVerifiedAt -> allowed
     const verifiedSnapshot = {
       ...makeValidPersistedSubmitSnapshot(),
       lines: [
@@ -445,6 +588,7 @@ describe('G0-02 Partial DRAFT vs Server-Authoritative Submit Snapshot (E09) & IB
               mimeType: 'image/png' as const,
               sizeBytes: 1024,
               sensitivityStatus: AttachmentSensitivityStatus.UNCLASSIFIED,
+              redactedStorageKey: 'redacted/att-unclass-ok.png',
               redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
             },
           ],
@@ -457,6 +601,7 @@ describe('G0-02 Partial DRAFT vs Server-Authoritative Submit Snapshot (E09) & IB
               mimeType: 'application/pdf' as const,
               sizeBytes: 2048,
               sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+              redactedStorageKey: 'redacted/att-restricted-ok.pdf',
               redactionVerifiedAt: '2026-12-11T12:00:00.000Z',
             },
           ],
