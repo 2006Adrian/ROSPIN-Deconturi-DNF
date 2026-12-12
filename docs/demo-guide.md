@@ -32,10 +32,12 @@ in the form, and people make every decision after that. All people, IBANs and re
 
 ### 0:30–2:00 — From receipt to submitted expense (`AC-1`)
 
-1. Click **`Decont nou`**, choose **`ROSDC`**, click **`Completează IBAN fictiv demo`**, then
-   **`Salvează ciorna`**.
+1. Click **`Decont nou`**, choose **`ROSDC`** (from the official ROSPIN project catalog), click
+   **`Completează IBAN fictiv demo`**, then **`Salvează ciorna`**.
 2. Click **`+ Adaugă linie de cheltuială`** and, leaving the fields empty, **`Salvează linia`**.
-   On a phone, open the **`Documente și linii`** step first.
+   On a phone, open the **`Documente și linii`** step first. Point out the mandatory ROSPIN tax ID
+   reminder (**`Asociația Romanian Space Initiative`**, **`CIF/CUI 45667935`**) beside the upload
+   box (and note that foreign currency with manual BNR rate/date is also supported per line).
 3. Choose `dev-01-clear.png`, confirm that it has no sensitive data and click **`Încarcă documentul`**.
 4. The form fills itself in. Show the confidence badges and the text each value came from. Point out
    that nothing is saved until the volunteer checks it and clicks **`Salvează linia`**.
@@ -53,20 +55,26 @@ in the form, and people make every decision after that. All people, IBANs and re
 ### 2:45–3:45 — Finance verifies and pays (`AC-2`)
 
 1. Switch to **`Demo Financiar Cluj`** and open the same expense. Finance sees the full fictional IBAN.
-2. Click **`Marchează verificat`**, then **`Generează PDF PRE_PAYMENT`** and show the numbered PDF.
-3. Click **`Înregistrează plata`** and **`Confirmă PAID`**. The payment itself happens outside the application.
+2. Click **`Marchează verificat`**, then **`Generează PDF PRE_PAYMENT`** and show the numbered PDF
+   (`Asociația Romanian Space Initiative · CIF/CUI 45667935`, 3-column signature block, full IBAN
+   only for Finance).
+3. Click **`Înregistrează plata`** and **`Confirmă PAID`**. The payment itself happens outside the
+   application (Finance can also click **`Generează PDF FINAL`** for `v2` under the same document
+   number).
 4. Open **`Financiar`** and download the month with **`Descarcă XLSX`**.
 
 ### 3:45–4:30 — Nobody approves their own expense (`AC-3`)
 
-1. Switch to **`Demo Coordonator-Voluntar Cluj (AC-3)`**. Approval is disabled on their own expense.
+1. Switch to **`Demo Coordonator-Voluntar Cluj (AC-3)`** and open **`Coordonator`**. Approval is
+   disabled on their own expense.
 2. Run the `curl` commands. The server also answers `403 SELF_APPROVAL_FORBIDDEN`.
 
 ### 4:30–5:00 — Close
 
 - OCR runs inside the container, with no API key and no document sent to an external service.
 - Every transition and its audit entry are written together.
-- State what is not finished, from [limitations](limitations.md).
+- State what is not finished or still gated (including `AUTO_REDACTION_ENABLED` awaiting its `#25`
+  security gate addendum, plus deferred budgets/advances), from [limitations](limitations.md).
 
 ## If something goes wrong
 
@@ -81,12 +89,12 @@ in the form, and people make every decision after that. All people, IBANs and re
 
 ## 15-Minute Technical Handover Talking Points
 
-1. **Modular Monolith Structure:** Next.js 15 App Router + TypeScript + PostgreSQL 16 + Prisma (`prisma migrate deploy`, never `prisma db push`), cleanly separated into `src/modules/{auth,expenses,workflow,audit,attachments,reporting}` and `src/shared/{contracts,dto,privacy,validation}`.
+1. **Modular Monolith Structure:** Next.js 15 App Router + TypeScript + PostgreSQL 16 + Prisma (`prisma migrate deploy`, never `prisma db push`), cleanly separated into `src/modules/{auth,expenses,workflow,audit,attachments,reporting,ocr,duplicates,notifications,read-models}` and `src/shared/{contracts,dto,privacy,validation}`.
 2. **Privacy & Security Boundaries (`E01`, `E06`, `E07`, `E08`, `E15`):**
    - Single `toExpenseDto(expense, viewer)` serializer enforces `AC-4` across JSON and SSR/RSC props.
    - `requireCsrf()` runs before domain RBAC on every mutating route; `Origin` checked against `APP_ORIGIN`.
    - `User.branch` never grants access; server computes scope strictly from `UserRole`.
    - Attachments stored outside `public/` via `StorageProvider` (`stage -> tx -> finalize`), validated by magic bytes, served with `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`.
-3. **Financial & Audit Integrity (`E05`, `E14`):** Integer minor units (`amountMinor`, `totalMinor`), optimistic locking (`version`), atomic `AuditLog` inside the same PostgreSQL `$transaction` (verified by fault-injected rollback tests), and immutable `bytea` numbered PDF revisions (`PRE_PAYMENT` → `FINAL` / `VOIDED`).
-4. **Extensibility (`E11`):** `WorkflowService` accepts an injected `WorkflowHookRegistry` (empty in G0) so G1 Budgets/Advances and G2 Notifications plug in without rewriting G0 workflow logic.
+3. **Financial & Audit Integrity (`E05`, `E14`, `#71`, `#72`):** Integer minor units (`amountMinor`, `totalMinor`), deterministic `BigInt` foreign-currency BNR conversion with Finance verification, optimistic locking (`version`), atomic `AuditLog` inside the same PostgreSQL `$transaction` (verified by fault-injected rollback tests), and immutable `bytea` numbered PDF revisions (`v1-rospin-hackathon`, `Asociația Romanian Space Initiative · CIF/CUI 45667935`, `PRE_PAYMENT` → `FINAL` / `VOIDED`).
+4. **Extensibility (`E11`):** `WorkflowService` accepts an injected `WorkflowHookRegistry` (no-op in G0 when G2 flags are off) so G1 Budgets/Advances and G2 Revisions/Notifications plug in without rewriting G0 workflow logic.
 5. **Known Limitations & Open Policy Decisions:** Review [docs/limitations.md](limitations.md) (`#33`–`#39`) and [docs/licenses.md](licenses.md) (`E16`).

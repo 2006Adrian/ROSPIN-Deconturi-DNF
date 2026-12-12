@@ -9,5 +9,5 @@ services:
       DUPLICATE_REVIEW_ENABLED: "true"
       XLSX_EXPORT_ENABLED: "true"
       NOTIFICATIONS_ENABLED: "true"
-      # AUTO_REDACTION_ENABLED stays off until #70 is merged and passes its security gate (#25).
+      # AUTO_REDACTION_ENABLED stays off until its #25 Track 1 security gate addendum passes (#70 / #79 merged).
       # PROJECT_BUDGETS_ENABLED and ADVANCES_ENABLED stay off: no policy decision yet (#36, #37).
