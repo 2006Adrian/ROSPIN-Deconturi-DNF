@@ -36,9 +36,11 @@ export function VolunteerDashboardRouteClient({ locale }: { readonly locale: Sup
 export function VolunteerExpenseFormRouteClient({
   locale,
   expenseId,
+  receiptFeatures,
 }: {
   readonly locale: SupportedLocale;
   readonly expenseId?: string;
+  readonly receiptFeatures?: { ocr: boolean; pdf: boolean; duplicates: boolean };
 }) {
   const router = useRouter();
   const handleNavigate = useCallback(
@@ -49,5 +51,12 @@ export function VolunteerExpenseFormRouteClient({
     [router]
   );
 
-  return <ExpenseFormView locale={locale} expenseId={expenseId} onNavigate={handleNavigate} />;
+  return (
+    <ExpenseFormView
+      locale={locale}
+      expenseId={expenseId}
+      onNavigate={handleNavigate}
+      receiptFeatures={receiptFeatures}
+    />
+  );
 }

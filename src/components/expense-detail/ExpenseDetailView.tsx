@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ExpenseDto, ViewerSessionDto } from '@/shared/dto/expense-dto';
 import { AttachmentGovernancePanel } from '@/components/finance/AttachmentGovernancePanel';
 import { PdfRegistryPanel } from '@/components/finance/PdfRegistryPanel';
+import { DuplicateReviewPanel } from '@/components/receipt-review/DuplicateReviewPanel';
 import { RejectModal } from './RejectModal';
 import { StaffShell } from './StaffShell';
 import { ExpenseStatusBadge } from './StatusBadge';
@@ -26,6 +27,7 @@ export interface ExpenseDetailViewProps {
   readonly initialExpense?: ExpenseDto | null;
   readonly initialDocuments?: readonly ExpenseDocumentRegistryDto[];
   readonly apiClient?: StaffApiClient;
+  readonly duplicateReviewsEnabled?: boolean;
 }
 
 const ORDERED_LIFECYCLE_STEPS: readonly ExpenseDto['status'][] = [
@@ -43,6 +45,7 @@ export function ExpenseDetailView({
   initialExpense,
   initialDocuments,
   apiClient = defaultStaffApiClient,
+  duplicateReviewsEnabled = false,
 }: ExpenseDetailViewProps) {
   const t = getStaffMessages(locale);
   const [viewer, setViewer] = useState<ViewerSessionDto | null>(initialViewer ?? null);
@@ -432,6 +435,20 @@ export function ExpenseDetailView({
               ) : null}
             </div>
           </section>
+
+          {duplicateReviewsEnabled &&
+          viewer.roles.some(
+            ({ role, branch }) =>
+              (role === 'COORDONATOR_FILIALA' || role === 'FINANCIAR') &&
+              (branch === null || branch === expense.branch)
+          ) ? (
+            <DuplicateReviewPanel
+              key={`${viewer.id}:${expense.id}:${expense.version}`}
+              expenseId={expense.id}
+              locale={locale}
+              staff
+            />
+          ) : null}
 
           {/* Lifecycle timeline */}
           <section className="staff-card" aria-labelledby="timeline-heading">

@@ -13,10 +13,12 @@
  */
 
 import {
+  type Attachment,
   AttachmentClassificationSource,
   AttachmentSensitivityStatus,
   ExpenseStatus,
   Role,
+  type Prisma,
   type PrismaClient,
 } from '@prisma/client';
 import { prisma } from '@/infrastructure/db/prisma';
@@ -65,6 +67,21 @@ export interface DownloadAttachmentResult {
   readonly mimeType: AllowedAttachmentMimeType;
   readonly originalName: string;
   readonly isRedacted: boolean;
+  /** Internal: identifies the exact stored file that was read. Never serialize it. */
+  readonly storageKey: string;
+  readonly expenseId: string;
+}
+
+export interface ReadableAttachmentFile {
+  readonly attachment: Pick<
+    Attachment,
+    'id' | 'expenseLineId' | 'mimeType' | 'originalName' | 'sensitivityStatus'
+  >;
+  readonly expenseId: string;
+  /** Immutable and unique per stored file, so the same key means the same content. */
+  readonly storageKey: string;
+  readonly isRedacted: boolean;
+  readonly isRestrictedOriginal: boolean;
 }
 
 function findAttachmentDtoOrThrow(expenseDto: ExpenseDto, attachmentId: string): AttachmentDto {
@@ -255,15 +272,16 @@ export class AttachmentService {
   }
 
   /**
-   * Downloads an attachment or its Finance-verified redacted copy while enforcing
-   * session + RBAC + E15 branch scope + E01 sensitivity access rules.
+   * Decides which stored file `viewer` may read, enforcing RBAC + E15 branch scope + E01
+   * sensitivity rules. Reads no file and writes no audit: use `download` to obtain the bytes.
    */
-  async download(
+  async resolveReadableFile(
     viewer: AuthenticatedViewer,
     attachmentId: string,
-    variant: AttachmentDownloadVariant
-  ): Promise<DownloadAttachmentResult> {
-    const attachment = await this.db.attachment.findUnique({
+    variant: AttachmentDownloadVariant,
+    client: PrismaClient | Prisma.TransactionClient = this.db
+  ): Promise<ReadableAttachmentFile> {
+    const attachment = await client.attachment.findUnique({
       where: { id: attachmentId },
       include: {
         expenseLine: {
@@ -293,7 +311,7 @@ export class AttachmentService {
 
     let targetStorageKey: string;
     let isRedacted = false;
-    let shouldAuditRestrictedAccess = false;
+    let isRestrictedOriginal = false;
 
     if (variant === 'redacted') {
       if (hasVerifiedRedaction && attachment.redactedStorageKey) {
@@ -316,7 +334,7 @@ export class AttachmentService {
         targetStorageKey = attachment.storageKey;
       } else if (isScopedFinance) {
         targetStorageKey = attachment.storageKey;
-        shouldAuditRestrictedAccess = true;
+        isRestrictedOriginal = true;
       } else {
         throw new AppError(
           403,
@@ -329,7 +347,7 @@ export class AttachmentService {
         targetStorageKey = attachment.storageKey;
       } else if (isScopedFinance) {
         targetStorageKey = attachment.storageKey;
-        shouldAuditRestrictedAccess = true;
+        isRestrictedOriginal = true;
       } else if (hasVerifiedRedaction && attachment.redactedStorageKey) {
         targetStorageKey = attachment.redactedStorageKey;
         isRedacted = true;
@@ -342,9 +360,30 @@ export class AttachmentService {
       }
     }
 
+    return {
+      attachment,
+      expenseId: expense.id,
+      storageKey: targetStorageKey,
+      isRedacted,
+      isRestrictedOriginal,
+    };
+  }
+
+  /**
+   * Downloads an attachment or its Finance-verified redacted copy while enforcing
+   * session + RBAC + E15 branch scope + E01 sensitivity access rules.
+   */
+  async download(
+    viewer: AuthenticatedViewer,
+    attachmentId: string,
+    variant: AttachmentDownloadVariant
+  ): Promise<DownloadAttachmentResult> {
+    const { attachment, expenseId, storageKey, isRedacted, isRestrictedOriginal } =
+      await this.resolveReadableFile(viewer, attachmentId, variant);
+
     let bytes: Buffer;
     try {
-      bytes = await this.storage.read(targetStorageKey);
+      bytes = await this.storage.read(storageKey);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
         throw new AppError(
@@ -356,7 +395,7 @@ export class AttachmentService {
       throw err;
     }
 
-    if (shouldAuditRestrictedAccess) {
+    if (isRestrictedOriginal) {
       await this.db.$transaction(async (tx) => {
         await this.audit.log(tx, {
           actorId: viewer.id,
@@ -364,7 +403,7 @@ export class AttachmentService {
           entity: 'Attachment',
           entityId: attachment.id,
           details: {
-            expenseId: expense.id,
+            expenseId,
             expenseLineId: attachment.expenseLineId,
             sensitivityStatus: attachment.sensitivityStatus,
             accessMode: 'ORIGINAL_FINANCE',
@@ -383,6 +422,8 @@ export class AttachmentService {
       mimeType: effectiveMimeType,
       originalName: attachment.originalName,
       isRedacted,
+      storageKey,
+      expenseId,
     };
   }
 
@@ -472,10 +513,12 @@ export class AttachmentService {
         include: EXPENSE_DETAIL_INCLUDE,
       });
 
-      const keys: string[] = [attachment.storageKey];
+      const candidateKeys: string[] = [attachment.storageKey];
       if (attachment.redactedStorageKey) {
-        keys.push(attachment.redactedStorageKey);
+        candidateKeys.push(attachment.redactedStorageKey);
       }
+      const retainedKeys = await this.findRetainedRevisionStorageKeys(tx, candidateKeys);
+      const keys = candidateKeys.filter((key) => !retainedKeys.has(key));
 
       return { keysToDelete: keys, updatedExpense: refreshed };
     });
@@ -872,8 +915,18 @@ export class AttachmentService {
           include: EXPENSE_DETAIL_INCLUDE,
         });
 
+        let deletableOldRedactedKey = attachment.redactedStorageKey;
+        if (deletableOldRedactedKey && deletableOldRedactedKey !== staged.storageKey) {
+          const retainedKeys = await this.findRetainedRevisionStorageKeys(tx, [
+            deletableOldRedactedKey,
+          ]);
+          if (retainedKeys.has(deletableOldRedactedKey)) {
+            deletableOldRedactedKey = null;
+          }
+        }
+
         return {
-          oldRedactedStorageKey: attachment.redactedStorageKey,
+          oldRedactedStorageKey: deletableOldRedactedKey,
           updatedExpense,
         };
       });
@@ -895,19 +948,58 @@ export class AttachmentService {
   }
 
   /**
-   * Reconciles private disk storage against authoritative PostgreSQL `Attachment` keys
-   * and deletes orphaned files (E10).
+   * Returns storage keys that are still referenced by at least one immutable `ExpenseRevisionAttachment`
+   * so post-commit disk cleanup never deletes historically submitted originals or redacted copies (ADR-0002).
    */
-  async reconcileOrphanedStorageFiles(options: CleanupOrphansOptions = {}): Promise<string[]> {
-    const rows = await this.db.attachment.findMany({
+  private async findRetainedRevisionStorageKeys(
+    client: PrismaClient | Prisma.TransactionClient,
+    candidateKeys: readonly string[]
+  ): Promise<Set<string>> {
+    if (candidateKeys.length === 0) return new Set();
+    const rows = await client.expenseRevisionAttachment.findMany({
+      where: {
+        OR: [
+          { storageKey: { in: [...candidateKeys] } },
+          { redactedStorageKey: { in: [...candidateKeys] } },
+        ],
+      },
       select: {
         storageKey: true,
         redactedStorageKey: true,
       },
     });
+    const retained = new Set<string>();
+    for (const row of rows) {
+      retained.add(row.storageKey);
+      if (row.redactedStorageKey) {
+        retained.add(row.redactedStorageKey);
+      }
+    }
+    return retained;
+  }
+
+  /**
+   * Reconciles private disk storage against authoritative PostgreSQL `Attachment` and
+   * `ExpenseRevisionAttachment` keys and deletes orphaned files (E10, ADR-0002).
+   */
+  async reconcileOrphanedStorageFiles(options: CleanupOrphansOptions = {}): Promise<string[]> {
+    const [rows, revisionRows] = await Promise.all([
+      this.db.attachment.findMany({
+        select: {
+          storageKey: true,
+          redactedStorageKey: true,
+        },
+      }),
+      this.db.expenseRevisionAttachment.findMany({
+        select: {
+          storageKey: true,
+          redactedStorageKey: true,
+        },
+      }),
+    ]);
 
     const validKeys = new Set<string>();
-    for (const row of rows) {
+    for (const row of [...rows, ...revisionRows]) {
       validKeys.add(row.storageKey);
       if (row.redactedStorageKey) {
         validKeys.add(row.redactedStorageKey);

@@ -2,7 +2,7 @@ import type { NextResponse } from 'next/server';
 import { requireCsrf } from '@/modules/auth/csrf';
 import { requireAuth } from '@/modules/auth/session';
 import { jsonError, jsonOk, readJsonBody } from '@/modules/expenses/http';
-import { workflowService } from '@/modules/workflow/workflow.service';
+import { getWorkflowService } from '@/modules/expenses/workflow-runtime';
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -18,7 +18,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     const { viewer } = await requireAuth(request);
     const { id } = await context.params;
     const rawBody = await readJsonBody(request);
-    const expense = await workflowService.reject(viewer, id, rawBody);
+    const expense = await getWorkflowService().reject(viewer, id, rawBody);
     return jsonOk({ expense }, 200);
   } catch (err) {
     return jsonError(err);
