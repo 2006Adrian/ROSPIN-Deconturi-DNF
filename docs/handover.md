@@ -49,6 +49,12 @@ subsequent gate report.
   - `npm run lint`, `npm run typecheck`, `npm run build` (passed)
   - `npx vitest run --no-file-parallelism` (`55/55` test files, `549/549` tests passed, including protected `tests/acceptance` and `tests/security` gates)
 - At commit `bef3ba3`, the independent [G1 Track 1 QA gate report](qa-reports/G1-gate-report.md) passed (`60/60` test files, `578/578` tests, plus CI Docker `E13` OCR smoke). Reconciled PRs `#76`–`#79` (`#70`–`#73`) merged afterward and await the `#25` Track 1 QA addendum.
+- After `#76`–`#79`, `8515533` with the restore fix (`#83`) and the G2 tests (`#84`) passed the full
+  suite (`67/67` test files, `641/641` tests). The [G2 gate report](qa-reports/G2-gate-report.md) still
+  needs a signature from someone who did not write the G2 code.
+- At `158e121`, the demo profile was built from empty volumes. The [demo guide](demo-guide.md) flow was
+  run in a browser from receipt to XLSX, and both README `AC-3` scripts returned `403`. The timed
+  presentation and a start on a separate clean machine are still to be rehearsed.
 
 ```sh
 npm run prisma:generate

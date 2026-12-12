@@ -47,10 +47,14 @@ in the form, and people make every decision after that. All people, IBANs and re
 
 ### 2:00–2:45 — The coordinator decides (`AC-4`)
 
-1. Switch to **`Demo Coordonator Cluj`**, open **`Notificări`** and then the expense.
+1. Switch to **`Demo Coordonator Cluj`** with **`Rol test`** in the top bar, open **`Notificări`** and then the expense.
 2. The IBAN is masked: `RO00 **** 1234`.
-3. Click **`Verifică duplicatele`**. Warnings inform the coordinator and never block or reject.
-4. Click **`Aprobă decontul`**.
+3. Click **`Verifică duplicatele`**. On fresh data it finds no warnings. A warning would inform the
+   coordinator and never block or reject. `Comparația vizuală a fost incompletă` is expected here.
+4. In **`Listă de verificare`**, `CUI beneficiar ROSPIN (45667935)` shows **`Avertizare`**. The
+   second receipt was issued to another, fictional tax ID (`9999990014`) and the application noticed.
+   The warning does not block approval; the coordinator decides.
+5. Click **`Aprobă decontul`**.
 
 ### 2:45–3:45 — Finance verifies and pays (`AC-2`)
 
@@ -82,6 +86,7 @@ in the form, and people make every decision after that. All people, IBANs and re
 |---|---|
 | Reading takes too long or fails | Click **`Sari / completează manual`** and type the values from the table above |
 | A field is wrong | Correct it. Manual edits are kept, and this is a good moment to show human control |
+| `CUI-ul beneficiarului lipsește` after reading the first receipt | Expected. That receipt has no buyer tax ID. Continue |
 | Duplicate warning on a first upload | Data from a rehearsal is still there. Explain the warning and continue |
 | No upload reading, XLSX or notifications | The G0 profile is running. Restart with the command above |
 

@@ -17,15 +17,15 @@ All optional extensions are disabled by default (`false` in `.env.example` and `
 | Flag | Demo profile | Release evidence |
 |---|---|---|
 | `OCR_ENABLED`, `PDF_EXTRACTION_ENABLED`, `DUPLICATE_REVIEW_ENABLED` | On | Passed in the [G1 Track 1 report](qa-reports/G1-gate-report.md); `#25` still needs its Track 1 addendum for merged `#70`–`#73` |
-| `XLSX_EXPORT_ENABLED`, `NOTIFICATIONS_ENABLED` | On | Automated checks pass; independent sign-off is open in `#31` |
+| `XLSX_EXPORT_ENABLED`, `NOTIFICATIONS_ENABLED` | On | Automated checks pass in the [G2 report](qa-reports/G2-gate-report.md); independent sign-off is open in `#31` |
 | `AUTO_REDACTION_ENABLED` | Off | Implemented in `#70` (`#79`); awaits its security gate addendum in `#25` |
 | `PROJECT_BUDGETS_ENABLED`, `ADVANCES_ENABLED` | Off | Not implemented; wait for `#36` and `#37` |
 
 Known limits of the receipt flow:
 
-- OCR accuracy was measured only on fictional documents. Accuracy on real phone photos has not been measured, so a person has to check every value.
+- OCR accuracy was measured only on 40 fictional documents (`npx tsx scripts/ocr/benchmark.ts`, at `e3a3330`). Every field was right on 22 of 22 development documents and 17 of 18 held-out ones. The remaining total, on a blurred photo, was left empty and no wrong value was suggested. Accuracy on real phone photos has not been measured, so a person has to check every value.
 - The volunteer saves a draft and an empty line before uploading the receipt that fills it in.
-- Duplicate results are warnings. The visual comparison can be reported as incomplete while some documents have not been processed.
+- Duplicate results are warnings. Receipts classified as sensitive, including automatically masked ones, are compared by exact file and entered details, not visually. The visual comparison is reported as incomplete for them, and while other documents have not been processed.
 - Foreign-currency support (`#72` / `#73`, merged in `#76` / `#77`) uses an exchange rate and reference date typed in by a person and verified by Finance (`BigInt` half-up conversion, zero external API calls). The official ROSPIN policy for the BNR reference date (and whether Finance edits or rejects an incorrect rate) is not yet confirmed.
 
 Implementation status per flag:
