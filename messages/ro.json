@@ -19,11 +19,11 @@
       "backToDashboard": "Înapoi la deconturi",
       "globalScope": "Toate filialele (Global)",
       "notSet": "Necompletat",
-      "serverUnavailable": "Endpoint-ul backend pentru deconturi nu este încă disponibil pe acest server (integrare paralelă #8/#9/#10).",
+      "serverUnavailable": "Endpoint-ul backend pentru deconturi nu este încă disponibil pe acest server.",
       "retry": "Reîncearcă",
       "navCoordinator": "Coordonator",
       "navFinance": "Financiar",
-      "navAdmin": "Admin & Roluri",
+      "navAdmin": "Supraveghere & Comutator Demo",
       "quickRoleLabel": "Rol test",
       "quickRolePlaceholder": "Schimbă rapid rolul demo...",
       "switchingRole": "Se schimbă rolul...",
@@ -76,6 +76,7 @@
       "signingIn": "Se autentifică...",
       "activeNow": "Activ acum",
       "filterAll": "Toți utilizatorii",
+      "roleGroupFilterAriaLabel": "Filtru grupuri de roluri",
       "groups": {
         "volunteer": "Voluntari & Minori (inclusiv fixture-uri E04 și E15)",
         "coordinator": "Coordonatori de filială (inclusiv test autoaprobare AC-3)",
@@ -95,7 +96,7 @@
       },
       "continueAsCoordinator": "Deschide Inbox Coordonator",
       "continueAsFinance": "Deschide Consolă Financiar",
-      "continueAsAdmin": "Deschide Panou Admin & Roluri"
+      "continueAsAdmin": "Deschide Supraveghere & Comutator Demo"
     },
     "dashboard": {
       "title": "Panou Voluntar — Deconturile mele",
@@ -120,12 +121,14 @@
       "linesCountLabel": "linii",
       "lineCountSingular": "linie",
       "switchToVolunteerBtn": "Testează temporar ca Voluntar",
-      "switchToAdminBtn": "Deschide Admin & Roluri",
+      "switchToAdminBtn": "Deschide Supraveghere & Comutator Demo",
       "versionLabel": "Versiune",
       "kpiTotal": "Total deconturi",
       "kpiActionNeeded": "Necesită acțiune",
       "kpiInProgress": "În curs de aprobare",
-      "kpiPaidTotal": "Total plătit"
+      "kpiPaidTotal": "Total plătit",
+      "summaryAriaLabel": "Sumar deconturi",
+      "statusFilterAriaLabel": "Filtru stare"
     },
     "cuiReminder": {
       "title": "Memento obligatoriu pentru fiecare document justificativ",
@@ -264,7 +267,7 @@
       "EXPENSE_INCOMPLETE": "Decontul este incomplet pentru depunere. Verifică proiectul, IBAN-ul, liniile și justificativele.",
       "INTERNAL_ERROR": "A apărut o eroare neașteptată pe server.",
       "NETWORK_ERROR": "Eroare de rețea. Verifică conexiunea locală și reîncearcă.",
-      "BACKEND_NOT_READY": "Endpoint-ul backend pentru deconturi nu este încă disponibil pe acest server (integrare paralelă #8/#9/#10)."
+      "BACKEND_NOT_READY": "Endpoint-ul backend pentru deconturi nu este încă disponibil pe acest server."
     }
   },
   "staff": {
@@ -311,10 +314,14 @@
       "switchToVolunteerBtn": "Testează ca Voluntar",
       "switchToCoordinatorBtn": "Testează ca Coordonator",
       "switchToFinanceBtn": "Testează ca Financiar",
-      "switchToAdminBtn": "Testează ca Admin"
+      "switchToAdminBtn": "Testează ca Admin",
+      "summaryCoordinatorAriaLabel": "Sumar coordonator",
+      "queueStatusTabsAriaLabel": "File de stare a cozii",
+      "summaryFinanceAriaLabel": "Sumar financiar",
+      "queueFinanceTabsAriaLabel": "File coadă financiară"
     },
     "admin": {
-      "title": "Panou Admin & Tester Roluri ROSPIN",
+      "title": "Supraveghere & Comutator Demo",
       "subtitle": "Acces temporar rapid pentru testarea tuturor celor 9 roluri oficiale ROSPIN și supraveghere globală a deconturilor (IBAN mascat conform AC-4).",
       "rolesTitle": "Toate cele 9 roluri oficiale ROSPIN (comutare rapidă pentru testare)",
       "rolesSubtitle": "Apasă pe orice rol pentru a intra instant ca acel utilizator demo și a verifica permisiunile reale de backend.",

@@ -243,8 +243,8 @@ describe('G0-10 RO/EN Localization, Accessibility, 360px CSS & Live Privacy Inte
               initialExpenses: [makeExpense({ iban: FULL_DEMO_IBAN })],
             })
           ),
-        roExpected: 'Panou Admin &amp; Tester Roluri ROSPIN',
-        enExpected: 'Admin Oversight &amp; ROSPIN Role Tester',
+        roExpected: 'Supraveghere &amp; Comutator Demo',
+        enExpected: 'Oversight &amp; Demo Switcher',
       },
     ];
 

@@ -105,6 +105,8 @@ export function AdminOversightView({
     setErrorBanner(null);
     try {
       const signedIn = await defaultVolunteerApiClient.login(seedUserId);
+      defaultVolunteerApiClient.clearClientCache();
+      defaultStaffApiClient.clearClientCache();
       setViewer(signedIn);
       if (stayOnAdmin) {
         await loadData();
@@ -147,7 +149,7 @@ export function AdminOversightView({
           <p className="staff-subtitle">{t.admin.subtitle}</p>
         </div>
         <div className="staff-actions">
-          {!isAdmin ? (
+          {viewer && !isAdmin ? (
             <button
               type="button"
               className="staff-btn staff-btn--primary staff-btn--sm"
@@ -176,219 +178,237 @@ export function AdminOversightView({
         </div>
       ) : null}
 
-      <section className="staff-card" aria-labelledby="admin-roles-heading">
-        <h2 id="admin-roles-heading" className="staff-card-title">
-          {t.admin.rolesTitle}
-        </h2>
-        <p className="staff-subtitle" style={{ marginBottom: '0.9rem' }}>
-          {t.admin.rolesSubtitle}
-        </p>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-            gap: '0.75rem',
-          }}
-        >
-          {ALL_OFFICIAL_ROSPIN_ROLES.map((roleCode) => {
-            const seedId = ROLE_REPRESENTATIVE_SEED_ID[roleCode];
-            const demoUser = DEMO_SEED_USERS.find((u) => u.id === seedId);
-            const isCurrentRole = viewer?.roleNames.includes(roleCode) ?? false;
-            const stayHere =
-              roleCode === 'ADMIN' ||
-              (roleCode !== 'VOLUNTAR' &&
-                roleCode !== 'COORDONATOR_FILIALA' &&
-                roleCode !== 'FINANCIAR');
-
-            return (
-              <article
-                key={roleCode}
-                style={{
-                  background: isCurrentRole ? 'rgba(255, 209, 45, 0.08)' : 'rgba(255,255,255,0.02)',
-                  border: isCurrentRole
-                    ? '1px solid rgba(255, 209, 45, 0.45)'
-                    : '1px solid rgba(255, 255, 255, 0.1)',
-                  borderRadius: '12px',
-                  padding: '0.85rem',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  gap: '0.55rem',
-                }}
-              >
-                <div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <strong style={{ fontSize: '0.92rem' }}>{vt.roles[roleCode]}</strong>
-                    {isCurrentRole ? (
-                      <span className="staff-badge staff-badge--verified">
-                        {t.admin.activeRoleBadge}
-                      </span>
-                    ) : null}
-                  </div>
-                  <p
-                    style={{
-                      margin: '0.35rem 0 0',
-                      fontSize: '0.8rem',
-                      color: 'var(--staff-text-secondary)',
-                    }}
-                  >
-                    {t.admin.roleDescriptions[roleCode]}
-                  </p>
-                  {demoUser ? (
-                    <p
-                      className="staff-mono"
-                      style={{
-                        margin: '0.35rem 0 0',
-                        fontSize: '0.74rem',
-                        color: 'var(--staff-text-muted)',
-                      }}
-                    >
-                      {demoUser.name}
-                    </p>
-                  ) : null}
-                </div>
-
-                <div>
-                  <button
-                    type="button"
-                    className={`staff-btn staff-btn--sm ${isCurrentRole ? '' : 'staff-btn--primary'}`}
-                    disabled={switchingSeedId !== null}
-                    onClick={() => void handleQuickSwitch(seedId, stayHere)}
-                  >
-                    {switchingSeedId === seedId ? t.common.pendingAction : t.admin.testAsRoleBtn}
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      </section>
-
-      <section
-        className="staff-card"
-        aria-labelledby="admin-oversight-heading"
-        style={{ marginTop: '1rem' }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            gap: '0.75rem',
-            flexWrap: 'wrap',
-            marginBottom: '0.75rem',
-          }}
-        >
-          <div>
-            <h2 id="admin-oversight-heading" className="staff-card-title">
-              {t.admin.oversightTitle}
-            </h2>
-            <p className="staff-subtitle">{t.admin.oversightReadOnlyNote}</p>
-          </div>
-          {!isAdmin ? (
-            <button
-              type="button"
-              className="staff-btn staff-btn--primary staff-btn--sm"
-              disabled={switchingSeedId !== null}
-              onClick={() => void handleQuickSwitch('seed-user-admin', true)}
-            >
-              {t.admin.switchToAdminOversightBtn}
-            </button>
-          ) : null}
-        </div>
-
-        {!isAdmin ? (
-          <div className="staff-alert staff-alert--warn" role="note">
-            <span>{t.admin.notAdminHint}</span>
-          </div>
-        ) : null}
-
-        {loading ? (
-          <p className="staff-subtitle" role="status">
-            {t.common.loading}
+      {!viewer ? (
+        <div className="staff-card">
+          <h2 className="staff-card-title">{t.common.unauthenticatedTitle}</h2>
+          <p className="staff-subtitle" style={{ marginBottom: '0.9rem' }}>
+            {t.common.unauthenticatedHint}
           </p>
-        ) : (
-          <>
-            <div className="staff-kpi-grid" style={{ marginBottom: '1rem' }}>
-              <div className="staff-kpi-card">
-                <p className="staff-kpi-label">{t.admin.kpiTotalExpenses}</p>
-                <p className="staff-kpi-value">{expenses.length}</p>
-              </div>
-              <div className="staff-kpi-card staff-kpi-card--yellow">
-                <p className="staff-kpi-label">{t.admin.kpiPendingWorkflow}</p>
-                <p className="staff-kpi-value">{pendingWorkflowCount}</p>
-              </div>
-              <div className="staff-kpi-card staff-kpi-card--green">
-                <p className="staff-kpi-label">{t.admin.kpiPaidCount}</p>
-                <p className="staff-kpi-value">{paidCount}</p>
-              </div>
-              <div className="staff-kpi-card staff-kpi-card--orange">
-                <p className="staff-kpi-label">{t.admin.kpiTotalValue}</p>
-                <p className="staff-kpi-value">
-                  {formatRonFromMinor(sumExpenseTotalsMinor(expenses), locale)}
-                </p>
-              </div>
-            </div>
+          <Link href={`/${locale}/login`} className="staff-btn staff-btn--primary">
+            {t.common.goToLogin}
+          </Link>
+        </div>
+      ) : (
+        <>
+          <section className="staff-card" aria-labelledby="admin-roles-heading">
+            <h2 id="admin-roles-heading" className="staff-card-title">
+              {t.admin.rolesTitle}
+            </h2>
+            <p className="staff-subtitle" style={{ marginBottom: '0.9rem' }}>
+              {t.admin.rolesSubtitle}
+            </p>
 
-            {expenses.length === 0 ? (
-              <p className="staff-subtitle">{t.admin.emptyExpenses}</p>
-            ) : (
-              <div className="staff-queue-list">
-                {expenses.map((expense) => (
-                  <article key={expense.id} className="staff-expense-card">
-                    <div className="staff-expense-head">
-                      <div>
-                        <div className="staff-expense-title">
-                          <strong>{expense.project ?? t.common.notSet}</strong>
-                          <ExpenseStatusBadge status={expense.status} locale={locale} />
-                          <span className="staff-badge">{expense.branch}</span>
-                        </div>
-                        <p className="staff-expense-meta">
-                          {t.common.authorLabel}: {expense.authorName ?? expense.authorId} ·{' '}
-                          {t.common.versionLabel} #{expense.version}
-                          {expense.submittedAt
-                            ? ` · ${t.common.submittedAtLabel}: ${formatDateTime(expense.submittedAt, locale)}`
-                            : ''}
-                        </p>
-                        {/* AC-4 / E07: Admin oversight NEVER renders full IBAN — strictly masked only */}
-                        <p className="staff-expense-meta">
-                          {t.common.ibanLabel}:{' '}
-                          <span className="staff-mono">
-                            {expense.ibanMasked ?? t.common.noIban}
-                          </span>{' '}
-                          <span style={{ color: 'var(--staff-text-muted)' }}>
-                            ({t.common.ibanMaskedHint})
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
+                gap: '0.75rem',
+              }}
+            >
+              {ALL_OFFICIAL_ROSPIN_ROLES.map((roleCode) => {
+                const seedId = ROLE_REPRESENTATIVE_SEED_ID[roleCode];
+                const demoUser = DEMO_SEED_USERS.find((u) => u.id === seedId);
+                const isCurrentRole = viewer?.roleNames.includes(roleCode) ?? false;
+                const stayHere =
+                  roleCode === 'ADMIN' ||
+                  (roleCode !== 'VOLUNTAR' &&
+                    roleCode !== 'COORDONATOR_FILIALA' &&
+                    roleCode !== 'FINANCIAR');
+
+                return (
+                  <article
+                    key={roleCode}
+                    style={{
+                      background: isCurrentRole
+                        ? 'rgba(255, 209, 45, 0.08)'
+                        : 'rgba(255,255,255,0.02)',
+                      border: isCurrentRole
+                        ? '1px solid rgba(255, 209, 45, 0.45)'
+                        : '1px solid rgba(255, 255, 255, 0.1)',
+                      borderRadius: '12px',
+                      padding: '0.85rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      gap: '0.55rem',
+                    }}
+                  >
+                    <div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '0.4rem',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <strong style={{ fontSize: '0.92rem' }}>{vt.roles[roleCode]}</strong>
+                        {isCurrentRole ? (
+                          <span className="staff-badge staff-badge--verified">
+                            {t.admin.activeRoleBadge}
                           </span>
-                        </p>
+                        ) : null}
                       </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <p className="staff-amount">
-                          {formatRonFromMinor(expense.totalMinor, locale)}
-                        </p>
-                        <Link
-                          href={`/${locale}/expenses/${encodeURIComponent(expense.id)}`}
-                          className="staff-btn staff-btn--sm"
+                      <p
+                        style={{
+                          margin: '0.35rem 0 0',
+                          fontSize: '0.8rem',
+                          color: 'var(--staff-text-secondary)',
+                        }}
+                      >
+                        {t.admin.roleDescriptions[roleCode]}
+                      </p>
+                      {demoUser ? (
+                        <p
+                          className="staff-mono"
+                          style={{
+                            margin: '0.35rem 0 0',
+                            fontSize: '0.74rem',
+                            color: 'var(--staff-text-muted)',
+                          }}
                         >
-                          {t.common.viewDetails}
-                        </Link>
-                      </div>
+                          {demoUser.name}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div>
+                      <button
+                        type="button"
+                        className={`staff-btn staff-btn--sm ${isCurrentRole ? '' : 'staff-btn--primary'}`}
+                        disabled={switchingSeedId !== null}
+                        onClick={() => void handleQuickSwitch(seedId, stayHere)}
+                      >
+                        {switchingSeedId === seedId
+                          ? t.common.pendingAction
+                          : t.admin.testAsRoleBtn}
+                      </button>
                     </div>
                   </article>
-                ))}
+                );
+              })}
+            </div>
+          </section>
+
+          <section
+            className="staff-card"
+            aria-labelledby="admin-oversight-heading"
+            style={{ marginTop: '1rem' }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+                marginBottom: '0.75rem',
+              }}
+            >
+              <div>
+                <h2 id="admin-oversight-heading" className="staff-card-title">
+                  {t.admin.oversightTitle}
+                </h2>
+                <p className="staff-subtitle">{t.admin.oversightReadOnlyNote}</p>
               </div>
+              {!isAdmin ? (
+                <button
+                  type="button"
+                  className="staff-btn staff-btn--primary staff-btn--sm"
+                  disabled={switchingSeedId !== null}
+                  onClick={() => void handleQuickSwitch('seed-user-admin', true)}
+                >
+                  {t.admin.switchToAdminOversightBtn}
+                </button>
+              ) : null}
+            </div>
+
+            {!isAdmin ? (
+              <div className="staff-alert staff-alert--warn" role="note">
+                <span>{t.admin.notAdminHint}</span>
+              </div>
+            ) : null}
+
+            {loading ? (
+              <p className="staff-subtitle" role="status">
+                {t.common.loading}
+              </p>
+            ) : (
+              <>
+                <div className="staff-kpi-grid" style={{ marginBottom: '1rem' }}>
+                  <div className="staff-kpi-card">
+                    <p className="staff-kpi-label">{t.admin.kpiTotalExpenses}</p>
+                    <p className="staff-kpi-value">{expenses.length}</p>
+                  </div>
+                  <div className="staff-kpi-card staff-kpi-card--yellow">
+                    <p className="staff-kpi-label">{t.admin.kpiPendingWorkflow}</p>
+                    <p className="staff-kpi-value">{pendingWorkflowCount}</p>
+                  </div>
+                  <div className="staff-kpi-card staff-kpi-card--green">
+                    <p className="staff-kpi-label">{t.admin.kpiPaidCount}</p>
+                    <p className="staff-kpi-value">{paidCount}</p>
+                  </div>
+                  <div className="staff-kpi-card staff-kpi-card--orange">
+                    <p className="staff-kpi-label">{t.admin.kpiTotalValue}</p>
+                    <p className="staff-kpi-value">
+                      {formatRonFromMinor(sumExpenseTotalsMinor(expenses), locale)}
+                    </p>
+                  </div>
+                </div>
+
+                {expenses.length === 0 ? (
+                  <p className="staff-subtitle">{t.admin.emptyExpenses}</p>
+                ) : (
+                  <div className="staff-queue-list">
+                    {expenses.map((expense) => (
+                      <article key={expense.id} className="staff-expense-card">
+                        <div className="staff-expense-head">
+                          <div>
+                            <div className="staff-expense-title">
+                              <strong>{expense.project ?? t.common.notSet}</strong>
+                              <ExpenseStatusBadge status={expense.status} locale={locale} />
+                              <span className="staff-badge">{vt.branches[expense.branch]}</span>
+                            </div>
+                            <p className="staff-expense-meta">
+                              {t.common.authorLabel}: {expense.authorName ?? expense.authorId} ·{' '}
+                              {t.common.versionLabel} #{expense.version}
+                              {expense.submittedAt
+                                ? ` · ${t.common.submittedAtLabel}: ${formatDateTime(expense.submittedAt, locale)}`
+                                : ''}
+                            </p>
+                            {/* AC-4 / E07: Admin oversight NEVER renders full IBAN — strictly masked only */}
+                            <p className="staff-expense-meta">
+                              {t.common.ibanLabel}:{' '}
+                              <span className="staff-mono">
+                                {expense.ibanMasked ?? t.common.noIban}
+                              </span>{' '}
+                              <span style={{ color: 'var(--staff-text-muted)' }}>
+                                ({t.common.ibanMaskedHint})
+                              </span>
+                            </p>
+                          </div>
+                          <div style={{ textAlign: 'right' }}>
+                            <p className="staff-amount">
+                              {formatRonFromMinor(expense.totalMinor, locale)}
+                            </p>
+                            <Link
+                              href={`/${locale}/expenses/${encodeURIComponent(expense.id)}`}
+                              className="staff-btn staff-btn--sm"
+                            >
+                              {t.common.viewDetails}
+                            </Link>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
-          </>
-        )}
-      </section>
+          </section>
+        </>
+      )}
     </StaffShell>
   );
 }

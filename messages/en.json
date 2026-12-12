@@ -19,11 +19,11 @@
       "backToDashboard": "Back to expenses",
       "globalScope": "All branches (Global)",
       "notSet": "Not set",
-      "serverUnavailable": "Expense backend endpoints are not mounted on this server yet (parallel integration #8/#9/#10).",
+      "serverUnavailable": "Expense backend endpoints are not mounted on this server yet.",
       "retry": "Retry",
       "navCoordinator": "Coordinator",
       "navFinance": "Finance",
-      "navAdmin": "Admin & Roles",
+      "navAdmin": "Oversight & Demo Switcher",
       "quickRoleLabel": "Test role",
       "quickRolePlaceholder": "Quick switch demo role...",
       "switchingRole": "Switching role...",
@@ -76,6 +76,7 @@
       "signingIn": "Signing in...",
       "activeNow": "Active now",
       "filterAll": "All users",
+      "roleGroupFilterAriaLabel": "Role group filter",
       "groups": {
         "volunteer": "Volunteers & Minors (including E04 and E15 fixtures)",
         "coordinator": "Branch Coordinators (including AC-3 self-approval fixture)",
@@ -95,7 +96,7 @@
       },
       "continueAsCoordinator": "Open Coordinator Inbox",
       "continueAsFinance": "Open Finance Console",
-      "continueAsAdmin": "Open Admin & Roles Panel"
+      "continueAsAdmin": "Open Oversight & Demo Switcher"
     },
     "dashboard": {
       "title": "Volunteer Dashboard — My Expenses",
@@ -120,12 +121,14 @@
       "linesCountLabel": "lines",
       "lineCountSingular": "line",
       "switchToVolunteerBtn": "Test temporarily as Volunteer",
-      "switchToAdminBtn": "Open Admin & Roles",
+      "switchToAdminBtn": "Open Oversight & Demo Switcher",
       "versionLabel": "Version",
       "kpiTotal": "Total expenses",
       "kpiActionNeeded": "Action needed",
       "kpiInProgress": "In review",
-      "kpiPaidTotal": "Total paid"
+      "kpiPaidTotal": "Total paid",
+      "summaryAriaLabel": "Expense summary",
+      "statusFilterAriaLabel": "Status filter"
     },
     "cuiReminder": {
       "title": "Mandatory reminder for every supporting document",
@@ -264,7 +267,7 @@
       "EXPENSE_INCOMPLETE": "Expense is incomplete for submission. Check project, IBAN, lines, and attachments.",
       "INTERNAL_ERROR": "An unexpected server error occurred.",
       "NETWORK_ERROR": "Network error. Check your local connection and try again.",
-      "BACKEND_NOT_READY": "Expense backend endpoints are not mounted on this server yet (parallel integration #8/#9/#10)."
+      "BACKEND_NOT_READY": "Expense backend endpoints are not mounted on this server yet."
     }
   },
   "staff": {
@@ -311,10 +314,14 @@
       "switchToVolunteerBtn": "Test as Volunteer",
       "switchToCoordinatorBtn": "Test as Coordinator",
       "switchToFinanceBtn": "Test as Finance",
-      "switchToAdminBtn": "Test as Admin"
+      "switchToAdminBtn": "Test as Admin",
+      "summaryCoordinatorAriaLabel": "Coordinator summary",
+      "queueStatusTabsAriaLabel": "Queue status tabs",
+      "summaryFinanceAriaLabel": "Finance summary",
+      "queueFinanceTabsAriaLabel": "Finance queue tabs"
     },
     "admin": {
-      "title": "Admin Oversight & ROSPIN Role Tester",
+      "title": "Oversight & Demo Switcher",
       "subtitle": "Quick temporary access to test all 9 official ROSPIN roles and view global expense oversight across all branches (masked IBAN per AC-4).",
       "rolesTitle": "All 9 Official ROSPIN Roles (1-Click Temporary Test Switch)",
       "rolesSubtitle": "Click any role below to sign in instantly as that demo user and verify real backend permissions.",

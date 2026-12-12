@@ -32,6 +32,16 @@ export function RejectModal({
   const [validationError, setValidationError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const submittingRef = useRef(submitting);
+  const onCancelRef = useRef(onCancel);
+
+  useEffect(() => {
+    submittingRef.current = submitting;
+  }, [submitting]);
+
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
 
   useEffect(() => {
     if (!open) {
@@ -40,14 +50,24 @@ export function RejectModal({
     }
   }, [open, expenseId]);
 
+  // Focus restoration must depend ONLY on `open`. If it also depended on `submitting` or
+  // `onCancel` (inline arrow in the parent), cleanup would fire while the modal is still open
+  // and steal focus back to the trigger behind the dialog.
   useEffect(() => {
     if (!open) return;
     previouslyFocusedRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      previouslyFocusedRef.current?.focus();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
 
     function onKeyDown(ev: KeyboardEvent) {
-      if (ev.key === 'Escape' && !submitting) {
-        onCancel();
+      if (ev.key === 'Escape' && !submittingRef.current) {
+        onCancelRef.current();
         return;
       }
       if (ev.key === 'Tab' && dialogRef.current) {
@@ -59,21 +79,22 @@ export function RejectModal({
         if (focusable.length === 0) return;
         const first = focusable[0]!;
         const last = focusable[focusable.length - 1]!;
-        if (ev.shiftKey && document.activeElement === first) {
+        const active = document.activeElement;
+        if (!dialogRef.current.contains(active)) {
+          ev.preventDefault();
+          first.focus();
+        } else if (ev.shiftKey && active === first) {
           ev.preventDefault();
           last.focus();
-        } else if (!ev.shiftKey && document.activeElement === last) {
+        } else if (!ev.shiftKey && active === last) {
           ev.preventDefault();
           first.focus();
         }
       }
     }
     window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      previouslyFocusedRef.current?.focus();
-    };
-  }, [open, submitting, onCancel]);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
 
   if (!open) return null;
 

@@ -131,7 +131,7 @@ export function DemoLoginView({
                 {t.login.continueAsCoordinator}
               </Link>
             ) : null}
-            {viewer.roleNames.includes('FINANCIAR') ? (
+            {viewer.roleNames.includes('FINANCIAR') || viewer.roleNames.includes('ADMIN') ? (
               <Link
                 href={`/${locale}/finance`}
                 className="rospin-btn rospin-btn-secondary rospin-btn-sm"
@@ -155,7 +155,7 @@ export function DemoLoginView({
         </div>
       ) : null}
 
-      <div className="rospin-pill-group" role="group" aria-label="Role group filter">
+      <div className="rospin-pill-group" role="group" aria-label={t.login.roleGroupFilterAriaLabel}>
         <button
           type="button"
           className="rospin-pill"

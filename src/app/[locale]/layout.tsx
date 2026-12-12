@@ -36,10 +36,8 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
     notFound();
   }
 
-  const messages = MESSAGE_CATALOGS[locale];
-
   return (
-    <LocaleProvider locale={locale} messages={messages} timeZone="Europe/Bucharest">
+    <LocaleProvider locale={locale} timeZone="Europe/Bucharest">
       <div lang={locale} data-active-locale={locale}>
         {children}
       </div>

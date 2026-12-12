@@ -62,7 +62,6 @@ export function AppShell({
         viewer={viewer}
         onLogout={handleLogout}
         loggingOut={loggingOut}
-        onNavigate={onNavigate}
       />
 
       <main id="main-content" className="rospin-main">

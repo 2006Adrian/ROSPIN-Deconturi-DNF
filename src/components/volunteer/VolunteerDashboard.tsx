@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/shared/AppShell';
 import { StatusBadge } from '@/components/shared/StatusBadge';
+import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
 import {
   ClientApiError,
   defaultVolunteerApiClient,
@@ -57,6 +58,7 @@ export function VolunteerDashboard({
   const [expenses, setExpenses] = useState<readonly VolunteerExpenseDto[]>(initialExpenses);
   const [statusFilter, setStatusFilter] = useState<'ALL' | ExpenseStatusCode>('ALL');
   const [loading, setLoading] = useState(!skipInitialFetch);
+  const [switchingVolunteer, setSwitchingVolunteer] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [backendNotice, setBackendNotice] = useState<string | null>(null);
 
@@ -113,6 +115,25 @@ export function VolunteerDashboard({
     if (skipInitialFetch) return;
     void loadDashboard();
   }, [loadDashboard, skipInitialFetch]);
+
+  // Guarded demo quick-login: no unhandled rejection, no double-click race, and both CSRF
+  // caches are dropped before the new session's data is loaded.
+  async function handleQuickVolunteerLogin() {
+    if (switchingVolunteer) return;
+    setSwitchingVolunteer(true);
+    setErrorMessage(null);
+    try {
+      await apiClient.login('seed-user-voluntar-cluj');
+      apiClient.clearClientCache();
+      defaultVolunteerApiClient.clearClientCache();
+      defaultStaffApiClient.clearClientCache();
+      await loadDashboard();
+    } catch {
+      setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
+    } finally {
+      setSwitchingVolunteer(false);
+    }
+  }
 
   const hasVolunteerRole = (viewer?.volunteerBranches.allowedBranches.length ?? 0) > 0;
   const filteredExpenses =
@@ -183,11 +204,10 @@ export function VolunteerDashboard({
             <button
               type="button"
               className="rospin-btn rospin-btn-primary rospin-btn-sm"
-              onClick={() => {
-                void apiClient.login('seed-user-voluntar-cluj').then(() => loadDashboard());
-              }}
+              disabled={switchingVolunteer}
+              onClick={() => void handleQuickVolunteerLogin()}
             >
-              {t.dashboard.switchToVolunteerBtn}
+              {switchingVolunteer ? t.common.loading : t.dashboard.switchToVolunteerBtn}
             </button>
             <Link
               href={`/${locale}/admin`}
@@ -230,7 +250,7 @@ export function VolunteerDashboard({
         <>
           <section
             className="rospin-kpi-grid"
-            aria-label="Expense summary"
+            aria-label={t.dashboard.summaryAriaLabel}
             data-testid="dashboard-kpis"
           >
             <div className="rospin-kpi-card">
@@ -253,7 +273,11 @@ export function VolunteerDashboard({
             </div>
           </section>
 
-          <div className="rospin-pill-group" role="group" aria-label="Status filter">
+          <div
+            className="rospin-pill-group"
+            role="group"
+            aria-label={t.dashboard.statusFilterAriaLabel}
+          >
             {FILTER_STATUSES.map((status) => {
               const count =
                 status === 'ALL'

@@ -60,6 +60,10 @@ export interface StaffMessages {
     readonly switchToCoordinatorBtn: string;
     readonly switchToFinanceBtn: string;
     readonly switchToAdminBtn: string;
+    readonly summaryCoordinatorAriaLabel: string;
+    readonly queueStatusTabsAriaLabel: string;
+    readonly summaryFinanceAriaLabel: string;
+    readonly queueFinanceTabsAriaLabel: string;
   };
   readonly admin: {
     readonly title: string;

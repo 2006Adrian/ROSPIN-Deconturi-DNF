@@ -9,6 +9,7 @@ import {
   type SupportedLocale,
   type ViewerSessionDto,
 } from '@/lib/client';
+import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
 import './unified-topbar.css';
 
 export type UnifiedNavKey =
@@ -28,7 +29,6 @@ export interface UnifiedTopBarProps {
   readonly viewer: ViewerSessionDto | null;
   readonly onLogout: () => Promise<void>;
   readonly loggingOut: boolean;
-  readonly onNavigate?: (href: string) => void;
 }
 
 export function resolveHomePathForViewer(
@@ -52,7 +52,6 @@ export function UnifiedTopBar({
   viewer,
   onLogout,
   loggingOut,
-  onNavigate,
 }: UnifiedTopBarProps) {
   const t = getVolunteerMessages(locale);
   const [switchingRole, setSwitchingRole] = useState(false);
@@ -69,13 +68,16 @@ export function UnifiedTopBar({
     setSwitchingRole(true);
     try {
       const signedIn = await defaultVolunteerApiClient.login(seedUserId);
+      // [V2 §9] A same-route user switch must wipe every in-memory cache (drafts, IBAN previews,
+      // cached CSRF tokens) before the new session becomes visible. `router.push()` does NOT
+      // remount same-URL route components, so always force a full document navigation.
+      defaultVolunteerApiClient.clearClientCache();
+      defaultStaffApiClient.clearClientCache();
       const target =
         activeNav === 'expense-detail' || activeNav === 'admin'
           ? `/${locale}${normalizedSuffix}`
           : resolveHomePathForViewer(signedIn, locale);
-      if (onNavigate) {
-        onNavigate(target);
-      } else if (typeof window !== 'undefined') {
+      if (typeof window !== 'undefined') {
         window.location.assign(target);
       }
     } catch {

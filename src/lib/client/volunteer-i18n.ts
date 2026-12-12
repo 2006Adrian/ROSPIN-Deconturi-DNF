@@ -72,6 +72,7 @@ export interface VolunteerMessages {
     readonly signingIn: string;
     readonly activeNow: string;
     readonly filterAll: string;
+    readonly roleGroupFilterAriaLabel: string;
     readonly groups: {
       readonly volunteer: string;
       readonly coordinator: string;
@@ -119,6 +120,8 @@ export interface VolunteerMessages {
     readonly kpiActionNeeded: string;
     readonly kpiInProgress: string;
     readonly kpiPaidTotal: string;
+    readonly summaryAriaLabel: string;
+    readonly statusFilterAriaLabel: string;
   };
   readonly cuiReminder: {
     readonly title: string;

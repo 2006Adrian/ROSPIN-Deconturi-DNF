@@ -81,4 +81,17 @@ describe('G0-10 External RO/EN Translation Files Parity & API Error Coverage', (
       /must be a non-empty string/
     );
   });
+
+  it('contains no stale scaffolding placeholders or raw branch enums in user-facing copy', () => {
+    const roCopy = readFileSync(roPath, 'utf8');
+    const enCopy = readFileSync(enPath, 'utf8');
+    for (const copy of [roCopy, enCopy]) {
+      expect(copy).not.toMatch(/#8\/#9\/#10/);
+      expect(copy).not.toContain('integrare paralel');
+      expect(copy).not.toContain('parallel integration');
+    }
+    for (const leaf of collectLeafEntries(roJson)) {
+      expect(String(leaf.value)).not.toMatch(/^(CLUJ_NAPOCA|BUCURESTI|TIMISOARA|PITESTI|BUZAU)$/);
+    }
+  });
 });

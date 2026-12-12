@@ -6,7 +6,7 @@ import { getG0DemoProjects } from '@/shared/contracts/projects';
 import type { ExpenseDto, ViewerSessionDto } from '@/shared/dto/expense-dto';
 import { RejectModal } from '@/components/expense-detail/RejectModal';
 import { StaffShell } from '@/components/expense-detail/StaffShell';
-import { defaultVolunteerApiClient } from '@/lib/client';
+import { defaultVolunteerApiClient, getVolunteerMessages } from '@/lib/client';
 import { ExpenseStatusBadge } from '@/components/expense-detail/StatusBadge';
 import {
   defaultStaffApiClient,
@@ -51,6 +51,7 @@ export function FinanceWorkspaceView({
   apiClient = defaultStaffApiClient,
 }: FinanceWorkspaceViewProps) {
   const t = getStaffMessages(locale);
+  const vt = getVolunteerMessages(locale);
   const projects = getG0DemoProjects();
 
   const [viewer, setViewer] = useState<ViewerSessionDto | null>(initialViewer ?? null);
@@ -70,6 +71,7 @@ export function FinanceWorkspaceView({
   const [search, setSearch] = useState<string>('');
 
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [switchingSeedId, setSwitchingSeedId] = useState<string | null>(null);
   const [payConfirmId, setPayConfirmId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{
     kind: 'ok' | 'error' | 'warn';
@@ -124,6 +126,24 @@ export function FinanceWorkspaceView({
       void loadData();
     }
   }, [initialViewer, loadData]);
+
+  // Guarded demo quick-login: no unhandled rejection, no double-click race, and both CSRF
+  // caches are dropped before the new session's data is loaded.
+  async function handleQuickLogin(seedUserId: string) {
+    if (switchingSeedId !== null) return;
+    setSwitchingSeedId(seedUserId);
+    setBanner(null);
+    try {
+      await defaultVolunteerApiClient.login(seedUserId);
+      defaultVolunteerApiClient.clearClientCache();
+      defaultStaffApiClient.clearClientCache();
+      await loadData();
+    } catch {
+      setBanner({ kind: 'error', text: t.errors.NETWORK_ERROR });
+    } finally {
+      setSwitchingSeedId(null);
+    }
+  }
 
   const loadDocumentsFor = useCallback(
     async (expenseId: string) => {
@@ -305,22 +325,22 @@ export function FinanceWorkspaceView({
             <button
               type="button"
               className="staff-btn staff-btn--primary"
-              onClick={() => {
-                void defaultVolunteerApiClient
-                  .login('seed-user-financiar-global')
-                  .then(() => loadData());
-              }}
+              disabled={switchingSeedId !== null}
+              onClick={() => void handleQuickLogin('seed-user-financiar-global')}
             >
-              {t.common.switchToFinanceBtn}
+              {switchingSeedId === 'seed-user-financiar-global'
+                ? t.common.pendingAction
+                : t.common.switchToFinanceBtn}
             </button>
             <button
               type="button"
               className="staff-btn"
-              onClick={() => {
-                void defaultVolunteerApiClient.login('seed-user-admin').then(() => loadData());
-              }}
+              disabled={switchingSeedId !== null}
+              onClick={() => void handleQuickLogin('seed-user-admin')}
             >
-              {t.common.switchToAdminBtn}
+              {switchingSeedId === 'seed-user-admin'
+                ? t.common.pendingAction
+                : t.common.switchToAdminBtn}
             </button>
             <Link href={`/${locale}/login`} className="staff-btn">
               {t.common.navSwitchUser}
@@ -337,17 +357,16 @@ export function FinanceWorkspaceView({
               <button
                 type="button"
                 className="staff-btn staff-btn--primary staff-btn--sm"
-                onClick={() => {
-                  void defaultVolunteerApiClient
-                    .login('seed-user-financiar-global')
-                    .then(() => loadData());
-                }}
+                disabled={switchingSeedId !== null}
+                onClick={() => void handleQuickLogin('seed-user-financiar-global')}
               >
-                {t.common.switchToFinanceBtn}
+                {switchingSeedId === 'seed-user-financiar-global'
+                  ? t.common.pendingAction
+                  : t.common.switchToFinanceBtn}
               </button>
             </div>
           ) : null}
-          <section className="staff-kpi-grid" aria-label="Finance summary">
+          <section className="staff-kpi-grid" aria-label={t.common.summaryFinanceAriaLabel}>
             <div className="staff-kpi-card">
               <p className="staff-kpi-label">{t.finance.kpiToVerify}</p>
               <p className="staff-kpi-value">{toVerifyList.length}</p>
@@ -392,10 +411,14 @@ export function FinanceWorkspaceView({
             </div>
           ) : null}
 
-          <div className="staff-two-col">
+          <div className={`staff-two-col${isFinance ? '' : ' staff-two-col--single'}`}>
             <div>
               <div className="staff-toolbar">
-                <div className="staff-tabs" role="group" aria-label="Finance queue tabs">
+                <div
+                  className="staff-tabs"
+                  role="group"
+                  aria-label={t.common.queueFinanceTabsAriaLabel}
+                >
                   {(
                     [
                       ['APPROVED', t.finance.tabToVerify],
@@ -474,7 +497,9 @@ export function FinanceWorkspaceView({
                               {expense.id}
                             </Link>
                             <ExpenseStatusBadge status={expense.status} locale={locale} />
-                            <span className="staff-badge staff-badge--draft">{expense.branch}</span>
+                            <span className="staff-badge staff-badge--draft">
+                              {vt.branches[expense.branch]}
+                            </span>
                           </div>
                           <span className="staff-amount">
                             {formatRonFromMinor(expense.totalMinor, locale)}
