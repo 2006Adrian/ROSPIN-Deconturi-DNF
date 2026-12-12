@@ -69,7 +69,7 @@ function isDatabaseError(err: unknown, code: string): boolean {
 }
 
 function notFound(): AppError {
-  return new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Atașamentul nu a fost găsit.');
+  return new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
 }
 
 function inProgress(): AppError {
@@ -153,6 +153,10 @@ export class ReceiptExtractionService {
   /** Returns the stored result if this content was already read, otherwise reads it now. */
   async extract(viewer: AuthenticatedViewer, attachmentId: string): Promise<ReceiptExtractionV2> {
     assertFeatureEnabled('OCR_ENABLED');
+    const readable = await this.attachments.resolveReadableFile(viewer, attachmentId, undefined);
+    if (!readable.isRedacted && readable.attachment.mimeType === 'application/pdf') {
+      assertFeatureEnabled('PDF_EXTRACTION_ENABLED');
+    }
     const file = await this.attachments.download(viewer, attachmentId, undefined);
     if (file.mimeType === 'application/pdf') assertFeatureEnabled('PDF_EXTRACTION_ENABLED');
 
@@ -195,7 +199,13 @@ export class ReceiptExtractionService {
         });
         return { id, updatedAt };
       } catch (err) {
-        if (isDatabaseError(err, 'P2002')) throw inProgress();
+        if (isDatabaseError(err, 'P2002')) {
+          const raced = await this.db.receiptExtraction.findUnique({
+            where: { attachmentId_contentHash_engineVersion_parserVersion: key },
+          });
+          if (raced?.status === ReceiptExtractionStatus.SUCCEEDED) return raced;
+          throw inProgress();
+        }
         if (isDatabaseError(err, 'P2003')) throw notFound();
         throw err;
       }

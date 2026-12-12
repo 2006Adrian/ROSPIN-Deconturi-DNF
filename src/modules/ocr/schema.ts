@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ReceiptExtractionV2 } from '@/shared/contracts/ocr';
-import { MAX_LINE_AMOUNT_MINOR } from '@/shared/validation/expense-schemas';
+import { isValidIsoCalendarDate, MAX_LINE_AMOUNT_MINOR } from '@/shared/validation/expense-schemas';
 
 /** Stable codes returned in `warnings`; the review UI translates them. */
 export const EXTRACTION_WARNINGS = [
@@ -56,6 +56,7 @@ export const receiptExtractionV2Schema = z
     documentDate: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .refine(isValidIsoCalendarDate, { message: 'INVALID_CALENDAR_DATE' })
       .nullable(),
     documentType: z.enum(['FISCAL_RECEIPT', 'INVOICE', 'RECEIPT']).nullable(),
     documentNumber: z.string().trim().min(1).max(100).nullable(),

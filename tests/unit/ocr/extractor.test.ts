@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PDFDocument, StandardFonts, setCharacterSpacing } from 'pdf-lib';
+import { degrees, PDFDocument, StandardFonts, setCharacterSpacing } from 'pdf-lib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LocalReceiptExtractor,
@@ -82,6 +82,67 @@ describe('documents', () => {
     const result = await extractor().extract(await pdfWithPages(['']), 'application/pdf');
     expect(result).toMatchObject({ amountMinor: null, warnings: ['NO_TEXT_FOUND'] });
   });
+
+  it.each([90, 270])(
+    'extracts text cleanly from a %d-degree rotated non-square digital PDF',
+    async (angle) => {
+      const pdf = await PDFDocument.create();
+      const font = await pdf.embedFont(StandardFonts.Helvetica);
+      const sheet = pdf.addPage([400, 800]);
+      sheet.setRotation(degrees(angle));
+      const lines = [
+        'FACTURA nr. 99',
+        'Furnizor: PAPETARIE DEMO SRL',
+        'Data: 05.11.2026',
+        'Total de plata 125,00 lei',
+      ];
+      lines.forEach((line, row) => {
+        if (angle === 90) {
+          // 90° CW: visual top-to-bottom runs along +x; visual left-to-right runs along +y.
+          sheet.drawText(line, {
+            x: 60 + row * 24,
+            y: 80,
+            size: 12,
+            font,
+            rotate: degrees(90),
+          });
+        } else {
+          // 270° CW (90° CCW): visual top-to-bottom runs along -x; visual left-to-right runs along -y.
+          sheet.drawText(line, {
+            x: 340 - row * 24,
+            y: 720,
+            size: 12,
+            font,
+            rotate: degrees(-90),
+          });
+        }
+      });
+      const result = await extractor().extract(Buffer.from(await pdf.save()), 'application/pdf');
+      expect(result).toMatchObject({
+        documentType: 'INVOICE',
+        documentNumber: '99',
+        documentDate: '2026-11-05',
+        amountMinor: 12500,
+      });
+    }
+  );
+
+  it('rejects impossible calendar dates in receiptExtractionV2Schema', () => {
+    expect(
+      receiptExtractionV2Schema.safeParse({
+        supplier: null,
+        documentDate: '2026-02-30',
+        documentType: null,
+        documentNumber: null,
+        amountMinor: null,
+        beneficiaryCui: null,
+        warnings: [],
+        evidence: {},
+        engineVersion: 'e1',
+        parserVersion: 'p1',
+      }).success
+    ).toBe(false);
+  });
 });
 
 describe('feature flags', () => {
@@ -130,6 +191,12 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
     ['a file over 10 MB', Buffer.alloc(OCR_LIMITS.maxFileBytes + 1), 'image/png', 'FILE_TOO_LARGE'],
     ['a truncated PNG', png.subarray(0, 2000), 'image/png', 'CORRUPT_FILE'],
     ['a truncated JPEG header', jpeg.subarray(0, 100), 'image/jpeg', 'CORRUPT_FILE'],
+    [
+      'a JPEG with an invalid zero segment length',
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
+      'image/jpeg',
+      'CORRUPT_FILE',
+    ],
     ['a damaged PDF', Buffer.from('%PDF-1.7 not really'), 'application/pdf', 'CORRUPT_FILE'],
     ['a password-protected PDF', encryptedPdf, 'application/pdf', 'ENCRYPTED_PDF'],
     ['an image over 12 MP', pngClaiming(5000, 5000), 'image/png', 'IMAGE_TOO_LARGE'],

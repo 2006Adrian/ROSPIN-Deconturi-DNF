@@ -60,6 +60,8 @@ function acquireSlot(deadline: number): Promise<void> {
     return Promise.resolve();
   }
   if (queue.length >= OCR_LIMITS.maxQueued) return Promise.reject(new OcrError('OCR_BUSY'));
+  const remainingMs = deadline - Date.now();
+  if (remainingMs <= 0) return Promise.reject(new OcrError('OCR_TIMEOUT'));
   return new Promise((resolve, reject) => {
     const waiter: Waiter = {
       start: () => {
@@ -68,9 +70,10 @@ function acquireSlot(deadline: number): Promise<void> {
       },
     };
     const timer = setTimeout(() => {
-      queue.splice(queue.indexOf(waiter), 1);
+      const index = queue.indexOf(waiter);
+      if (index !== -1) queue.splice(index, 1);
       reject(new OcrError('OCR_TIMEOUT'));
-    }, deadline - Date.now());
+    }, remainingMs);
     queue.push(waiter);
   });
 }
@@ -84,22 +87,32 @@ function releaseSlot(): void {
 
 function waitForResult<Page>(worker: Worker, deadline: number): Promise<readonly Page[]> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new OcrError('OCR_TIMEOUT')),
-      Math.max(0, deadline - Date.now())
-    );
-    worker.once('message', (message: { ok: boolean; pages?: Page[]; code?: unknown }) => {
-      clearTimeout(timer);
+    const onMessage = (message: { ok: boolean; pages?: Page[]; code?: unknown }) => {
+      cleanup();
       if (message.ok && message.pages) resolve(message.pages);
       else reject(new OcrError(isOcrErrorCode(message.code) ? message.code : 'OCR_FAILED'));
-    });
+    };
     // The original error is dropped: it may quote document content.
-    const fail = () => {
-      clearTimeout(timer);
+    const onFail = () => {
+      cleanup();
       reject(new OcrError('OCR_FAILED'));
     };
-    worker.once('error', fail);
-    worker.once('exit', fail);
+    const timer = setTimeout(
+      () => {
+        cleanup();
+        reject(new OcrError('OCR_TIMEOUT'));
+      },
+      Math.max(0, deadline - Date.now())
+    );
+    const cleanup = () => {
+      clearTimeout(timer);
+      worker.off('message', onMessage);
+      worker.off('error', onFail);
+      worker.off('exit', onFail);
+    };
+    worker.once('message', onMessage);
+    worker.once('error', onFail);
+    worker.once('exit', onFail);
   });
 }
 
@@ -129,6 +142,7 @@ async function runWorker<Page>(
     try {
       return await waitForResult<Page>(worker, deadline);
     } finally {
+      worker.on('error', () => {});
       await worker.terminate();
     }
   } finally {

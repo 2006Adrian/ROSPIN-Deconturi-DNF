@@ -321,6 +321,25 @@ describePg('POST /api/attachments/:id/extract (real PostgreSQL)', () => {
       const { id } = await attach(fixture(PNG_RECEIPT), 'image/png');
       expect((await post(id, users.voluntarCluj)).status).toBe(200);
     });
+
+    it('rejects a restricted PDF when PDF extraction is off without reading or auditing access', async () => {
+      vi.stubEnv('OCR_ENABLED', 'true');
+      vi.stubEnv('PDF_EXTRACTION_ENABLED', 'false');
+      const { id } = await attach(
+        fixture(DIGITAL_INVOICE),
+        'application/pdf',
+        AttachmentSensitivityStatus.RESTRICTED_SENSITIVE
+      );
+      const response = await post(id, users.financiarCluj);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: { code: 'FEATURE_DISABLED' } });
+      expect(await rows(id)).toEqual([]);
+      expect(
+        await client.auditLog.count({
+          where: { entityId: id, action: 'decont.attachment_accessed' },
+        })
+      ).toBe(0);
+    });
   });
 
   describe('documents that cannot be read', () => {
