@@ -120,4 +120,108 @@ describe('G0-03 Persisted Submission Snapshot Validator (E09)', () => {
       lines: [{ ...base.lines[0]!, amountMinor: null }],
     });
   });
+
+  it('enforces E01 redactedStorageKey + redactionVerifiedAt on UNCLASSIFIED and RESTRICTED_SENSITIVE attachments', () => {
+    const base = makeCompletePersistedExpense();
+
+    // UNCLASSIFIED without verified redaction -> 422
+    expectIncomplete({
+      ...base,
+      lines: [
+        {
+          ...base.lines[0]!,
+          attachments: [
+            {
+              id: 'att-unclass-raw',
+              mimeType: 'image/png',
+              sizeBytes: 1024,
+              sensitivityStatus: AttachmentSensitivityStatus.UNCLASSIFIED,
+              redactedStorageKey: null,
+              redactionVerifiedAt: null,
+            },
+          ],
+        },
+        base.lines[1]!,
+      ],
+    });
+
+    // RESTRICTED_SENSITIVE with timestamp ONLY (no redactedStorageKey) -> 422
+    expectIncomplete({
+      ...base,
+      lines: [
+        {
+          ...base.lines[0]!,
+          attachments: [
+            {
+              id: 'att-restricted-no-key',
+              mimeType: 'image/png',
+              sizeBytes: 1024,
+              sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+              redactedStorageKey: null,
+              redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
+            },
+          ],
+        },
+        base.lines[1]!,
+      ],
+    });
+
+    // RESTRICTED_SENSITIVE with key ONLY (no redactionVerifiedAt) -> 422
+    expectIncomplete({
+      ...base,
+      lines: [
+        {
+          ...base.lines[0]!,
+          attachments: [
+            {
+              id: 'att-restricted-no-ts',
+              mimeType: 'image/png',
+              sizeBytes: 1024,
+              sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+              redactedStorageKey: 'redacted/att-restricted-no-ts.png',
+              redactionVerifiedAt: null,
+            },
+          ],
+        },
+        base.lines[1]!,
+      ],
+    });
+
+    // UNCLASSIFIED & RESTRICTED_SENSITIVE with BOTH redactedStorageKey + redactionVerifiedAt -> passes
+    const verifiedResult = validateExpenseForSubmission({
+      ...base,
+      lines: [
+        {
+          ...base.lines[0]!,
+          attachments: [
+            {
+              id: 'att-unclass-ok',
+              mimeType: 'image/png',
+              sizeBytes: 1024,
+              sensitivityStatus: AttachmentSensitivityStatus.UNCLASSIFIED,
+              redactedStorageKey: 'redacted/att-unclass-ok.png',
+              redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
+            },
+          ],
+        },
+        {
+          ...base.lines[1]!,
+          attachments: [
+            {
+              id: 'att-restricted-ok',
+              mimeType: 'application/pdf',
+              sizeBytes: 2048,
+              sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+              redactedStorageKey: 'redacted/att-restricted-ok.pdf',
+              redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 5, 0)),
+            },
+          ],
+        },
+      ],
+    });
+    expect(verifiedResult.totalMinor).toBe(15000);
+    expect(verifiedResult.snapshot.lines[0]!.attachments[0]!.redactedStorageKey).toBe(
+      'redacted/att-unclass-ok.png'
+    );
+  });
 });

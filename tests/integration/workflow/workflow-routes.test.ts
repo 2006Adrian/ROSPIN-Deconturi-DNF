@@ -445,6 +445,122 @@ describePg(
         where: { id: SEED_IDS.expenses.restrictedFixture },
       });
       expect(restrictedRow.status).toBe(ExpenseStatus.SUBMITTED);
+
+      // E01 combined submit + approve: UNCLASSIFIED with BOTH redactedStorageKey + redactionVerifiedAt succeeds
+      const verifiedUnclass = await client.expense.create({
+        data: {
+          authorId: SEED_IDS.users.voluntarCluj,
+          project: 'ROSDC',
+          branch: Branch.CLUJ_NAPOCA,
+          status: ExpenseStatus.DRAFT,
+          iban: TEST_IBAN,
+          totalMinor: 5000,
+          version: 1,
+          expenseContentVersion: 1,
+          lines: {
+            create: [
+              {
+                date: new Date(Date.UTC(2026, 11, 10)),
+                supplier: 'Papetărie Demo SRL',
+                documentType: DocumentType.FISCAL_RECEIPT,
+                documentNumber: 'BF-E01-OK',
+                amountMinor: 5000,
+                attachments: {
+                  create: {
+                    storageKey: `test-unclass-orig-${randomUUID()}.png`,
+                    originalName: 'unclassified-verified.png',
+                    mimeType: 'image/png',
+                    sizeBytes: 1024,
+                    sensitivityStatus: AttachmentSensitivityStatus.UNCLASSIFIED,
+                    classificationSource: AttachmentClassificationSource.UPLOADER_ATTESTATION,
+                    redactedStorageKey: `test-unclass-redacted-${randomUUID()}.png`,
+                    redactionVerifiedById: SEED_IDS.users.financiarCluj,
+                    redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
+                  },
+                },
+              },
+            ],
+          },
+        },
+      });
+      createdExpenseIds.push(verifiedUnclass.id);
+
+      const submitVerifiedUnclass = await postSubmit(
+        new Request(`http://localhost:3000/api/expenses/${verifiedUnclass.id}/submit`, {
+          method: 'POST',
+          headers: volCluj.jsonHeaders(),
+          body: JSON.stringify({ version: 1 }),
+        }),
+        { params: Promise.resolve({ id: verifiedUnclass.id }) }
+      );
+      expect(submitVerifiedUnclass.status).toBe(200);
+      const submitUnclassBody = (await submitVerifiedUnclass.json()) as { expense: ExpenseDto };
+      expect(submitUnclassBody.expense.lines?.[0]?.attachments?.[0]?.hasVerifiedRedaction).toBe(
+        true
+      );
+
+      const approveVerifiedUnclass = await postApprove(
+        new Request(`http://localhost:3000/api/expenses/${verifiedUnclass.id}/approve`, {
+          method: 'POST',
+          headers: coordCluj.jsonHeaders(),
+          body: JSON.stringify({ version: 2 }),
+        }),
+        { params: Promise.resolve({ id: verifiedUnclass.id }) }
+      );
+      expect(approveVerifiedUnclass.status).toBe(200);
+
+      // E01 negative: RESTRICTED_SENSITIVE with redactionVerifiedAt set WITHOUT redactedStorageKey MUST fail approve (409) and report hasVerifiedRedaction=false
+      const missingKeySubmitted = await client.expense.create({
+        data: {
+          authorId: SEED_IDS.users.voluntarCluj,
+          project: 'ROSDC',
+          branch: Branch.CLUJ_NAPOCA,
+          status: ExpenseStatus.SUBMITTED,
+          iban: TEST_IBAN,
+          totalMinor: 5000,
+          version: 1,
+          expenseContentVersion: 1,
+          submittedAt: new Date(Date.UTC(2026, 11, 11, 10, 0, 0)),
+          lines: {
+            create: [
+              {
+                date: new Date(Date.UTC(2026, 11, 10)),
+                supplier: 'Papetărie Demo SRL',
+                documentType: DocumentType.FISCAL_RECEIPT,
+                documentNumber: 'BF-E01-NOKEY',
+                amountMinor: 5000,
+                attachments: {
+                  create: {
+                    storageKey: `test-nokey-orig-${randomUUID()}.png`,
+                    originalName: 'restricted-no-redacted-file.png',
+                    mimeType: 'image/png',
+                    sizeBytes: 1024,
+                    sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+                    classificationSource: AttachmentClassificationSource.FINANCE_REVIEW,
+                    redactedStorageKey: null,
+                    redactionVerifiedById: SEED_IDS.users.financiarCluj,
+                    redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
+                  },
+                },
+              },
+            ],
+          },
+        },
+      });
+      createdExpenseIds.push(missingKeySubmitted.id);
+
+      const approveMissingKey = await postApprove(
+        new Request(`http://localhost:3000/api/expenses/${missingKeySubmitted.id}/approve`, {
+          method: 'POST',
+          headers: coordCluj.jsonHeaders(),
+          body: JSON.stringify({ version: 1 }),
+        }),
+        { params: Promise.resolve({ id: missingKeySubmitted.id }) }
+      );
+      expect(approveMissingKey.status).toBe(409);
+      expect(((await approveMissingKey.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.ATTACHMENT_REVIEW_REQUIRED
+      );
     });
 
     it('prevents concurrent duplicate approvals (one 200, one 409, one audit) and rolls back on AuditLog failure (E14)', async () => {

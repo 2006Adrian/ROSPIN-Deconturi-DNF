@@ -1,12 +1,13 @@
 /**
- * Server-authoritative submission snapshot builder & validator ([DECISION] E09).
+ * Server-authoritative submission snapshot builder & validator ([DECISION] E01 & E09).
  *
- * Maps a PostgreSQL-loaded Expense (+ lines + attachments) to the frozen strict
- * `PersistedSubmitExpenseSnapshotSchema` from #7 and returns `{ snapshot, totalMinor }`,
- * throwing `422 EXPENSE_INCOMPLETE` on any missing or invalid field.
+ * Maps a PostgreSQL-loaded Expense (+ lines + attachments, including `redactedStorageKey` and
+ * `redactionVerifiedAt`) to the strict `PersistedSubmitExpenseSnapshotSchema` from `dev1`
+ * and returns `{ snapshot, totalMinor }`, throwing `422 EXPENSE_INCOMPLETE` on any missing or
+ * invalid field (including unverified `UNCLASSIFIED` / `RESTRICTED_SENSITIVE` attachments per E09 §10.2).
  *
- * Note: Attachment sensitivity gating (`E01` -> `409 ATTACHMENT_REVIEW_REQUIRED`)
- * is enforced on coordinator approval in #9 (`WorkflowService`), NOT on volunteer submit.
+ * Coordinator approval (`WorkflowService`) additionally enforces `409 ATTACHMENT_REVIEW_REQUIRED`
+ * using the same shared E01 predicate as defense-in-depth (e.g., seeded fixtures or Finance escalations).
  */
 
 import type { AttachmentSensitivityStatus, Branch, DocumentType } from '@prisma/client';
@@ -20,6 +21,8 @@ export interface PersistedAttachmentForSubmit {
   readonly mimeType: string;
   readonly sizeBytes: number;
   readonly sensitivityStatus: AttachmentSensitivityStatus;
+  readonly redactedStorageKey?: string | null;
+  readonly redactionVerifiedAt?: Date | null;
 }
 
 export interface PersistedLineForSubmit {
@@ -71,6 +74,8 @@ export function buildSubmitSnapshot(expense: PersistedExpenseForSubmit) {
         mimeType: att.mimeType,
         sizeBytes: att.sizeBytes,
         sensitivityStatus: att.sensitivityStatus,
+        redactedStorageKey: att.redactedStorageKey ?? null,
+        redactionVerifiedAt: att.redactionVerifiedAt ?? null,
       })),
     })),
   };

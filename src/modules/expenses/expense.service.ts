@@ -21,6 +21,7 @@ import {
 } from '@/modules/auth/rbac';
 import type { AuthenticatedViewer } from '@/modules/auth/types';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
+import type { StorageProvider } from '@/shared/contracts/storage';
 import { toExpenseDto, type ExpenseDto } from '@/shared/dto/expense-dto';
 import {
   MAX_EXPENSE_LINES,
@@ -66,15 +67,19 @@ function parseIsoDateOnlyOrNull(value: string | null | undefined): Date | null {
 export interface ExpenseServiceDeps {
   readonly db?: PrismaClient;
   readonly audit?: AuditService;
+  /** Optional private StorageProvider (`#10`) for post-commit attachment cleanup on draft deletion. */
+  readonly storage?: StorageProvider;
 }
 
 export class ExpenseService {
   private readonly db: PrismaClient;
   private readonly audit: AuditService;
+  private readonly storage?: StorageProvider;
 
   constructor(deps: ExpenseServiceDeps = {}) {
     this.db = deps.db ?? prisma;
     this.audit = deps.audit ?? auditService;
+    this.storage = deps.storage;
   }
 
   /**
@@ -269,9 +274,15 @@ export class ExpenseService {
 
   /**
    * Deletes an author's own `DRAFT` expense with optimistic locking and atomic `decont.deleted` audit.
+   *
+   * Attachment storage safety (E10 / AGENTS.md §8.3):
+   * - If no `StorageProvider` is wired, refuses deletion with `409 CONFLICT` (`EXPENSE_HAS_ATTACHMENTS`)
+   *   when any persisted attachments still exist, preventing orphaned files in Docker persistent storage.
+   * - If a `StorageProvider` is injected, deletes the DB rows atomically inside `tx` and cleans up
+   *   both original `storageKey` and `redactedStorageKey` files AFTER commit (never inside `tx`).
    */
   async remove(viewer: AuthenticatedViewer, expenseId: string, version: number): Promise<void> {
-    await this.db.$transaction(async (tx) => {
+    const keysToCleanup = await this.db.$transaction(async (tx) => {
       const existing = await tx.expense.findUnique({
         where: { id: expenseId },
         select: {
@@ -281,6 +292,16 @@ export class ExpenseService {
           status: true,
           project: true,
           version: true,
+          lines: {
+            select: {
+              attachments: {
+                select: {
+                  storageKey: true,
+                  redactedStorageKey: true,
+                },
+              },
+            },
+          },
         },
       });
 
@@ -295,6 +316,27 @@ export class ExpenseService {
           409,
           ERROR_CODES.CONFLICT,
           'Versiunea decontului nu mai este actuală. Reîncarcă datele.'
+        );
+      }
+
+      const attachmentKeys: string[] = [];
+      let attachmentCount = 0;
+      for (const line of existing.lines) {
+        for (const att of line.attachments) {
+          attachmentCount += 1;
+          attachmentKeys.push(att.storageKey);
+          if (att.redactedStorageKey) {
+            attachmentKeys.push(att.redactedStorageKey);
+          }
+        }
+      }
+
+      if (attachmentCount > 0 && !this.storage) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Elimină mai întâi atașamentele decontului înainte de a șterge draftul.',
+          { reason: 'EXPENSE_HAS_ATTACHMENTS' }
         );
       }
 
@@ -323,9 +365,16 @@ export class ExpenseService {
           branch: existing.branch,
           project: existing.project,
           version,
+          ...(attachmentCount > 0 ? { deletedAttachments: attachmentCount } : {}),
         },
       });
+
+      return attachmentKeys;
     });
+
+    if (this.storage && keysToCleanup.length > 0) {
+      await Promise.allSettled(keysToCleanup.map((key) => this.storage!.delete(key)));
+    }
   }
 
   /**

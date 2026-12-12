@@ -13,7 +13,6 @@
  */
 
 import {
-  AttachmentSensitivityStatus,
   DocumentLifecycleStatus,
   ExpenseStatus,
   type Prisma,
@@ -31,6 +30,7 @@ import type {
   WorkflowHookRegistryInterface,
 } from '@/shared/contracts/workflow';
 import { toExpenseDto, type ExpenseDto } from '@/shared/dto/expense-dto';
+import { isAttachmentReadyForCoordinatorReview } from '@/shared/privacy/attachment-e01';
 import {
   WorkflowActionInputSchema,
   parseRejectExpenseInput,
@@ -162,12 +162,7 @@ export class WorkflowService {
 
       if (action === 'approve') {
         const hasUnreadyAttachment = existing.lines.some((line) =>
-          line.attachments.some(
-            (att) =>
-              att.sensitivityStatus === AttachmentSensitivityStatus.UNCLASSIFIED ||
-              (att.sensitivityStatus === AttachmentSensitivityStatus.RESTRICTED_SENSITIVE &&
-                att.redactionVerifiedAt === null)
-          )
+          line.attachments.some((att) => !isAttachmentReadyForCoordinatorReview(att))
         );
         if (hasUnreadyAttachment) {
           throw new AppError(
