@@ -11,6 +11,7 @@
 
 import { ExpenseStatus, type Prisma, type PrismaClient } from '@prisma/client';
 import { prisma } from '@/infrastructure/db/prisma';
+import { localDiskStorageProvider } from '@/infrastructure/storage/local-disk-storage.provider';
 import { auditService, type AuditService } from '@/modules/audit/audit.service';
 import { validateCreateBranch } from '@/modules/auth/branch-scope';
 import {
@@ -692,4 +693,4 @@ export class ExpenseService {
   }
 }
 
-export const expenseService = new ExpenseService();
+export const expenseService = new ExpenseService({ storage: localDiskStorageProvider });

@@ -37,7 +37,7 @@ export interface LocalDiskStorageProviderOptions {
 }
 
 export interface CleanupOrphansOptions {
-  /** Minimum age (ms) before unreferenced staging files are swept (default 0). */
+  /** Minimum age (ms) before unreferenced staging files are swept (default 300000). */
   readonly stagingMinAgeMs?: number;
 }
 
@@ -173,7 +173,9 @@ export class LocalDiskStorageProvider implements StorageProvider {
     }
     const configured = process.env.ATTACHMENTS_STORAGE_DIR?.trim();
     const resolved = resolve(
-      configured && configured.length > 0 ? configured : join(process.cwd(), 'storage', 'attachments')
+      configured && configured.length > 0
+        ? configured
+        : join(process.cwd(), 'storage', 'attachments')
     );
     assertNotInsidePublic(resolved);
     return resolved;
@@ -316,7 +318,14 @@ export class LocalDiskStorageProvider implements StorageProvider {
         !(await isRegularFileNoSymlink(objectPath))
       ) {
         await mkdir(dirname(objectPath), { recursive: true });
-        await rename(stagingPath, objectPath);
+        try {
+          await rename(stagingPath, objectPath);
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          if (code !== 'ENOENT' || !(await isRegularFileNoSymlink(objectPath))) {
+            throw err;
+          }
+        }
       }
     }
 
