@@ -7,7 +7,12 @@
 
 import { DocumentType, DuplicateResolution } from '@prisma/client';
 import { z } from 'zod';
-import { DUPLICATE_METADATA_FIELDS, type DuplicateSignal } from '@/shared/contracts/duplicates';
+import {
+  DUPLICATE_METADATA_FIELDS,
+  MAX_STORED_PAGE_HASHES,
+  type DuplicateSignal,
+  type PageHashes,
+} from '@/shared/contracts/duplicates';
 import type { ReceiptExtractionSuggestions, ReceiptExtractionV2 } from '@/shared/contracts/ocr';
 import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
 import { MAX_LINE_AMOUNT_MINOR } from './expense-schemas';
@@ -108,6 +113,16 @@ export const DuplicateSignalsSchema: z.ZodType<DuplicateSignal[]> = z
   )
   .min(1)
   .max(50);
+
+/** Same rule as the CHECK "AttachmentPerceptualHash_pageHashes_shape"; use it for writes and reads. */
+export const PageHashesSchema: z.ZodType<PageHashes> = z
+  .array(
+    z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9.-]{0,31}:[0-9a-f]{16,192}$/)
+      .nullable()
+  )
+  .max(MAX_STORED_PAGE_HASHES);
 
 /** Body of `POST /api/duplicate-reviews/:id/resolve` (#22). */
 export const ResolveDuplicateReviewInputSchema = z

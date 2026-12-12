@@ -43,6 +43,16 @@ export interface InsufficientMetadataSignal {
   readonly missingFields: readonly DuplicateMetadataField[];
 }
 
+/** Pages stored per document in `AttachmentPerceptualHash.pageHashes`. */
+export const MAX_STORED_PAGE_HASHES = 10;
+
+/**
+ * Value of `AttachmentPerceptualHash.pageHashes`: one `<version>:<hex>` hash per page, in order.
+ * `null` is a page without usable content. An empty or all-null list is valid and means the document
+ * was processed but offers nothing to compare; a missing row means it was not processed yet.
+ */
+export type PageHashes = Array<string | null>;
+
 export type DuplicateSignal =
   | ExactHashSignal
   | MetadataMatchSignal

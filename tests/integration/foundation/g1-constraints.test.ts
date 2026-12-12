@@ -207,7 +207,8 @@ describePg('G1-01 PostgreSQL integrity constraints (E02, E03, E14)', () => {
       expect(
         await client.projectBudget.count({ where: { projectId: project.id } })
       ).toBeLessThanOrEqual(1);
-    });
+      // PostgreSQL may need several one-second deadlock checks to sort the losers out.
+    }, 20_000);
   });
 
   describe('E02 with the project row locked first (pattern for #19)', () => {
@@ -463,6 +464,98 @@ describePg('G1-01 PostgreSQL integrity constraints (E02, E03, E14)', () => {
         data: { status: 'SUCCEEDED', errorCode: null, suggestions },
       });
       expect(retried.suggestions).toEqual(suggestions);
+    });
+  });
+
+  describe('AttachmentPerceptualHash', () => {
+    const PAGE_HASH = `dct24-v1:${'0f'.repeat(72)}`;
+    const store = (
+      attachmentId: string,
+      pageHashes: Prisma.InputJsonValue,
+      extra: Partial<Prisma.AttachmentPerceptualHashUncheckedCreateInput> = {}
+    ) =>
+      client.attachmentPerceptualHash.create({
+        data: {
+          attachmentId,
+          contentHash: HASH_A,
+          algorithmVersion: 'dct24-v1',
+          pageHashes,
+          ...extra,
+        },
+      });
+
+    it('round-trips page hashes, null pages, an empty list and the 10 page maximum', async () => {
+      for (const pages of [
+        [],
+        [null],
+        [null, null],
+        [PAGE_HASH, null, PAGE_HASH],
+        Array<string>(10).fill(PAGE_HASH),
+      ]) {
+        const { id } = await newAttachment();
+        const row = await store(id, pages as Prisma.InputJsonValue);
+        expect(row.pageHashes).toEqual(pages);
+      }
+    });
+
+    it('rejects more than 10 pages, free text, unbounded strings and other JSON types', async () => {
+      const { id } = await newAttachment();
+      for (const bad of [
+        Array<string>(11).fill(PAGE_HASH),
+        [PAGE_HASH, 'TOTAL 75,00 LEI'],
+        [''],
+        [`dct24-v1:${'0'.repeat(193)}`],
+        [`${'v'.repeat(33)}:${'0'.repeat(144)}`],
+        [`${PAGE_HASH}\n`],
+        [42],
+        [true],
+        [[PAGE_HASH]],
+        [{ hash: PAGE_HASH }],
+        { 0: PAGE_HASH },
+        PAGE_HASH,
+      ]) {
+        await expect(store(id, bad), JSON.stringify(bad)).rejects.toThrow(
+          /AttachmentPerceptualHash_pageHashes_shape/
+        );
+      }
+      await expect(store(id, [], { contentHash: HASH_A.toUpperCase() })).rejects.toThrow(
+        /AttachmentPerceptualHash_contentHash_format/
+      );
+      await expect(store(id, [], { algorithmVersion: '' })).rejects.toThrow(
+        /AttachmentPerceptualHash_algorithmVersion_format/
+      );
+      expect(await client.attachmentPerceptualHash.count({ where: { attachmentId: id } })).toBe(0);
+    });
+
+    it('keeps one row per attachment, content and version, deleted with the attachment', async () => {
+      const [attachment, sameFile] = [await newAttachment(), await newAttachment()];
+      await store(attachment.id, [PAGE_HASH]);
+      await expect(store(attachment.id, [null])).rejects.toMatchObject({ code: 'P2002' });
+      await store(attachment.id, [PAGE_HASH], { contentHash: HASH_B });
+      await store(attachment.id, [PAGE_HASH], { algorithmVersion: 'dct24-v2' });
+      await store(sameFile.id, [PAGE_HASH]);
+
+      await client.attachment.delete({ where: { id: attachment.id } });
+      const left = await client.attachmentPerceptualHash.findMany({
+        where: { attachmentId: { in: [attachment.id, sameFile.id] } },
+      });
+      expect(left.map((row) => row.attachmentId)).toEqual([sameFile.id]);
+    });
+
+    it('stores exactly one row when the same document is hashed concurrently', async () => {
+      const { id } = await newAttachment();
+      const data = {
+        attachmentId: id,
+        contentHash: HASH_A,
+        algorithmVersion: 'dct24-v1',
+        pageHashes: [PAGE_HASH],
+      };
+      const results = await Promise.all(
+        [client, other, client, other].map((db) =>
+          db.attachmentPerceptualHash.createMany({ data: [data], skipDuplicates: true })
+        )
+      );
+      expect(results.reduce((sum, r) => sum + r.count, 0)).toBe(1);
     });
   });
 

@@ -9,7 +9,7 @@
 
 One migration, `20261212120000_g1_additive_schema`, adds `Project`, `ProjectBudget`, `BudgetEntry`, `Advance`, `AdvanceSettlement`, `ReceiptExtraction` and `DuplicateReview`. No G0 table, column, index or row changes. The new fields on `User`, `Expense` and `Attachment` in `schema.prisma` are Prisma back-relations without a database column.
 
-Constraints that Prisma cannot express are in the same migration and are listed as `SQL:` comments above each model. `prisma migrate diff` reports no drift between the migrated database and `schema.prisma`.
+Constraints that Prisma cannot express are in the same migration as their table and are listed as `SQL:` comments above each model. `prisma migrate diff` reports no drift between the migrated database and `schema.prisma`.
 
 ## Choices that go beyond the specification text
 
@@ -24,6 +24,17 @@ Constraints that Prisma cannot express are in the same migration and are listed 
 | 7 | `ReceiptExtraction` and `DuplicateReview` are deleted with their attachment (`CASCADE`). | They are derived data, not financial history. `RESTRICT` would block a volunteer's delete and reveal that someone else's document matches. Decisions remain in the append-only `AuditLog`. |
 | 8 | `DuplicateReview` allows one current row per unordered pair. A re-evaluation sets `supersededAt` and inserts a new row. | A changed document does not keep a stale warning, and an earlier human decision is not overwritten. |
 | 9 | G1-only error codes are in `G1_ERROR_CODES`, apart from `ERROR_CODES`. | The G0 UI dictionaries are exhaustive over `ERROR_CODES` and belong to another owner. |
+| 10 | `AttachmentPerceptualHash` is a separate table, added by a second migration. V2 §3 does not list it. | See the amendment below. |
+
+## Amendment — perceptual hash cache (requested for `#22`, 2026-12-12)
+
+Migration `20261212130000_g1_attachment_perceptual_hash` adds one table, `AttachmentPerceptualHash`. The first G1 migration is not edited.
+
+- **Why:** without stored hashes, `#22` would have to decode every candidate file again on each evaluation.
+- **Why not a column on `Attachment`:** `#18` requires the V1 tables to stay intact.
+- **Key:** attachment + content hash + algorithm version. A changed file or a new algorithm gives a new row; an equal file of another user never shares one.
+- **Shape:** at most 10 entries, each `null` or `<version>:<hex>` (today 153 characters, limit 225). Free text does not fit. `[]` and all-`null` are valid and mean "nothing usable to compare".
+- **Delete:** `CASCADE` with the attachment, for the same reason as choice 7.
 
 ## Not decided here
 

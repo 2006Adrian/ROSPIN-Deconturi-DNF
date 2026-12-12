@@ -11,6 +11,7 @@ import {
 } from '@/shared/contracts';
 import {
   DuplicateSignalsSchema,
+  PageHashesSchema,
   ResolveDuplicateReviewInputSchema,
   toStoredReceiptSuggestions,
 } from '@/shared/validation';
@@ -148,6 +149,25 @@ describe('DuplicateReview contracts (#18, #22)', () => {
     ).toBe(true);
     expect(accepts([])).toBe(false);
     expect(accepts([{ type: 'EXACT_SHA256', supplier: 'Demo SRL' }])).toBe(false);
+  });
+
+  it('accepts page hashes or null per page and nothing else', () => {
+    const accepts = (value: unknown) => PageHashesSchema.safeParse(value).success;
+    const hash = `dct24-v1:${'0f'.repeat(72)}`;
+    expect(hash).toHaveLength(153);
+    for (const valid of [[], [null, null], [hash, null], Array(10).fill(hash)]) {
+      expect(accepts(valid)).toBe(true);
+    }
+    for (const bad of [
+      Array(11).fill(null),
+      ['TOTAL 75,00'],
+      [`${hash}\n`],
+      [42],
+      [[hash]],
+      null,
+    ]) {
+      expect(accepts(bad)).toBe(false);
+    }
   });
 
   it('requires a known resolution and a non-empty, IBAN-free reason', () => {

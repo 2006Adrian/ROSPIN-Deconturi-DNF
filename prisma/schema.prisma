@@ -239,13 +239,14 @@ model Attachment {
   redactionVerifiedAt   DateTime?
   createdAt             DateTime                       @default(now())
 
-  expenseLine                 ExpenseLine         @relation(fields: [expenseLineId], references: [id], onDelete: Cascade)
-  classifiedBy                User?               @relation("AttachmentClassifier", fields: [classifiedById], references: [id], onDelete: Restrict)
-  redactionVerifiedBy         User?               @relation("AttachmentRedactionVerifier", fields: [redactionVerifiedById], references: [id], onDelete: Restrict)
+  expenseLine                 ExpenseLine                @relation(fields: [expenseLineId], references: [id], onDelete: Cascade)
+  classifiedBy                User?                      @relation("AttachmentClassifier", fields: [classifiedById], references: [id], onDelete: Restrict)
+  redactionVerifiedBy         User?                      @relation("AttachmentRedactionVerifier", fields: [redactionVerifiedById], references: [id], onDelete: Restrict)
   // G1 back-relations (#18) — virtual, no column is added to Attachment
   receiptExtractions          ReceiptExtraction[]
-  duplicateReviews            DuplicateReview[]   @relation("DuplicateReviewAttachment")
-  duplicateReviewsAsCandidate DuplicateReview[]   @relation("DuplicateReviewCandidate")
+  perceptualHashes            AttachmentPerceptualHash[]
+  duplicateReviews            DuplicateReview[]          @relation("DuplicateReviewAttachment")
+  duplicateReviewsAsCandidate DuplicateReview[]          @relation("DuplicateReviewCandidate")
 
   @@index([expenseLineId])
   @@index([sha256])
@@ -300,7 +301,8 @@ model ExpenseDocumentRevision {
 // ADR: docs/decisions/ADR-0001-g1-additive-schema.md
 //
 // Constraints marked "SQL:" CANNOT be expressed in Prisma. They live in
-// prisma/migrations/20261212120000_g1_additive_schema/migration.sql and would be
+// prisma/migrations/20261212120000_g1_additive_schema/migration.sql and
+// prisma/migrations/20261212130000_g1_attachment_perceptual_hash/migration.sql and would be
 // silently lost with a schema push, which is forbidden (AGENTS.md §6.1).
 // ------------------------------------------------------------------------------
 
@@ -489,6 +491,27 @@ model ReceiptExtraction {
 
   @@unique([attachmentId, contentHash, engineVersion, parserVersion])
   @@index([attachmentId, createdAt])
+}
+
+// Cached perceptual hashes of one document (#22), so a comparison never decodes the candidate again.
+// Derived data without any financial meaning; a hash cannot be turned back into text.
+// SQL: "AttachmentPerceptualHash_contentHash_format", "AttachmentPerceptualHash_algorithmVersion_format",
+//      "AttachmentPerceptualHash_pageHashes_shape" (max 10 entries, each null or "<version>:<hex>")
+model AttachmentPerceptualHash {
+  id               String   @id @default(cuid())
+  attachmentId     String
+  // SHA-256 (lowercase hex) of the bytes that were decoded; compare with Attachment.sha256 for staleness
+  contentHash      String
+  // Changes with the hash algorithm or the decoder; different versions are never compared
+  algorithmVersion String
+  // PageHashes (src/shared/contracts/duplicates.ts), one entry per page in order.
+  // null = page without usable content; [] or all null = computed, nothing to compare
+  pageHashes       Json
+  createdAt        DateTime @default(now())
+
+  attachment Attachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+
+  @@unique([attachmentId, contentHash, algorithmVersion])
 }
 
 enum DuplicateResolution {

@@ -18,6 +18,7 @@ const execFileAsync = promisify(execFile);
 const root = resolve(__dirname, '../../..');
 const V1_MIGRATION = '20261212000000_init_g0_foundation';
 const G1_MIGRATION = '20261212120000_g1_additive_schema';
+const HASH_MIGRATION = '20261212130000_g1_attachment_perceptual_hash';
 const V1_TABLES = [
   'Attachment',
   'AuditLog',
@@ -33,6 +34,7 @@ const ALL_TABLES = [
   ...V1_TABLES,
   'Advance',
   'AdvanceSettlement',
+  'AttachmentPerceptualHash',
   'BudgetEntry',
   'DuplicateReview',
   'Project',
@@ -189,27 +191,37 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 10);
   const emptySchema = `g1_empty_${suffix}`;
   const upgradeSchema = `g1_upgrade_${suffix}`;
+  const stagedSchema = `g1_staged_${suffix}`;
   const prismaDir = join(root, 'prisma');
   const admin = new PrismaClient();
+  const tempDirs: string[] = [];
   let v1Dir: string;
+  let firstG1Dir: string;
 
-  beforeAll(() => {
-    // A prisma directory that still knows only the G0 migration.
-    v1Dir = mkdtempSync(join(tmpdir(), 'rospin-v1-prisma-'));
-    cpSync(join(prismaDir, 'schema.prisma'), join(v1Dir, 'schema.prisma'));
-    for (const entry of ['migration_lock.toml', V1_MIGRATION]) {
-      cpSync(join(prismaDir, 'migrations', entry), join(v1Dir, 'migrations', entry), {
+  /** A prisma directory that still knows only the given migrations. */
+  const prismaDirWith = (...migrations: string[]): string => {
+    const dir = mkdtempSync(join(tmpdir(), 'rospin-prisma-'));
+    tempDirs.push(dir);
+    cpSync(join(prismaDir, 'schema.prisma'), join(dir, 'schema.prisma'));
+    for (const entry of ['migration_lock.toml', ...migrations]) {
+      cpSync(join(prismaDir, 'migrations', entry), join(dir, 'migrations', entry), {
         recursive: true,
       });
     }
+    return dir;
+  };
+
+  beforeAll(() => {
+    v1Dir = prismaDirWith(V1_MIGRATION);
+    firstG1Dir = prismaDirWith(V1_MIGRATION, G1_MIGRATION);
   });
 
   afterAll(async () => {
-    for (const schema of [emptySchema, upgradeSchema]) {
+    for (const schema of [emptySchema, upgradeSchema, stagedSchema]) {
       await admin.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     }
     await admin.$disconnect();
-    rmSync(v1Dir, { recursive: true, force: true });
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
   });
 
   it('migrates an empty database with every manual constraint and is a no-op when repeated', async () => {
@@ -223,6 +235,9 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
         'AdvanceSettlement_one_active_per_advance',
         'AdvanceSettlement_one_active_per_expense',
         'ReceiptExtraction_suggestions_no_iban',
+        'AttachmentPerceptualHash_contentHash_format',
+        'AttachmentPerceptualHash_algorithmVersion_format',
+        'AttachmentPerceptualHash_pageHashes_shape',
         'DuplicateReview_one_current_per_pair',
       ])
     );
@@ -243,6 +258,7 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
 
       const output = await migrateDeploy(upgradeSchema, prismaDir);
       expect(output).toContain(`Applying migration \`${G1_MIGRATION}\``);
+      expect(output).toContain(`Applying migration \`${HASH_MIGRATION}\``);
       expect(output).not.toContain(`Applying migration \`${V1_MIGRATION}\``);
       expect(await tableNames(admin, upgradeSchema)).toEqual(ALL_TABLES);
       expect(await v1Rows(db, upgradeSchema)).toEqual(before);
@@ -255,6 +271,45 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
       for (const table of V1_TABLES) {
         expect(afterSeed[table], table).toEqual(expect.arrayContaining(before[table]!));
       }
+    } finally {
+      await db.$disconnect();
+    }
+  }, 120_000);
+
+  it('adds the perceptual hash table to a database that already has the first G1 migration', async () => {
+    await migrateDeploy(stagedSchema, firstG1Dir);
+    expect(await tableNames(admin, stagedSchema)).not.toContain('AttachmentPerceptualHash');
+
+    const db = new PrismaClient({ datasourceUrl: urlForSchema(stagedSchema) });
+    try {
+      await populateV1(db);
+      const { id: attachmentId } = await db.attachment.findFirstOrThrow();
+      await db.receiptExtraction.create({
+        data: {
+          attachmentId,
+          contentHash: 'c'.repeat(64),
+          engineVersion: 'e1',
+          parserVersion: 'p1',
+        },
+      });
+      const v1Before = await v1Rows(db, stagedSchema);
+      const extractionsBefore = await db.receiptExtraction.findMany();
+
+      const output = await migrateDeploy(stagedSchema, prismaDir);
+      expect(output).toContain(`Applying migration \`${HASH_MIGRATION}\``);
+      expect(output).not.toContain(`Applying migration \`${G1_MIGRATION}\``);
+      expect(await tableNames(admin, stagedSchema)).toEqual(ALL_TABLES);
+      expect(await v1Rows(db, stagedSchema)).toEqual(v1Before);
+      expect(await db.receiptExtraction.findMany()).toEqual(extractionsBefore);
+
+      await db.attachmentPerceptualHash.create({
+        data: {
+          attachmentId,
+          contentHash: 'c'.repeat(64),
+          algorithmVersion: 'dct24-v1',
+          pageHashes: [null],
+        },
+      });
     } finally {
       await db.$disconnect();
     }

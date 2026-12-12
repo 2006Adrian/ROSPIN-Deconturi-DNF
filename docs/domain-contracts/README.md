@@ -32,7 +32,7 @@ Post-freeze modifications require a `CONTRACT_CHANGE` issue + ADR in `docs/decis
 
 ## G1 Additive Contracts (`#18` / `G1-01`, ADR-0001)
 
-Models in `prisma/schema.prisma`; manual SQL in `prisma/migrations/20261212120000_g1_additive_schema`. All flags stay `false` by default.
+Models in `prisma/schema.prisma`; manual SQL in `prisma/migrations/20261212120000_g1_additive_schema` and `20261212130000_g1_attachment_perceptual_hash`. All flags stay `false` by default.
 
 | Model | Used by | Rule to respect |
 |---|---|---|
@@ -42,14 +42,17 @@ Models in `prisma/schema.prisma`; manual SQL in `prisma/migrations/2026121212000
 | `Advance` | `#20` | Own `AdvanceStatus`; `issuedMinor` and `issuedAt` are set together at `ISSUED`. |
 | `AdvanceSettlement` | `#20` | Unlink sets `unlinkedAt`, relink inserts a row (`E03`, database). Settled rows are never changed. |
 | `ReceiptExtraction` | `#21` | Write `suggestions` only through `toStoredReceiptSuggestions`; `errorCode` is a code, not a message. |
+| `AttachmentPerceptualHash` | `#22` | Validate `pageHashes` with `PageHashesSchema`. A row with `[]` or only `null` means "processed, nothing to compare"; no row means "not processed". Do not store a row when decoding failed. |
 | `DuplicateReview` | `#22` | Validate `signals` with `DuplicateSignalsSchema`; insert with `createMany({ skipDuplicates: true })`; read both sides of the pair. |
 
 - **`feature-flags.ts`** — `assertFeatureEnabled(flags)`: `403 FEATURE_DISABLED` unless every listed flag is `true`.
 - **`errors.ts`** — `G1_ERROR_CODES`, `ApiErrorCode`.
 - **`ocr.ts`** — `ReceiptExtractionSuggestions`. `engineVersion` must also identify the OCR model and the configuration, because it is part of the cache key. An abandoned `PENDING` row is recognised by an old `updatedAt` and is retried in place.
-- **`duplicates.ts`** — `DuplicateSignal`: codes, field names and distances, never values of a document.
-- **`src/shared/validation/g1-schemas.ts`** — `ReceiptExtractionSuggestionsSchema`, `DuplicateSignalsSchema`, `ResolveDuplicateReviewInputSchema`.
+- **`duplicates.ts`** — `DuplicateSignal`: codes, field names and distances, never values of a document. `PageHashes`: one `<version>:<hex>` or `null` per page, at most 10.
+- **`src/shared/validation/g1-schemas.ts`** — `ReceiptExtractionSuggestionsSchema`, `DuplicateSignalsSchema`, `PageHashesSchema`, `ResolveDuplicateReviewInputSchema`.
 - **`src/infrastructure/db/constraint-errors.ts`** — `mapG1ConstraintError`.
+
+**Perceptual hash cache.** Look a row up by `attachmentId`, the current content hash and the current `algorithmVersion`. `algorithmVersion` must change when the algorithm or the image decoder changes. Insert with `createMany({ skipDuplicates: true })`; rows are never updated. Hashes are internal: never return them to a client or log them.
 
 **Duplicate re-evaluation.** `inputFingerprint` is the SHA-256 of the normalized inputs of both attachments. If it or `ruleVersion` differs from the fresh value, set `supersededAt` on the current row and insert a new one in the same transaction.
 
