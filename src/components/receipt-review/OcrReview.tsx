@@ -181,7 +181,7 @@ export function OcrReview({
                 <>
                   <label className={styles.field}>
                     {t.cui}
-                    <input className="rospin-input" defaultValue={result.beneficiaryCui} />
+                    <input className="rospin-input" value={result.beneficiaryCui} readOnly />
                   </label>
                   <p>{t.cuiHint}</p>
                   {evidence('beneficiaryCui')}

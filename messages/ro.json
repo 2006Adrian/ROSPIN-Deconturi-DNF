@@ -46,6 +46,7 @@
     "submit": "Salvează decizia",
     "resolution": "Decizie",
     "decisionError": "Decizia nu a fost salvată. Actualizează comparația și încearcă din nou.",
+    "ibanForbidden": "Nu include IBAN sau date bancare în motivul deciziei.",
     "earlier": "Decizie anterioară",
     "outdated": "Documentul s-a modificat după decizia anterioară.",
     "unknownWarning": "Bonul trebuie verificat manual.",

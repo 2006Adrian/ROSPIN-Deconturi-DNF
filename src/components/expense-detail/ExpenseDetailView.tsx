@@ -438,7 +438,9 @@ export function ExpenseDetailView({
 
           {duplicateReviewsEnabled &&
           viewer.roles.some(
-            ({ role }) => role === 'COORDONATOR_FILIALA' || role === 'FINANCIAR'
+            ({ role, branch }) =>
+              (role === 'COORDONATOR_FILIALA' || role === 'FINANCIAR') &&
+              (branch === null || branch === expense.branch)
           ) ? (
             <DuplicateReviewPanel
               key={`${viewer.id}:${expense.id}:${expense.version}`}

@@ -6,9 +6,10 @@ import type {
   DuplicateReviewDto,
   DuplicateReviewListDto,
 } from '@/modules/duplicates/duplicate-review.service';
-import { defaultVolunteerApiClient } from '@/lib/client/api-client';
+import { ClientApiError, defaultVolunteerApiClient } from '@/lib/client/api-client';
 import { receiptReviewMessages } from '@/lib/client/receipt-review';
 import type { SupportedLocale } from '@/lib/client/types';
+import { ERROR_CODES } from '@/shared/contracts/errors';
 import styles from './Review.module.css';
 
 const RESOLUTIONS = ['NEEDS_REVIEW', 'DISMISSED', 'CONFIRMED_DUPLICATE'] as const;
@@ -31,9 +32,10 @@ export function DuplicateReviewPanel({
   const heading = useId();
   const decisionHeading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const request = useRef(0);
   const [results, setResults] = useState<DuplicateReviewListDto | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<'loadError' | 'decisionError' | null>(null);
+  const [error, setError] = useState<'loadError' | 'decisionError' | 'ibanForbidden' | null>(null);
   const [selected, setSelected] = useState<DuplicateReviewDto | null>(null);
   const [resolution, setResolution] = useState<DuplicateReviewDto['resolution']>('NEEDS_REVIEW');
   const [reason, setReason] = useState('');
@@ -41,15 +43,18 @@ export function DuplicateReviewPanel({
   const expensePath = `/${locale}${staff ? '' : '/volunteer'}/expenses`;
 
   async function check() {
+    const active = ++request.current;
     setBusy(true);
     setError(null);
     setResults(null);
     try {
-      setResults(await apiClient.listDuplicateReviews(expenseId));
+      const next = await apiClient.listDuplicateReviews(expenseId);
+      if (request.current !== active) return;
+      setResults(next);
     } catch {
-      setError('loadError');
+      if (request.current === active) setError('loadError');
     } finally {
-      setBusy(false);
+      if (request.current === active) setBusy(false);
     }
   }
 
@@ -71,8 +76,15 @@ export function DuplicateReviewPanel({
           }
       );
       dialog.current?.close();
-    } catch {
-      setError('decisionError');
+    } catch (cause) {
+      if (
+        cause instanceof ClientApiError &&
+        cause.code === ERROR_CODES.SENSITIVE_DATA_FORBIDDEN_IN_TEXT
+      ) {
+        setError('ibanForbidden');
+      } else {
+        setError('decisionError');
+      }
     } finally {
       setSaving(false);
     }
@@ -196,7 +208,9 @@ export function DuplicateReviewPanel({
               onChange={(event) => setReason(event.target.value)}
             />
           </label>
-          {error === 'decisionError' ? <p role="alert">{t.decisionError}</p> : null}
+          {error === 'decisionError' || error === 'ibanForbidden' ? (
+            <p role="alert">{t[error]}</p>
+          ) : null}
           <div className={styles.actions}>
             <button
               type="submit"

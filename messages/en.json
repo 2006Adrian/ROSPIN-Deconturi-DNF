@@ -46,6 +46,7 @@
     "submit": "Save decision",
     "resolution": "Decision",
     "decisionError": "Could not save the decision. Refresh the comparison and try again.",
+    "ibanForbidden": "Do not include IBAN or bank account numbers in the decision reason.",
     "earlier": "Earlier decision",
     "outdated": "The receipt has changed since the previous decision.",
     "unknownWarning": "The receipt needs a manual check.",
