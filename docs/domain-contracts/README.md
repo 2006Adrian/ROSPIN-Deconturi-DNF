@@ -57,3 +57,9 @@ Models in `prisma/schema.prisma`; manual SQL in `prisma/migrations/2026121212000
 **Duplicate re-evaluation.** `inputFingerprint` is the SHA-256 of the normalized inputs of both attachments. If it or `ruleVersion` differs from the fresh value, set `supersededAt` on the current row and insert a new one in the same transaction.
 
 **Privacy of pairs.** A row may connect two authors or branches. A viewer may learn of it (including through a count) only when they may read both attachments' expenses; a `VOLUNTAR` only when they own both.
+## G2 revision and notification contracts (#26)
+
+- `ExpenseRevisionSnapshotSchema` is an explicit allowlist of submitted project, branch, totals and line metadata. It excludes IBAN, raw OCR, attachment paths and contents. Writers must also omit document text containing IBANs from the optional snapshot metadata.
+- A revision is identified uniquely by `(expenseId, expenseVersion)`. Revisions are recorded following submit or resubmit in the workflow transaction. Foreign keys restrict deletion of financial history.
+- Notifications use a stable event key for the expense, version and transition, with a database uniqueness constraint per recipient. Only typed event metadata is stored. Current visibility and recipient checks apply to inbox and marking an item read.
+- `G2_WORKFLOW_HOOK_ORDER` fixes revision before notification. Both effects run inside the same transaction as the workflow transition (E11).

@@ -8,6 +8,12 @@
 
 import type { ExpenseStatus, Prisma } from '@prisma/client';
 
+/** G2 effects run after the expense transition, in this order within the same transaction. */
+export const G2_WORKFLOW_HOOK_ORDER = {
+  expenseRevision: 200,
+  notification: 210,
+} as const;
+
 export interface WorkflowHookContext {
   readonly tx: Prisma.TransactionClient;
   readonly actorId: string;

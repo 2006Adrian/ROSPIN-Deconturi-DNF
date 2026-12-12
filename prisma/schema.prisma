@@ -68,6 +68,8 @@ model User {
   advances              Advance[]                 @relation("AdvanceAuthor")
   budgetEntries         BudgetEntry[]             @relation("BudgetEntryActor")
   duplicateReviews      DuplicateReview[]         @relation("DuplicateReviewer")
+  expenseRevisions      ExpenseRevision[]
+  notifications         Notification[]
 }
 
 model UserRole {
@@ -195,10 +197,50 @@ model Expense {
   documents          ExpenseDocument[]
   // G1 back-relation (#18) — virtual, no column is added to Expense
   advanceSettlements AdvanceSettlement[]
+  revisions          ExpenseRevision[]
 
   @@index([authorId])
   @@index([branch, status])
+  @@index([branch, status, createdAt])
   @@index([project, paidAt])
+}
+
+// Immutable submitted snapshots and recipient-scoped notifications (#26).
+model ExpenseRevision {
+  id             String   @id @default(cuid())
+  expenseId      String
+  expenseVersion Int
+  submittedAt    DateTime
+  snapshot       Json
+  actorId        String
+  expense        Expense  @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  actor          User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([expenseId, expenseVersion])
+}
+
+enum NotificationType {
+  EXPENSE_SUBMITTED
+  EXPENSE_RESUBMITTED
+  EXPENSE_APPROVED
+  EXPENSE_VERIFIED
+  EXPENSE_PAID
+  EXPENSE_REJECTED
+}
+
+model Notification {
+  id          String           @id @default(cuid())
+  recipientId String
+  type        NotificationType
+  entity      String
+  entityId    String
+  eventKey    String
+  readAt      DateTime?
+  createdAt   DateTime         @default(now())
+  recipient   User             @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+
+  @@unique([recipientId, eventKey])
+  @@index([recipientId, readAt, createdAt])
 }
 
 model ExpenseLine {
