@@ -265,7 +265,10 @@ export function BudgetDashboard({
             viewer={viewer}
             branches={viewable.filter((branch) => !filters.branch || branch === filters.branch)}
             locale={locale}
-            onEdit={setDialog}
+            onEdit={(budget) => {
+              setSaved(false);
+              setDialog(budget);
+            }}
           />
           {result.data.total > result.data.pageSize ? (
             <PageButtons {...result.data} onPage={setPage} locale={locale} />
