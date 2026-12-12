@@ -11,7 +11,13 @@ import {
 } from './bucharest-time';
 import { paidExpensesForExport } from './csv-export.service';
 import { parseCsvExportSearchParams } from './schemas';
-import { workbookRon, workbookText, writeAccountingWorkbook, type WorkbookSheet } from './xlsx';
+import {
+  workbookExchangeRate,
+  workbookRon,
+  workbookText,
+  writeAccountingWorkbook,
+  type WorkbookSheet,
+} from './xlsx';
 
 const date = (value: Date | null) => (value ? formatDateTimeInBucharest(value) : '');
 const calendarDate = (value: Date | null) => value?.toISOString().slice(0, 10) ?? '';
@@ -45,9 +51,15 @@ export async function exportAccountingWorkbook(
             select: {
               date: true,
               supplier: true,
+              supplierCui: true,
+              description: true,
               documentType: true,
               documentNumber: true,
               amountMinor: true,
+              originalCurrency: true,
+              originalAmountMinor: true,
+              exchangeRateMicros: true,
+              exchangeRateDate: true,
             },
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           },
@@ -164,7 +176,20 @@ export async function exportAccountingWorkbook(
     {
       name: 'ExpenseLines',
       rows: [
-        ['expenseId', 'documentDate', 'supplier', 'documentType', 'documentNumber', 'amountRon'],
+        [
+          'expenseId',
+          'documentDate',
+          'supplier',
+          'documentType',
+          'documentNumber',
+          'amountRon',
+          'supplierCui',
+          'description',
+          'originalCurrency',
+          'originalAmount',
+          'exchangeRate',
+          'exchangeRateDate',
+        ],
         ...expenses.flatMap((expense) =>
           expense.lines.map((line) => [
             expense.id,
@@ -173,6 +198,12 @@ export async function exportAccountingWorkbook(
             line.documentType,
             workbookText(line.documentNumber),
             line.amountMinor === null ? null : workbookRon(line.amountMinor),
+            workbookText(line.supplierCui),
+            workbookText(line.description),
+            workbookText(line.originalCurrency),
+            line.originalAmountMinor === null ? null : workbookRon(line.originalAmountMinor),
+            line.exchangeRateMicros === null ? null : workbookExchangeRate(line.exchangeRateMicros),
+            calendarDate(line.exchangeRateDate),
           ])
         ),
       ],

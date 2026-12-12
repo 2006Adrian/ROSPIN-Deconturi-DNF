@@ -341,9 +341,16 @@ export class PdfDocumentService {
       lines: expense.lines.map((line) => ({
         date: line.date,
         supplier: line.supplier,
+        supplierCui: line.supplierCui,
+        description: line.description,
         documentType: line.documentType,
         documentNumber: line.documentNumber,
         amountMinor: line.amountMinor,
+        originalCurrency: line.originalCurrency,
+        originalAmountMinor: line.originalAmountMinor,
+        exchangeRateMicros: line.exchangeRateMicros,
+        exchangeRateDate: line.exchangeRateDate,
+        exchangeRateSource: line.exchangeRateSource,
       })),
     });
 
@@ -553,6 +560,7 @@ export class PdfDocumentService {
                     sensitivityStatus: true,
                     redactedStorageKey: true,
                     redactionVerifiedAt: true,
+                    autoRedactionStatus: true,
                   },
                 },
               },

@@ -14,11 +14,13 @@
 
 import {
   type Attachment,
+  AttachmentAutoRedactionStatus,
   AttachmentClassificationSource,
   AttachmentSensitivityStatus,
+  Branch,
   ExpenseStatus,
+  Prisma,
   Role,
-  type Prisma,
   type PrismaClient,
 } from '@prisma/client';
 import { prisma } from '@/infrastructure/db/prisma';
@@ -35,10 +37,16 @@ import {
   EXPENSE_DETAIL_INCLUDE,
   type ExpenseWithDetails,
 } from '@/modules/expenses/expense.service';
-import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
-import type { StorageProvider } from '@/shared/contracts/storage';
+import { OcrError, localDocumentRedactor, type DocumentRedactionResult } from '@/modules/ocr';
+import { AppError, ERROR_CODES, G1_ERROR_CODES } from '@/shared/contracts/errors';
+import { assertFeatureEnabled, getFeatureFlags } from '@/shared/contracts/feature-flags';
+import type { StagedFileHandle, StorageProvider } from '@/shared/contracts/storage';
 import { toExpenseDto, type AttachmentDto, type ExpenseDto } from '@/shared/dto/expense-dto';
 import { hasVerifiedRedactedCopy } from '@/shared/privacy/attachment-e01';
+import {
+  AutoRedactionDetectedKindsSchema,
+  type AutoRedactionDetectedKind,
+} from '@/shared/validation/g1-schemas';
 import {
   detectMagicMimeType,
   validateUploadedFile,
@@ -51,10 +59,15 @@ import {
   type AttachmentDownloadVariant,
 } from './schemas';
 
+export interface AttachmentAutoRedactor {
+  redact(file: Buffer, mimeType: AllowedAttachmentMimeType): Promise<DocumentRedactionResult>;
+}
+
 export interface AttachmentServiceDeps {
   readonly db?: PrismaClient;
   readonly audit?: AuditService;
   readonly storage?: StorageProvider;
+  readonly autoRedactor?: AttachmentAutoRedactor;
 }
 
 export interface UploadAttachmentResult {
@@ -98,15 +111,84 @@ function isAllowedMimeType(value: string): value is AllowedAttachmentMimeType {
   return value === 'image/jpeg' || value === 'image/png' || value === 'application/pdf';
 }
 
+type AutoRedactionRunOutcome =
+  | {
+      readonly kind: 'REDACTED';
+      readonly detectedKinds: readonly AutoRedactionDetectedKind[];
+      readonly pageCount: number;
+      readonly redactedBuffer: Buffer;
+      readonly redactedMimeType: AllowedAttachmentMimeType;
+    }
+  | { readonly kind: 'NONE'; readonly pageCount: number }
+  | { readonly kind: 'FAILED'; readonly reasonCode: string; readonly ocrError?: OcrError };
+
+function toAutoRedactionAppError(reasonCode: string, ocrError?: OcrError): AppError {
+  const details = { reason: reasonCode };
+  if (ocrError) {
+    if (ocrError.httpStatus === 504) {
+      return new AppError(
+        504,
+        G1_ERROR_CODES.OCR_TIMEOUT,
+        'Redactarea automată a depășit timpul limită. Documentul necesită verificare manuală de către FINANCIAR.',
+        details
+      );
+    }
+    if (ocrError.httpStatus === 503) {
+      return new AppError(
+        503,
+        ERROR_CODES.INTERNAL_ERROR,
+        'Motorul local de redactare este indisponibil momentan. Încearcă din nou sau verifică manual.',
+        details
+      );
+    }
+  }
+  return new AppError(
+    422,
+    ERROR_CODES.VALIDATION_ERROR,
+    'Documentul nu a putut fi procesat pentru redactare automată și necesită verificare manuală de către FINANCIAR.',
+    details
+  );
+}
+
 export class AttachmentService {
   private readonly db: PrismaClient;
   private readonly audit: AuditService;
   private readonly storage: StorageProvider;
+  private readonly autoRedactor: AttachmentAutoRedactor;
 
   constructor(deps: AttachmentServiceDeps = {}) {
     this.db = deps.db ?? prisma;
     this.audit = deps.audit ?? auditService;
     this.storage = deps.storage ?? localDiskStorageProvider;
+    this.autoRedactor = deps.autoRedactor ?? localDocumentRedactor;
+  }
+
+  private async runAutoRedactorSafely(
+    buffer: Buffer,
+    mimeType: AllowedAttachmentMimeType
+  ): Promise<AutoRedactionRunOutcome> {
+    try {
+      const outcome = await this.autoRedactor.redact(buffer, mimeType);
+      if (outcome.status === 'REDACTED') {
+        const parsedKinds = AutoRedactionDetectedKindsSchema.safeParse(outcome.detectedKinds);
+        if (!parsedKinds.success || parsedKinds.data.length === 0) {
+          return { kind: 'FAILED', reasonCode: 'INVALID_DETECTED_KINDS' };
+        }
+        return {
+          kind: 'REDACTED',
+          detectedKinds: parsedKinds.data,
+          pageCount: outcome.pageCount,
+          redactedBuffer: outcome.redactedBuffer,
+          redactedMimeType: outcome.mimeType,
+        };
+      }
+      return { kind: 'NONE', pageCount: outcome.pageCount };
+    } catch (err) {
+      if (err instanceof OcrError) {
+        return { kind: 'FAILED', reasonCode: err.code, ocrError: err };
+      }
+      return { kind: 'FAILED', reasonCode: 'REDACTION_FAILED' };
+    }
   }
 
   /**
@@ -157,7 +239,26 @@ export class AttachmentService {
     }
 
     const validated = await validateUploadedFile(parsed.file, options);
+
+    // Run local OCR & irreversible redaction OUTSIDE any DB transaction (E11) when enabled.
+    const autoRedactionEnabled = getFeatureFlags().AUTO_REDACTION_ENABLED;
+    const scanOutcome: AutoRedactionRunOutcome | null = autoRedactionEnabled
+      ? await this.runAutoRedactorSafely(validated.buffer, validated.mimeType)
+      : null;
+
     const staged = await this.storage.stage(validated.buffer, validated.mimeType);
+    let stagedRedacted: StagedFileHandle | null = null;
+    if (scanOutcome?.kind === 'REDACTED') {
+      try {
+        stagedRedacted = await this.storage.stage(
+          scanOutcome.redactedBuffer,
+          scanOutcome.redactedMimeType
+        );
+      } catch (err) {
+        await this.storage.delete(staged.storageKey).catch(() => {});
+        throw err;
+      }
+    }
 
     let result: {
       readonly attachmentId: string;
@@ -216,6 +317,41 @@ export class AttachmentService {
         const isConfirmedOrDeclared =
           parsed.derivedSensitivityStatus !== AttachmentSensitivityStatus.UNCLASSIFIED;
 
+        let effectiveSensitivityStatus: AttachmentSensitivityStatus =
+          parsed.derivedSensitivityStatus;
+        let effectiveClassificationSource: AttachmentClassificationSource =
+          AttachmentClassificationSource.UPLOADER_ATTESTATION;
+        let effectiveClassifiedById: string | null = isConfirmedOrDeclared ? viewer.id : null;
+        let effectiveClassifiedAt: Date | null = isConfirmedOrDeclared ? now : null;
+        let autoRedactionStatus: AttachmentAutoRedactionStatus = AttachmentAutoRedactionStatus.NONE;
+        let autoRedactionDetectedKinds: Prisma.InputJsonValue | undefined;
+        let redactedStorageKey: string | null = null;
+        let redactedSha256: string | null = null;
+        let redactionVerifiedAt: Date | null = null;
+
+        if (scanOutcome?.kind === 'REDACTED' && stagedRedacted) {
+          effectiveSensitivityStatus = AttachmentSensitivityStatus.RESTRICTED_SENSITIVE;
+          effectiveClassificationSource = AttachmentClassificationSource.AUTO_OCR_REDACTION;
+          effectiveClassifiedById = null;
+          effectiveClassifiedAt = now;
+          autoRedactionStatus = AttachmentAutoRedactionStatus.REDACTED;
+          autoRedactionDetectedKinds = [...scanOutcome.detectedKinds];
+          redactedStorageKey = stagedRedacted.storageKey;
+          redactedSha256 = stagedRedacted.sha256;
+          redactionVerifiedAt = now;
+        } else if (scanOutcome?.kind === 'FAILED') {
+          // Fail-closed: NEVER allow STANDARD or a verified redacted copy on processing failure.
+          autoRedactionStatus = AttachmentAutoRedactionStatus.FAILED;
+          if (
+            parsed.derivedSensitivityStatus !== AttachmentSensitivityStatus.RESTRICTED_SENSITIVE
+          ) {
+            effectiveSensitivityStatus = AttachmentSensitivityStatus.UNCLASSIFIED;
+            effectiveClassificationSource = AttachmentClassificationSource.AUTO_OCR_REDACTION;
+            effectiveClassifiedById = null;
+            effectiveClassifiedAt = null;
+          }
+        }
+
         const created = await tx.attachment.create({
           data: {
             expenseLineId: lineId,
@@ -224,10 +360,16 @@ export class AttachmentService {
             mimeType: validated.mimeType,
             sizeBytes: staged.sizeBytes,
             sha256: staged.sha256,
-            sensitivityStatus: parsed.derivedSensitivityStatus,
-            classificationSource: AttachmentClassificationSource.UPLOADER_ATTESTATION,
-            classifiedById: isConfirmedOrDeclared ? viewer.id : null,
-            classifiedAt: isConfirmedOrDeclared ? now : null,
+            sensitivityStatus: effectiveSensitivityStatus,
+            classificationSource: effectiveClassificationSource,
+            classifiedById: effectiveClassifiedById,
+            classifiedAt: effectiveClassifiedAt,
+            redactedStorageKey,
+            redactedSha256,
+            redactionVerifiedById: null,
+            redactionVerifiedAt,
+            autoRedactionStatus,
+            ...(autoRedactionDetectedKinds !== undefined ? { autoRedactionDetectedKinds } : {}),
           },
         });
 
@@ -248,6 +390,25 @@ export class AttachmentService {
           },
         });
 
+        if (scanOutcome !== null) {
+          await this.audit.log(tx, {
+            actorId: viewer.id,
+            action: 'decont.attachment_auto_redacted',
+            entity: 'Attachment',
+            entityId: created.id,
+            details: {
+              expenseId,
+              expenseLineId: lineId,
+              autoRedactionStatus,
+              detectedKinds: scanOutcome.kind === 'REDACTED' ? [...scanOutcome.detectedKinds] : [],
+              pageCount: scanOutcome.kind === 'FAILED' ? 0 : scanOutcome.pageCount,
+              sensitivityStatus: created.sensitivityStatus,
+              ...(stagedRedacted ? { redactedSha256: stagedRedacted.sha256 } : {}),
+              ...(scanOutcome.kind === 'FAILED' ? { reasonCode: scanOutcome.reasonCode } : {}),
+            },
+          });
+        }
+
         const updatedExpense = await tx.expense.findUniqueOrThrow({
           where: { id: expenseId },
           include: EXPENSE_DETAIL_INCLUDE,
@@ -256,11 +417,17 @@ export class AttachmentService {
         return { attachmentId: created.id, expense: updatedExpense };
       });
     } catch (err) {
-      await this.storage.delete(staged.storageKey).catch(() => {});
+      await Promise.allSettled([
+        this.storage.delete(staged.storageKey),
+        ...(stagedRedacted ? [this.storage.delete(stagedRedacted.storageKey)] : []),
+      ]);
       throw err;
     }
 
     await this.storage.finalize(staged.storageKey);
+    if (stagedRedacted) {
+      await this.storage.finalize(stagedRedacted.storageKey);
+    }
 
     const expenseDto = toExpenseDto(result.expense, viewer);
     const attachmentDto = findAttachmentDtoOrThrow(expenseDto, result.attachmentId);
@@ -308,6 +475,9 @@ export class AttachmentService {
 
     const isScopedFinance = canAccessBranchForRole(viewer, Role.FINANCIAR, expense.branch);
     const hasVerifiedRedaction = hasVerifiedRedactedCopy(attachment);
+    const isAccessibleStandard =
+      attachment.sensitivityStatus === AttachmentSensitivityStatus.STANDARD &&
+      attachment.autoRedactionStatus !== AttachmentAutoRedactionStatus.FAILED;
 
     let targetStorageKey: string;
     let isRedacted = false;
@@ -317,10 +487,7 @@ export class AttachmentService {
       if (hasVerifiedRedaction && attachment.redactedStorageKey) {
         targetStorageKey = attachment.redactedStorageKey;
         isRedacted = true;
-      } else if (
-        isScopedFinance ||
-        attachment.sensitivityStatus === AttachmentSensitivityStatus.STANDARD
-      ) {
+      } else if (isScopedFinance || isAccessibleStandard) {
         throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Copia redactată nu există.');
       } else {
         throw new AppError(
@@ -330,7 +497,7 @@ export class AttachmentService {
         );
       }
     } else if (variant === 'original') {
-      if (attachment.sensitivityStatus === AttachmentSensitivityStatus.STANDARD) {
+      if (isAccessibleStandard) {
         targetStorageKey = attachment.storageKey;
       } else if (isScopedFinance) {
         targetStorageKey = attachment.storageKey;
@@ -343,7 +510,7 @@ export class AttachmentService {
         );
       }
     } else {
-      if (attachment.sensitivityStatus === AttachmentSensitivityStatus.STANDARD) {
+      if (isAccessibleStandard) {
         targetStorageKey = attachment.storageKey;
       } else if (isScopedFinance) {
         targetStorageKey = attachment.storageKey;
@@ -673,6 +840,23 @@ export class AttachmentService {
           );
         }
 
+        const targetStatus =
+          parsed.targetStatus === 'RESTRICTED_SENSITIVE'
+            ? AttachmentSensitivityStatus.RESTRICTED_SENSITIVE
+            : AttachmentSensitivityStatus.STANDARD;
+
+        // Fail-closed BP-03 guard: once automatic redaction fails, the author cannot self-attest STANDARD.
+        if (
+          attachment.autoRedactionStatus === AttachmentAutoRedactionStatus.FAILED &&
+          targetStatus === AttachmentSensitivityStatus.STANDARD
+        ) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Redactarea automată a eșuat; atașamentul necesită verificare FINANCIAR și nu poate fi atestat STANDARD de autor.'
+          );
+        }
+
         const lock = await tx.expense.updateMany({
           where: {
             id: expense.id,
@@ -689,11 +873,6 @@ export class AttachmentService {
             'Decontul a fost modificat concurent. Reîncarcă versiunea curentă.'
           );
         }
-
-        const targetStatus =
-          parsed.targetStatus === 'RESTRICTED_SENSITIVE'
-            ? AttachmentSensitivityStatus.RESTRICTED_SENSITIVE
-            : AttachmentSensitivityStatus.STANDARD;
 
         await tx.attachment.update({
           where: { id: attachmentId },
@@ -945,6 +1124,316 @@ export class AttachmentService {
     return {
       attachment: findAttachmentDtoOrThrow(expenseDto, attachmentId),
     };
+  }
+
+  /**
+   * Executes local OCR sensitive-data detection & irreversible redaction for an existing
+   * attachment, gated by `AUTO_REDACTION_ENABLED` (#70 / BP-03).
+   *
+   * - OCR/redaction executes strictly outside DB transactions (E11).
+   * - Fails closed on processing error/timeout: persists `autoRedactionStatus = FAILED` +
+   *   `UNCLASSIFIED`/`RESTRICTED_SENSITIVE` (never `STANDARD`, never verified redacted copy) +
+   *   atomic `AuditLog`, then throws `504 OCR_TIMEOUT` / `422` / `503`.
+   * - Zero detections NEVER downgrade `RESTRICTED_SENSITIVE` to `STANDARD`.
+   */
+  async autoRedact(
+    viewer: AuthenticatedViewer,
+    attachmentId: string
+  ): Promise<{ readonly attachment: AttachmentDto; readonly expense: ExpenseDto }> {
+    assertFeatureEnabled('AUTO_REDACTION_ENABLED');
+
+    const preflight = await this.db.attachment.findUnique({
+      where: { id: attachmentId },
+      include: {
+        expenseLine: {
+          include: {
+            expense: {
+              select: {
+                id: true,
+                authorId: true,
+                branch: true,
+                status: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!preflight) {
+      throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
+    }
+
+    const preflightExpense = preflight.expenseLine.expense;
+    this.assertCanTriggerAutoRedaction(viewer, preflightExpense);
+
+    if (!isAllowedMimeType(preflight.mimeType)) {
+      throw new AppError(
+        415,
+        ERROR_CODES.UNSUPPORTED_MEDIA_TYPE,
+        'Tip media neacceptat pentru redactare automată.'
+      );
+    }
+
+    let originalBytes: Buffer;
+    try {
+      originalBytes = await this.storage.read(preflight.storageKey);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new AppError(
+          404,
+          ERROR_CODES.RESOURCE_NOT_FOUND,
+          'Fișierul atașat nu a fost găsit în stocare.'
+        );
+      }
+      throw err;
+    }
+
+    const scanOutcome = await this.runAutoRedactorSafely(originalBytes, preflight.mimeType);
+    const stagedRedacted =
+      scanOutcome.kind === 'REDACTED'
+        ? await this.storage.stage(scanOutcome.redactedBuffer, scanOutcome.redactedMimeType)
+        : null;
+
+    let txResult: {
+      readonly oldRedactedStorageKey: string | null;
+      readonly updatedExpense: ExpenseWithDetails;
+    };
+
+    try {
+      txResult = await this.db.$transaction(async (tx) => {
+        const attachment = await tx.attachment.findUnique({
+          where: { id: attachmentId },
+          include: {
+            expenseLine: {
+              include: {
+                expense: {
+                  select: {
+                    id: true,
+                    authorId: true,
+                    branch: true,
+                    status: true,
+                  },
+                },
+              },
+            },
+          },
+        });
+
+        if (!attachment) {
+          throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
+        }
+
+        const expense = attachment.expenseLine.expense;
+        this.assertCanTriggerAutoRedaction(viewer, expense);
+
+        const lockedRows = await tx.$queryRaw<
+          Array<{ id: string; status: ExpenseStatus; version: number }>
+        >`SELECT id, status, version FROM "Expense" WHERE id = ${expense.id} FOR UPDATE`;
+        const lockedExpense = lockedRows[0];
+        if (!lockedExpense) {
+          throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
+        }
+
+        this.assertCanTriggerAutoRedaction(viewer, { ...expense, status: lockedExpense.status });
+
+        if (attachment.storageKey !== preflight.storageKey) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Atașamentul a fost înlocuit în timpul procesării. Încearcă din nou.'
+          );
+        }
+
+        if (lockedExpense.status === ExpenseStatus.SUBMITTED) {
+          await tx.expense.update({
+            where: { id: lockedExpense.id },
+            data: { version: { increment: 1 } },
+          });
+        }
+
+        const now = new Date();
+        const isScopedFinance = canAccessBranchForRole(viewer, Role.FINANCIAR, expense.branch);
+        const hasManualFinanceRedaction = attachment.redactionVerifiedById !== null;
+        if (hasManualFinanceRedaction && !isScopedFinance) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Copia redactată verificată manual de FINANCIAR nu poate fi suprascrisă de autor.'
+          );
+        }
+
+        let nextSensitivityStatus: AttachmentSensitivityStatus = attachment.sensitivityStatus;
+        let nextClassificationSource: AttachmentClassificationSource =
+          attachment.classificationSource;
+        let nextClassifiedById: string | null = attachment.classifiedById;
+        let nextClassifiedAt: Date | null = attachment.classifiedAt;
+        let nextRedactedStorageKey: string | null = attachment.redactedStorageKey;
+        let nextRedactedSha256: string | null = attachment.redactedSha256;
+        let nextRedactionVerifiedById: string | null = attachment.redactionVerifiedById;
+        let nextRedactionVerifiedAt: Date | null = attachment.redactionVerifiedAt;
+        let nextAutoRedactionStatus: AttachmentAutoRedactionStatus =
+          AttachmentAutoRedactionStatus.NONE;
+        let nextDetectedKinds: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
+        let candidateOldKeyToDelete: string | null = null;
+
+        if (scanOutcome.kind === 'REDACTED' && stagedRedacted) {
+          nextSensitivityStatus = AttachmentSensitivityStatus.RESTRICTED_SENSITIVE;
+          nextClassificationSource = AttachmentClassificationSource.AUTO_OCR_REDACTION;
+          nextClassifiedById = null;
+          nextClassifiedAt = now;
+          nextRedactedStorageKey = stagedRedacted.storageKey;
+          nextRedactedSha256 = stagedRedacted.sha256;
+          nextRedactionVerifiedById = null;
+          nextRedactionVerifiedAt = now;
+          nextAutoRedactionStatus = AttachmentAutoRedactionStatus.REDACTED;
+          nextDetectedKinds = [...scanOutcome.detectedKinds];
+          candidateOldKeyToDelete = attachment.redactedStorageKey;
+        } else if (scanOutcome.kind === 'FAILED') {
+          nextAutoRedactionStatus = AttachmentAutoRedactionStatus.FAILED;
+          nextDetectedKinds = Prisma.DbNull;
+          if (!hasManualFinanceRedaction) {
+            candidateOldKeyToDelete = attachment.redactedStorageKey;
+            nextRedactedStorageKey = null;
+            nextRedactedSha256 = null;
+            nextRedactionVerifiedById = null;
+            nextRedactionVerifiedAt = null;
+            if (attachment.sensitivityStatus === AttachmentSensitivityStatus.STANDARD) {
+              nextSensitivityStatus = AttachmentSensitivityStatus.UNCLASSIFIED;
+              nextClassificationSource = AttachmentClassificationSource.AUTO_OCR_REDACTION;
+              nextClassifiedById = null;
+              nextClassifiedAt = null;
+            }
+          }
+        } else if (attachment.autoRedactionStatus === AttachmentAutoRedactionStatus.REDACTED) {
+          // 0 detections NEVER downgrade RESTRICTED_SENSITIVE or erase an existing verified auto-redaction.
+          nextAutoRedactionStatus = AttachmentAutoRedactionStatus.REDACTED;
+          nextDetectedKinds =
+            attachment.autoRedactionDetectedKinds === null
+              ? Prisma.DbNull
+              : (attachment.autoRedactionDetectedKinds as Prisma.InputJsonValue);
+        } else {
+          // 0 detections NEVER downgrade RESTRICTED_SENSITIVE or bypass E01.
+          nextAutoRedactionStatus = AttachmentAutoRedactionStatus.NONE;
+          nextDetectedKinds = Prisma.DbNull;
+        }
+
+        await tx.attachment.update({
+          where: { id: attachmentId },
+          data: {
+            sensitivityStatus: nextSensitivityStatus,
+            classificationSource: nextClassificationSource,
+            classifiedById: nextClassifiedById,
+            classifiedAt: nextClassifiedAt,
+            redactedStorageKey: nextRedactedStorageKey,
+            redactedSha256: nextRedactedSha256,
+            redactionVerifiedById: nextRedactionVerifiedById,
+            redactionVerifiedAt: nextRedactionVerifiedAt,
+            autoRedactionStatus: nextAutoRedactionStatus,
+            autoRedactionDetectedKinds: nextDetectedKinds,
+          },
+        });
+
+        await this.audit.log(tx, {
+          actorId: viewer.id,
+          action: 'decont.attachment_auto_redacted',
+          entity: 'Attachment',
+          entityId: attachmentId,
+          details: {
+            expenseId: expense.id,
+            expenseLineId: attachment.expenseLineId,
+            autoRedactionStatus: nextAutoRedactionStatus,
+            detectedKinds: scanOutcome.kind === 'REDACTED' ? [...scanOutcome.detectedKinds] : [],
+            pageCount: scanOutcome.kind === 'FAILED' ? 0 : scanOutcome.pageCount,
+            sensitivityStatus: nextSensitivityStatus,
+            ...(stagedRedacted ? { redactedSha256: stagedRedacted.sha256 } : {}),
+            ...(scanOutcome.kind === 'FAILED' ? { reasonCode: scanOutcome.reasonCode } : {}),
+          },
+        });
+
+        const updatedExpense = await tx.expense.findUniqueOrThrow({
+          where: { id: expense.id },
+          include: EXPENSE_DETAIL_INCLUDE,
+        });
+
+        let deletableOldRedactedKey = candidateOldKeyToDelete;
+        if (deletableOldRedactedKey && deletableOldRedactedKey !== stagedRedacted?.storageKey) {
+          const retainedKeys = await this.findRetainedRevisionStorageKeys(tx, [
+            deletableOldRedactedKey,
+          ]);
+          if (retainedKeys.has(deletableOldRedactedKey)) {
+            deletableOldRedactedKey = null;
+          }
+        }
+
+        return {
+          oldRedactedStorageKey: deletableOldRedactedKey,
+          updatedExpense,
+        };
+      });
+    } catch (err) {
+      if (stagedRedacted) {
+        await this.storage.delete(stagedRedacted.storageKey).catch(() => {});
+      }
+      throw err;
+    }
+
+    if (stagedRedacted) {
+      await this.storage.finalize(stagedRedacted.storageKey);
+    }
+    if (
+      txResult.oldRedactedStorageKey &&
+      txResult.oldRedactedStorageKey !== stagedRedacted?.storageKey
+    ) {
+      await this.storage.delete(txResult.oldRedactedStorageKey).catch(() => {});
+    }
+
+    if (scanOutcome.kind === 'FAILED') {
+      throw toAutoRedactionAppError(scanOutcome.reasonCode, scanOutcome.ocrError);
+    }
+
+    const expenseDto = toExpenseDto(txResult.updatedExpense, viewer);
+    return {
+      attachment: findAttachmentDtoOrThrow(expenseDto, attachmentId),
+      expense: expenseDto,
+    };
+  }
+
+  private assertCanTriggerAutoRedaction(
+    viewer: AuthenticatedViewer,
+    expense: {
+      readonly id: string;
+      readonly authorId: string;
+      readonly branch: Branch;
+      readonly status: ExpenseStatus;
+    }
+  ): void {
+    assertCanViewExpense(viewer, expense);
+    if (canAccessBranchForRole(viewer, Role.FINANCIAR, expense.branch)) {
+      if (expense.status === ExpenseStatus.PAID) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Redactarea automată nu mai poate fi rulată după plata decontului.'
+        );
+      }
+      return;
+    }
+    if (expense.authorId === viewer.id) {
+      if (expense.status !== ExpenseStatus.DRAFT && expense.status !== ExpenseStatus.REJECTED) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Autorul poate rula redactarea automată numai în starea DRAFT sau REJECTED.'
+        );
+      }
+      return;
+    }
+    throw new AppError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      'Redactarea automată poate fi declanșată exclusiv de autor (DRAFT/REJECTED) sau de FINANCIAR în scope.'
+    );
   }
 
   /**

@@ -5,6 +5,8 @@ import { useOperationsSettings } from '@/components/operations/OperationsSetting
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { formatExchangeRateMicros, formatMinorWithCurrency } from '@/lib/client/money';
+import { G0_DEMO_PROJECTS } from '@/shared/contracts/projects';
 import type { ExpenseDto, ViewerSessionDto } from '@/shared/dto/expense-dto';
 import { AttachmentGovernancePanel } from '@/components/finance/AttachmentGovernancePanel';
 import { PdfRegistryPanel } from '@/components/finance/PdfRegistryPanel';
@@ -40,6 +42,13 @@ const ORDERED_LIFECYCLE_STEPS: readonly ExpenseDto['status'][] = [
   'VERIFIED',
   'PAID',
 ];
+
+function getProjectDisplayName(code: string | null, locale: StaffLocale): string | null {
+  if (!code) return null;
+  const found = G0_DEMO_PROJECTS.find((p) => p.code === code);
+  if (!found) return code;
+  return locale === 'en' ? found.nameEn : found.nameRo;
+}
 
 export function ExpenseDetailView({
   locale,
@@ -294,7 +303,9 @@ export function ExpenseDetailView({
             <div className="staff-meta-grid">
               <div>
                 <span className="staff-meta-key">{t.common.projectLabel}</span>
-                <span className="staff-meta-val">{expense.project ?? t.common.notSet}</span>
+                <span className="staff-meta-val">
+                  {getProjectDisplayName(expense.project, locale) ?? t.common.notSet}
+                </span>
               </div>
               <div>
                 <span className="staff-meta-key">{t.common.authorLabel}</span>
@@ -554,7 +565,118 @@ export function ExpenseDetailView({
                           {formatRonFromMinor(line.amountMinor, locale)}
                         </span>
                       </div>
+                      {line.supplierCui ? (
+                        <div>
+                          <span className="staff-meta-key">{t.detail.colSupplierCui}</span>
+                          <span className="staff-meta-val staff-mono">{line.supplierCui}</span>
+                        </div>
+                      ) : null}
                     </div>
+
+                    {line.description ? (
+                      <div style={{ marginTop: '0.55rem' }}>
+                        <span className="staff-meta-key">{t.detail.colDescription}</span>
+                        <span className="staff-meta-val">{line.description}</span>
+                      </div>
+                    ) : null}
+
+                    {line.originalCurrency && line.originalCurrency !== 'RON' ? (
+                      <div
+                        style={{
+                          marginTop: '0.65rem',
+                          padding: '0.65rem 0.75rem',
+                          borderRadius: 'var(--staff-radius-sm)',
+                          background: 'var(--staff-surface)',
+                          border: '1px solid var(--staff-border)',
+                        }}
+                        data-testid={`detail-foreign-currency-${line.id}`}
+                      >
+                        <div className="staff-meta-grid">
+                          <div>
+                            <span className="staff-meta-key">{t.detail.colOriginalAmount}</span>
+                            <span className="staff-meta-val staff-mono">
+                              {formatMinorWithCurrency(
+                                line.originalAmountMinor,
+                                line.originalCurrency,
+                                locale
+                              )}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="staff-meta-key">{t.detail.colExchangeRate}</span>
+                            <span className="staff-meta-val staff-mono">
+                              {line.exchangeRateMicros
+                                ? `1 ${line.originalCurrency} = ${formatExchangeRateMicros(line.exchangeRateMicros, locale)} RON`
+                                : t.common.notSet}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="staff-meta-key">{t.detail.colExchangeRateDate}</span>
+                            <span className="staff-meta-val staff-mono">
+                              {line.exchangeRateDate ?? t.common.notSet}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="staff-meta-key">{t.detail.colExchangeRateSource}</span>
+                            <span className="staff-meta-val staff-mono">
+                              {line.exchangeRateSource ?? t.common.notSet}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            marginTop: '0.55rem',
+                          }}
+                        >
+                          {line.exchangeRateVerifiedAt ? (
+                            <span
+                              className="staff-badge staff-badge--ok"
+                              data-testid={`currency-verified-badge-${line.id}`}
+                            >
+                              {t.detail.currencyVerifiedBadge} ·{' '}
+                              {formatDateTime(line.exchangeRateVerifiedAt, locale)}
+                            </span>
+                          ) : (
+                            <span
+                              className="staff-badge staff-badge--warn"
+                              data-testid={`currency-pending-badge-${line.id}`}
+                            >
+                              {t.detail.currencyPendingBadge}
+                            </span>
+                          )}
+
+                          {perms.isScopedFinance &&
+                          !line.exchangeRateVerifiedAt &&
+                          (expense.status === 'SUBMITTED' ||
+                            expense.status === 'APPROVED' ||
+                            expense.status === 'VERIFIED') ? (
+                            <button
+                              type="button"
+                              className="staff-btn staff-btn--primary staff-btn--sm"
+                              disabled={perms.isSelfAuthor || busy}
+                              onClick={() =>
+                                void runAction(
+                                  () =>
+                                    apiClient.verifyLineCurrency(
+                                      expense.id,
+                                      line.id,
+                                      expense.version
+                                    ),
+                                  t.finance.verifyCurrencySuccess
+                                )
+                              }
+                            >
+                              {busy ? t.common.pendingAction : t.finance.verifyCurrencyBtn}
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
 
                     <div style={{ marginTop: '0.65rem' }}>
                       <span className="staff-meta-key">{t.detail.attachmentsTitle}</span>

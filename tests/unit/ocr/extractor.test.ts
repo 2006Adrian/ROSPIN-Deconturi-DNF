@@ -83,6 +83,20 @@ describe('documents', () => {
     expect(result).toMatchObject({ amountMinor: null, warnings: ['NO_TEXT_FOUND'] });
   });
 
+  it('extracts advisory supplierCui, detectedCurrency, and foreignAmountMinor from foreign-currency PDFs without filling amountMinor', async () => {
+    const dev20 = await extractor().extract(
+      fixture('dev-20-foreign-currency.pdf'),
+      'application/pdf'
+    );
+    expect(dev20).toMatchObject({
+      amountMinor: null,
+      detectedCurrency: 'EUR',
+      foreignAmountMinor: 10000,
+      supplierCui: 'RO9999901041',
+    });
+    expect(dev20.warnings).toContain('AMOUNT_FOREIGN_CURRENCY');
+  });
+
   it.each([90, 270])(
     'extracts text cleanly from a %d-degree rotated non-square digital PDF',
     async (angle) => {

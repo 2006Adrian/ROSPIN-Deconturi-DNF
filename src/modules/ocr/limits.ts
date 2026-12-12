@@ -40,4 +40,4 @@ export const OCR_ENGINE_VERSION =
 export const RECEIPT_IMAGE_DECODER_VERSION = 'v1-jpegjs0.4.4-pngjs7.0.0-pdfium3.0.1';
 
 /** Bump whenever a parser rule changes: cached results are keyed by it. */
-export const RECEIPT_PARSER_VERSION = 'ro-receipt-parser@1.0.0';
+export const RECEIPT_PARSER_VERSION = 'ro-receipt-parser@1.1.0';

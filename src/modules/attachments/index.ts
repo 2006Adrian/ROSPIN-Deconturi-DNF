@@ -1,6 +1,7 @@
 export {
   AttachmentService,
   attachmentService,
+  type AttachmentAutoRedactor,
   type AttachmentServiceDeps,
   type DownloadAttachmentResult,
   type UploadAttachmentResult,
