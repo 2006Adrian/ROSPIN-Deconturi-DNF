@@ -6,6 +6,9 @@ import { AppShell } from '@/components/shared/AppShell';
 import { RospinCuiReminder } from '@/components/shared/RospinCuiReminder';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { AttachmentUploader } from '@/components/volunteer/AttachmentUploader';
+import { OcrReview } from '@/components/receipt-review/OcrReview';
+import { DuplicateReviewPanel } from '@/components/receipt-review/DuplicateReviewPanel';
+import { reviewableAttachments } from '@/lib/client/receipt-review';
 import {
   CLIENT_MAX_EXPENSE_LINES,
   ClientApiError,
@@ -49,6 +52,7 @@ export interface ExpenseFormViewProps {
   readonly skipInitialFetch?: boolean;
   readonly onNavigate?: (href: string) => void;
   readonly apiClient?: VolunteerApiClient;
+  readonly receiptFeatures?: { ocr: boolean; pdf: boolean; duplicates: boolean };
 }
 
 const DOCUMENT_TYPES: readonly DocumentTypeCode[] = ['FISCAL_RECEIPT', 'INVOICE', 'RECEIPT'];
@@ -80,6 +84,7 @@ export function ExpenseFormView({
   skipInitialFetch = false,
   onNavigate,
   apiClient = defaultVolunteerApiClient,
+  receiptFeatures,
 }: ExpenseFormViewProps) {
   const t = getVolunteerMessages(locale);
   const isNewMode = !expenseId && !initialExpense;
@@ -1076,6 +1081,11 @@ export function ExpenseFormView({
             ) : (
               lineDrafts.map((draft, index) => {
                 const persistedLine = persistedLines.find((l) => l.id === draft.persistedId);
+                const receipts = persistedLine?.attachments ?? [];
+                const ocrReceipts =
+                  receiptFeatures?.ocr && isEditable
+                    ? reviewableAttachments(receipts, receiptFeatures.pdf)
+                    : [];
                 const lineErr = lineErrors[draft.localKey];
                 const isDirty = dirtyLineKeys.has(draft.localKey);
                 return (
@@ -1241,7 +1251,23 @@ export function ExpenseFormView({
                         expenseId={expense.id}
                         lineId={draft.persistedId}
                         expenseVersion={expense.version}
-                        attachments={persistedLine?.attachments ?? []}
+                        attachments={receipts}
+                        receiptReview={
+                          ocrReceipts.length ? (
+                            <OcrReview
+                              key={JSON.stringify([
+                                draft,
+                                expense.version,
+                                ocrReceipts.map((item) => item.id),
+                              ])}
+                              attachments={ocrReceipts}
+                              draft={draft}
+                              locale={locale}
+                              apiClient={apiClient}
+                              onApply={(values) => updateLocalLine(draft.localKey, values)}
+                            />
+                          ) : null
+                        }
                         editable={isEditable}
                         disabled={anyMutationBusy}
                         onChanged={() => refreshExpensePreservingUnsaved(expense.id)}
@@ -1257,6 +1283,15 @@ export function ExpenseFormView({
                 );
               })
             )}
+
+            {expense && viewer && receiptFeatures?.duplicates ? (
+              <DuplicateReviewPanel
+                key={`${viewer.id}:${expense.id}:${expense.version}`}
+                expenseId={expense.id}
+                locale={locale}
+                apiClient={apiClient}
+              />
+            ) : null}
 
             {/* Financial summary */}
             <div
