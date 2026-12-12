@@ -37,7 +37,11 @@ export interface VolunteerMessages {
     readonly navNewExpense: string;
     readonly navCoordinator: string;
     readonly navFinance: string;
+    readonly navAdmin: string;
     readonly navLogin: string;
+    readonly quickRoleLabel: string;
+    readonly quickRolePlaceholder: string;
+    readonly switchingRole: string;
     readonly navAriaLabel: string;
     readonly switchLanguageAriaLabel: string;
     readonly logout: string;
@@ -63,6 +67,7 @@ export interface VolunteerMessages {
     readonly continueAsVolunteer: string;
     readonly continueAsCoordinator: string;
     readonly continueAsFinance: string;
+    readonly continueAsAdmin: string;
     readonly signInAs: string;
     readonly signingIn: string;
     readonly activeNow: string;
@@ -106,6 +111,9 @@ export interface VolunteerMessages {
     readonly serverTotalLabel: string;
     readonly rejectedReasonPrefix: string;
     readonly linesCountLabel: string;
+    readonly lineCountSingular: string;
+    readonly switchToVolunteerBtn: string;
+    readonly switchToAdminBtn: string;
     readonly versionLabel: string;
     readonly kpiTotal: string;
     readonly kpiActionNeeded: string;

@@ -180,6 +180,21 @@ export function VolunteerDashboard({
           <strong>{t.dashboard.noVolunteerRoleTitle}</strong>
           <p style={{ margin: '0.35rem 0 0' }}>{t.dashboard.noVolunteerRoleBody}</p>
           <div className="rospin-row-actions">
+            <button
+              type="button"
+              className="rospin-btn rospin-btn-primary rospin-btn-sm"
+              onClick={() => {
+                void apiClient.login('seed-user-voluntar-cluj').then(() => loadDashboard());
+              }}
+            >
+              {t.dashboard.switchToVolunteerBtn}
+            </button>
+            <Link
+              href={`/${locale}/admin`}
+              className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+            >
+              {t.dashboard.switchToAdminBtn}
+            </Link>
             <Link
               href={`/${locale}/login`}
               className="rospin-btn rospin-btn-secondary rospin-btn-sm"
@@ -305,7 +320,10 @@ export function VolunteerDashboard({
                           </span>
                           {expense.lines ? (
                             <span className="rospin-badge">
-                              {expense.lines.length} {t.dashboard.linesCountLabel}
+                              {expense.lines.length}{' '}
+                              {expense.lines.length === 1
+                                ? t.dashboard.lineCountSingular
+                                : t.dashboard.linesCountLabel}
                             </span>
                           ) : null}
                         </div>

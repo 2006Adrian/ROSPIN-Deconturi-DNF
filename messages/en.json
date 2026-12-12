@@ -9,9 +9,9 @@
       "moduleTag": "Module 3 · Demo Environment",
       "demoNotice": "Demo environment with strictly fictional data (@example.com, synthetic TEST IBANs). Never enter real personal data.",
       "skipToContent": "Skip to main content",
-      "navVolunteer": "My Expenses",
+      "navVolunteer": "Volunteer",
       "navNewExpense": "New Expense",
-      "navLogin": "Switch User",
+      "navLogin": "Demo Accounts",
       "logout": "Sign out",
       "loggingOut": "Signing out...",
       "switchLanguage": "RO",
@@ -23,6 +23,10 @@
       "retry": "Retry",
       "navCoordinator": "Coordinator",
       "navFinance": "Finance",
+      "navAdmin": "Admin & Roles",
+      "quickRoleLabel": "Test role",
+      "quickRolePlaceholder": "Quick switch demo role...",
+      "switchingRole": "Switching role...",
       "navAriaLabel": "Main navigation",
       "switchLanguageAriaLabel": "Switch language to Romanian"
     },
@@ -90,7 +94,8 @@
         "adminConservative": "Admin (no full IBAN — conservative default)"
       },
       "continueAsCoordinator": "Open Coordinator Inbox",
-      "continueAsFinance": "Open Finance Console"
+      "continueAsFinance": "Open Finance Console",
+      "continueAsAdmin": "Open Admin & Roles Panel"
     },
     "dashboard": {
       "title": "Volunteer Dashboard — My Expenses",
@@ -113,6 +118,9 @@
       "serverTotalLabel": "Server total",
       "rejectedReasonPrefix": "Rejection reason:",
       "linesCountLabel": "lines",
+      "lineCountSingular": "line",
+      "switchToVolunteerBtn": "Test temporarily as Volunteer",
+      "switchToAdminBtn": "Open Admin & Roles",
       "versionLabel": "Version",
       "kpiTotal": "Total expenses",
       "kpiActionNeeded": "Action needed",
@@ -298,8 +306,42 @@
       "linesCount": "lines",
       "notSet": "—",
       "pendingAction": "Working...",
-      "navAriaLabel": "Staff navigation",
-      "switchLocaleAriaLabel": "Switch language to Romanian"
+      "navAriaLabel": "Main navigation",
+      "switchLocaleAriaLabel": "Switch language to Romanian",
+      "switchToVolunteerBtn": "Test as Volunteer",
+      "switchToCoordinatorBtn": "Test as Coordinator",
+      "switchToFinanceBtn": "Test as Finance",
+      "switchToAdminBtn": "Test as Admin"
+    },
+    "admin": {
+      "title": "Admin Oversight & ROSPIN Role Tester",
+      "subtitle": "Quick temporary access to test all 9 official ROSPIN roles and view global expense oversight across all branches (masked IBAN per AC-4).",
+      "rolesTitle": "All 9 Official ROSPIN Roles (1-Click Temporary Test Switch)",
+      "rolesSubtitle": "Click any role below to sign in instantly as that demo user and verify real backend permissions.",
+      "activeRoleBadge": "Active role",
+      "testAsRoleBtn": "Test as this role",
+      "oversightTitle": "Global Expense Oversight (All Branches)",
+      "oversightReadOnlyNote": "ADMIN receives global read-only visibility across all branches with masked IBANs (AC-4) and strict anti-self-approval (AC-3).",
+      "switchToAdminOversightBtn": "Switch temporarily to Demo Admin ROSPIN",
+      "notAdminHint": "To view the full cross-branch Admin oversight list, switch temporarily to the Demo Admin ROSPIN account.",
+      "kpiTotalExpenses": "Visible expenses",
+      "kpiPendingWorkflow": "In approval flow",
+      "kpiPaidCount": "Paid expenses",
+      "kpiTotalValue": "Total visible value",
+      "emptyExpenses": "No expenses are visible for the current role.",
+      "roleDescriptions": {
+        "ADMIN": "Global read-only oversight across all branches (masked IBAN per AC-4, no self-approval bypass per AC-3).",
+        "FINANCIAR": "Verifies, pays, or rejects scoped expenses; views full IBAN (AC-4); manages E01 redactions, E05 PDFs, and CSV exports.",
+        "COORDONATOR_FILIALA": "Reviews, approves, or rejects submitted expenses in their branch scope (masked IBAN, no self-approval AC-3).",
+        "VOLUNTAR": "Creates drafts, adds receipt lines and E01 attachments, submits and resubmits own reimbursement requests.",
+        "RESPONSABIL_VOLUNTARI": "Official platform role without direct expense approval or payment access (RBAC isolation test).",
+        "EDITOR_CURS": "Official ROSPIN Academy role without access to other users' expenses (RBAC isolation test).",
+        "EDITOR_STIRI": "Official content role without access to the financial expense workflow (RBAC isolation test).",
+        "STAFF_EVENIMENT": "Official event staff role without expense approval or payment permissions (RBAC isolation test).",
+        "PARTICIPANT": "Official participant role without expense creation or approval access (RBAC isolation test)."
+      },
+      "adminFinanceBannerTitle": "Read-Only Admin Oversight Mode",
+      "adminFinanceBannerBody": "You are viewing the Finance queue across all branches with masked IBANs (AC-4). To run Verify, Pay, Full-IBAN PDF, or CSV Export actions, switch temporarily to FINANCE."
     },
     "statuses": {
       "DRAFT": "Draft",

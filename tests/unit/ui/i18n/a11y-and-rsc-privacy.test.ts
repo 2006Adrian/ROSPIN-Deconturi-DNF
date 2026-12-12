@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import enCatalog from '../../../../messages/en.json';
 import roCatalog from '../../../../messages/ro.json';
+import { AdminOversightView } from '@/components/admin/AdminOversightView';
 import { CoordinatorInboxView } from '@/components/coordinator/CoordinatorInboxView';
 import { ExpenseDetailView } from '@/components/expense-detail/ExpenseDetailView';
 import { FinanceWorkspaceView } from '@/components/finance/FinanceWorkspaceView';
@@ -138,6 +139,7 @@ describe('G0-10 RO/EN Localization, Accessibility, 360px CSS & Live Privacy Inte
     { role: 'COORDONATOR_FILIALA', branch: 'CLUJ_NAPOCA' },
   ]);
   const finViewer = makeViewer('fin-cluj', [{ role: 'FINANCIAR', branch: 'CLUJ_NAPOCA' }]);
+  const adminViewer = makeViewer('admin-global', [{ role: 'ADMIN', branch: null }]);
 
   it('switches every G0 screen cleanly between RO (default) and EN and satisfies accessibility landmarks & form labels', () => {
     const screens: Array<{
@@ -230,6 +232,20 @@ describe('G0-10 RO/EN Localization, Accessibility, 360px CSS & Live Privacy Inte
         roExpected: 'Stadiu și traseu de aprobare',
         enExpected: 'Approval status &amp; timeline',
       },
+      {
+        name: 'AdminOversightView',
+        render: (locale) =>
+          renderWithIntl(
+            locale,
+            React.createElement(AdminOversightView, {
+              locale,
+              initialViewer: adminViewer,
+              initialExpenses: [makeExpense({ iban: FULL_DEMO_IBAN })],
+            })
+          ),
+        roExpected: 'Panou Admin &amp; Tester Roluri ROSPIN',
+        enExpected: 'Admin Oversight &amp; ROSPIN Role Tester',
+      },
     ];
 
     for (const screen of screens) {
@@ -275,13 +291,38 @@ describe('G0-10 RO/EN Localization, Accessibility, 360px CSS & Live Privacy Inte
       })
     );
 
+    const adminHtml = renderWithIntl(
+      'ro',
+      React.createElement(AdminOversightView, {
+        locale: 'ro',
+        initialViewer: adminViewer,
+        initialExpenses: [expWithIban],
+      })
+    );
+    const adminFinanceHtml = renderWithIntl(
+      'ro',
+      React.createElement(FinanceWorkspaceView, {
+        locale: 'ro',
+        initialViewer: adminViewer,
+        initialExpenses: [makeExpense({ status: 'APPROVED', iban: FULL_DEMO_IBAN })],
+      })
+    );
+
     expect(volHtml).not.toContain(FULL_DEMO_IBAN);
     expect(coordHtml).not.toContain(FULL_DEMO_IBAN);
     expect(coordDetailHtml).not.toContain(FULL_DEMO_IBAN);
+    expect(adminHtml).not.toContain(FULL_DEMO_IBAN);
+    expect(adminFinanceHtml).not.toContain(FULL_DEMO_IBAN);
+    expect(adminFinanceHtml).toContain('Mod supraveghere read-only (ADMIN)');
 
-    // Verify cross-role navigation links exist in AppShell (Volunteer -> Coordinator & Finance)
-    expect(volHtml).toContain('/ro/coordinator');
-    expect(volHtml).toContain('/ro/finance');
+    // Verify unified top-bar navigation & quick role switcher exist across both AppShell and StaffShell
+    for (const rendered of [volHtml, coordHtml, adminHtml]) {
+      expect(rendered).toContain('/ro/volunteer');
+      expect(rendered).toContain('/ro/coordinator');
+      expect(rendered).toContain('/ro/finance');
+      expect(rendered).toContain('/ro/admin');
+      expect(rendered).toContain('id="rospin-quick-role-select"');
+    }
 
     // Verify 360px overflow protection & keyboard focus styles in global + shell CSS
     for (const cssRel of [

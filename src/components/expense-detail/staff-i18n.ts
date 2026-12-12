@@ -56,6 +56,40 @@ export interface StaffMessages {
     readonly linesCount: string;
     readonly notSet: string;
     readonly pendingAction: string;
+    readonly switchToVolunteerBtn: string;
+    readonly switchToCoordinatorBtn: string;
+    readonly switchToFinanceBtn: string;
+    readonly switchToAdminBtn: string;
+  };
+  readonly admin: {
+    readonly title: string;
+    readonly subtitle: string;
+    readonly rolesTitle: string;
+    readonly rolesSubtitle: string;
+    readonly activeRoleBadge: string;
+    readonly testAsRoleBtn: string;
+    readonly oversightTitle: string;
+    readonly oversightReadOnlyNote: string;
+    readonly switchToAdminOversightBtn: string;
+    readonly notAdminHint: string;
+    readonly kpiTotalExpenses: string;
+    readonly kpiPendingWorkflow: string;
+    readonly kpiPaidCount: string;
+    readonly kpiTotalValue: string;
+    readonly emptyExpenses: string;
+    readonly roleDescriptions: {
+      readonly ADMIN: string;
+      readonly FINANCIAR: string;
+      readonly COORDONATOR_FILIALA: string;
+      readonly VOLUNTAR: string;
+      readonly RESPONSABIL_VOLUNTARI: string;
+      readonly EDITOR_CURS: string;
+      readonly EDITOR_STIRI: string;
+      readonly STAFF_EVENIMENT: string;
+      readonly PARTICIPANT: string;
+    };
+    readonly adminFinanceBannerTitle: string;
+    readonly adminFinanceBannerBody: string;
   };
   readonly statuses: {
     readonly DRAFT: string;

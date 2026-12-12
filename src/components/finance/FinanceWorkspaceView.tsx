@@ -6,6 +6,7 @@ import { getG0DemoProjects } from '@/shared/contracts/projects';
 import type { ExpenseDto, ViewerSessionDto } from '@/shared/dto/expense-dto';
 import { RejectModal } from '@/components/expense-detail/RejectModal';
 import { StaffShell } from '@/components/expense-detail/StaffShell';
+import { defaultVolunteerApiClient } from '@/lib/client';
 import { ExpenseStatusBadge } from '@/components/expense-detail/StatusBadge';
 import {
   defaultStaffApiClient,
@@ -154,6 +155,8 @@ export function FinanceWorkspaceView({
   );
 
   const isFinance = hasAnyRole(viewer, 'FINANCIAR');
+  const isAdminOversight = !isFinance && hasAnyRole(viewer, 'ADMIN');
+  const canViewWorkspace = isFinance || isAdminOversight;
 
   const toVerifyList = useMemo(() => expenses.filter((e) => e.status === 'APPROVED'), [expenses]);
   const toPayList = useMemo(() => expenses.filter((e) => e.status === 'VERIFIED'), [expenses]);
@@ -292,18 +295,58 @@ export function FinanceWorkspaceView({
             {t.common.goToLogin}
           </Link>
         </div>
-      ) : !isFinance ? (
+      ) : !canViewWorkspace ? (
         <div className="staff-card">
           <h2 className="staff-card-title">{t.common.unauthorizedTitle}</h2>
           <p className="staff-subtitle" style={{ marginBottom: '0.9rem' }}>
             {t.common.unauthorizedHint}
           </p>
-          <Link href={`/${locale}/login`} className="staff-btn staff-btn--primary">
-            {t.common.navSwitchUser}
-          </Link>
+          <div className="staff-actions">
+            <button
+              type="button"
+              className="staff-btn staff-btn--primary"
+              onClick={() => {
+                void defaultVolunteerApiClient
+                  .login('seed-user-financiar-global')
+                  .then(() => loadData());
+              }}
+            >
+              {t.common.switchToFinanceBtn}
+            </button>
+            <button
+              type="button"
+              className="staff-btn"
+              onClick={() => {
+                void defaultVolunteerApiClient.login('seed-user-admin').then(() => loadData());
+              }}
+            >
+              {t.common.switchToAdminBtn}
+            </button>
+            <Link href={`/${locale}/login`} className="staff-btn">
+              {t.common.navSwitchUser}
+            </Link>
+          </div>
         </div>
       ) : (
         <>
+          {isAdminOversight ? (
+            <div className="staff-alert staff-alert--warn" role="note">
+              <span>
+                <strong>{t.admin.adminFinanceBannerTitle}:</strong> {t.admin.adminFinanceBannerBody}
+              </span>
+              <button
+                type="button"
+                className="staff-btn staff-btn--primary staff-btn--sm"
+                onClick={() => {
+                  void defaultVolunteerApiClient
+                    .login('seed-user-financiar-global')
+                    .then(() => loadData());
+                }}
+              >
+                {t.common.switchToFinanceBtn}
+              </button>
+            </div>
+          ) : null}
           <section className="staff-kpi-grid" aria-label="Finance summary">
             <div className="staff-kpi-card">
               <p className="staff-kpi-label">{t.finance.kpiToVerify}</p>
@@ -584,7 +627,7 @@ export function FinanceWorkspaceView({
               )}
             </div>
 
-            <CsvExportCard locale={locale} />
+            {isFinance ? <CsvExportCard locale={locale} /> : null}
           </div>
         </>
       )}

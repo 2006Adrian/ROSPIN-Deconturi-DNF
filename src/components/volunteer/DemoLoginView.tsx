@@ -67,7 +67,11 @@ export function DemoLoginView({
           ? `/${locale}/finance`
           : roles.has('COORDONATOR_FILIALA') && !roles.has('VOLUNTAR')
             ? `/${locale}/coordinator`
-            : `/${locale}/volunteer`;
+            : roles.has('ADMIN') && !roles.has('VOLUNTAR')
+              ? `/${locale}/admin`
+              : roles.has('VOLUNTAR')
+                ? `/${locale}/volunteer`
+                : `/${locale}/admin`;
       if (onNavigate) {
         onNavigate(target);
       } else if (typeof window !== 'undefined') {
@@ -135,6 +139,12 @@ export function DemoLoginView({
                 {t.login.continueAsFinance}
               </Link>
             ) : null}
+            <Link
+              href={`/${locale}/admin`}
+              className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+            >
+              {t.login.continueAsAdmin}
+            </Link>
           </div>
         </div>
       ) : null}

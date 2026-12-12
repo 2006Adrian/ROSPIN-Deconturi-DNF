@@ -6,6 +6,7 @@ import { getG0DemoProjects } from '@/shared/contracts/projects';
 import type { ExpenseDto, ViewerSessionDto } from '@/shared/dto/expense-dto';
 import { RejectModal } from '@/components/expense-detail/RejectModal';
 import { StaffShell } from '@/components/expense-detail/StaffShell';
+import { defaultVolunteerApiClient } from '@/lib/client';
 import { ExpenseStatusBadge } from '@/components/expense-detail/StatusBadge';
 import {
   defaultStaffApiClient,
@@ -221,9 +222,29 @@ export function CoordinatorInboxView({
           <p className="staff-subtitle" style={{ marginBottom: '0.9rem' }}>
             {t.common.unauthorizedHint}
           </p>
-          <Link href={`/${locale}/login`} className="staff-btn staff-btn--primary">
-            {t.common.navSwitchUser}
-          </Link>
+          <div className="staff-actions">
+            <button
+              type="button"
+              className="staff-btn staff-btn--primary"
+              onClick={() => {
+                void defaultVolunteerApiClient.login('seed-user-coord-cluj').then(() => loadData());
+              }}
+            >
+              {t.common.switchToCoordinatorBtn}
+            </button>
+            <button
+              type="button"
+              className="staff-btn"
+              onClick={() => {
+                void defaultVolunteerApiClient.login('seed-user-admin').then(() => loadData());
+              }}
+            >
+              {t.common.switchToAdminBtn}
+            </button>
+            <Link href={`/${locale}/login`} className="staff-btn">
+              {t.common.navSwitchUser}
+            </Link>
+          </div>
         </div>
       ) : (
         <>
