@@ -128,7 +128,7 @@ export interface VolunteerMessages {
     readonly orgNameLabel: string;
     readonly orgNameValue: string;
     readonly cuiLabel: string;
-    readonly cuiPlaceholder: string;
+    readonly cuiValue: string;
     readonly guidance: string;
   };
   readonly form: {
@@ -168,9 +168,31 @@ export interface VolunteerMessages {
     readonly lineDateLabel: string;
     readonly lineSupplierLabel: string;
     readonly lineSupplierPlaceholder: string;
+    readonly lineSupplierCuiLabel: string;
+    readonly lineSupplierCuiPlaceholder: string;
+    readonly lineDescriptionLabel: string;
+    readonly lineDescriptionPlaceholder: string;
     readonly lineDocTypeLabel: string;
     readonly lineDocNumberLabel: string;
     readonly lineDocNumberPlaceholder: string;
+    readonly lineCurrencyLabel: string;
+    readonly currencyOptionRon: string;
+    readonly currencyOptionEur: string;
+    readonly currencyOptionOther: string;
+    readonly lineCustomCurrencyLabel: string;
+    readonly lineCustomCurrencyPlaceholder: string;
+    readonly lineOriginalAmountLabel: string;
+    readonly lineOriginalAmountPlaceholder: string;
+    readonly lineExchangeRateLabel: string;
+    readonly lineExchangeRatePlaceholder: string;
+    readonly lineExchangeRateDateLabel: string;
+    readonly lineExchangeRateSourceLabel: string;
+    readonly lineExchangeRateSourcePlaceholder: string;
+    readonly lineRonPreviewLabel: string;
+    readonly lineRonPreviewPending: string;
+    readonly lineForeignRateHint: string;
+    readonly lineRateVerifiedBadge: string;
+    readonly lineRatePendingBadge: string;
     readonly lineAmountLabel: string;
     readonly lineAmountPlaceholder: string;
     readonly saveLineCta: string;
@@ -215,6 +237,17 @@ export interface VolunteerMessages {
       readonly moneyTooManyDecimals: string;
       readonly moneyNotPositive: string;
       readonly moneyOverflow: string;
+      readonly supplierCuiTooLong: string;
+      readonly descriptionTooLong: string;
+      readonly currencyCodeInvalid: string;
+      readonly exchangeRateEmpty: string;
+      readonly exchangeRateInvalid: string;
+      readonly exchangeRateTooManyDecimals: string;
+      readonly exchangeRateNotPositive: string;
+      readonly exchangeRateOverflow: string;
+      readonly exchangeRateDateRequired: string;
+      readonly exchangeRateSourceRequired: string;
+      readonly exchangeRateSourceTooLong: string;
     };
   };
   readonly attachment: {

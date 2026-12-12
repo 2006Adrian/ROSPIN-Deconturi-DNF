@@ -222,7 +222,7 @@ type RevisionResult = Paginated & {
     snapshot: { totalMinor: number };
   }>;
   checklist: Array<{
-    code: 'COMPLETE_LINES' | 'ATTACHMENTS' | 'TOTAL' | 'REPEATED_FILES';
+    code: 'COMPLETE_LINES' | 'ATTACHMENTS' | 'TOTAL' | 'REPEATED_FILES' | 'BENEFICIARY_CUI';
     level: 'INFO' | 'WARNING' | 'BLOCKING';
     passed: boolean;
   }>;
@@ -265,7 +265,7 @@ export function RevisionTimeline({
           <ul>
             {result.data.checklist.map((item) => (
               <li key={item.code}>
-                {t[item.code]} · {item.passed ? t.passed : t[item.level]}
+                {t[item.code] ?? item.code} · {item.passed ? t.passed : t[item.level]}
               </li>
             ))}
           </ul>

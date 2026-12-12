@@ -18,3 +18,13 @@ export {
   parseCsvExportSearchParams,
   type CsvExportQuery,
 } from './schemas';
+export {
+  workbookExchangeRate,
+  workbookRon,
+  workbookText,
+  writeAccountingWorkbook,
+  type ExportCell,
+  type FormattedNumberCell,
+  type WorkbookSheet,
+} from './xlsx';
+export { exportAccountingWorkbook } from './xlsx-export.service';

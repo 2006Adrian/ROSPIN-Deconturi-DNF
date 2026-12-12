@@ -920,5 +920,205 @@ describePg(
       });
       expect(rolledBackDocs).toHaveLength(0);
     });
+
+    it('persists v1-rospin-hackathon PDF with legal identity, additive form/currency fields, and preserves historical v0 revisions immutably (E05, BP-01, BP-06)', async () => {
+      const finCluj = await loginAs(SEED_IDS.users.financiarCluj);
+      const coordCluj = await loginAs(SEED_IDS.users.coordinatorCluj);
+
+      const expenseId = `exp-pdf-g1-${randomUUID()}`;
+      await client.expense.create({
+        data: {
+          id: expenseId,
+          authorId: SEED_IDS.users.voluntarCluj,
+          project: 'ROSPIN_SAT_1',
+          branch: Branch.CLUJ_NAPOCA,
+          status: ExpenseStatus.VERIFIED,
+          iban: DEMO_IBAN,
+          totalMinor: 59750,
+          version: 1,
+          expenseContentVersion: 1,
+          submittedAt: new Date('2026-12-10T09:00:00.000Z'),
+          approvedAt: new Date('2026-12-10T10:00:00.000Z'),
+          verifiedAt: new Date('2026-12-10T11:00:00.000Z'),
+          lines: {
+            create: [
+              {
+                id: `line-pdf-g1-${randomUUID()}`,
+                date: new Date(Date.UTC(2026, 11, 10)),
+                supplier: 'ESA Store GmbH',
+                supplierCui: 'DE123456789',
+                description: 'Senzori telemetrie ROSPIN-SAT-1 — București',
+                documentType: DocumentType.INVOICE,
+                documentNumber: `INV-${randomUUID().slice(0, 6)}`,
+                amountMinor: 49750,
+                originalCurrency: 'EUR',
+                originalAmountMinor: 10000,
+                exchangeRateMicros: 4_975_000,
+                exchangeRateDate: new Date(Date.UTC(2026, 11, 10)),
+                exchangeRateSource: 'BNR',
+                attachments: {
+                  create: {
+                    id: `att-pdf-g1-${randomUUID()}`,
+                    storageKey: `test-pdf-g1-${randomUUID()}.pdf`,
+                    originalName: 'esa-invoice.pdf',
+                    mimeType: 'application/pdf',
+                    sizeBytes: 1024,
+                    sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+                    classificationSource: AttachmentClassificationSource.UPLOADER_ATTESTATION,
+                  },
+                },
+              },
+              {
+                id: `line-pdf-g1-${randomUUID()}`,
+                date: new Date(Date.UTC(2026, 11, 11)),
+                supplier: 'Papetărie Științifică SRL',
+                supplierCui: 'RO12345678',
+                description: 'Dosare și etichete arhivă',
+                documentType: DocumentType.FISCAL_RECEIPT,
+                documentNumber: `BF-${randomUUID().slice(0, 6)}`,
+                amountMinor: 10000,
+                attachments: {
+                  create: {
+                    id: `att-pdf-g1-${randomUUID()}`,
+                    storageKey: `test-pdf-g1-${randomUUID()}.png`,
+                    originalName: 'bon-arhiva.png',
+                    mimeType: 'image/png',
+                    sizeBytes: 512,
+                    sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+                    classificationSource: AttachmentClassificationSource.UPLOADER_ATTESTATION,
+                  },
+                },
+              },
+            ],
+          },
+        },
+      });
+      createdExpenseIds.push(expenseId);
+
+      const genRes = await postGenerateDocument(
+        new Request(`http://localhost:3000/api/expenses/${expenseId}/documents`, {
+          method: 'POST',
+          headers: finCluj.jsonHeaders(),
+          body: JSON.stringify({ version: 1 }),
+        }),
+        { params: Promise.resolve({ id: expenseId }) }
+      );
+      expect(genRes.status).toBe(201);
+      const generatedDoc = ((await genRes.json()) as { document: ExpenseDocumentRegistryDto })
+        .document;
+      expect(generatedDoc.revisions[0]?.templateVersion).toBe('v1-rospin-hackathon');
+
+      const audit = await client.auditLog.findFirstOrThrow({
+        where: {
+          entity: 'ExpenseDocument',
+          entityId: generatedDoc.id,
+          action: 'decont.pdf_generated',
+        },
+      });
+      expect((audit.details as Record<string, unknown>).templateVersion).toBe(
+        'v1-rospin-hackathon'
+      );
+      expect(JSON.stringify(audit.details)).not.toContain(DEMO_IBAN);
+
+      const fullRes = await getDocumentDownload(
+        new Request(
+          `http://localhost:3000/api/documents/${generatedDoc.id}?variant=full&revision=1`,
+          {
+            headers: { cookie: finCluj.cookie },
+          }
+        ),
+        { params: Promise.resolve({ id: generatedDoc.id }) }
+      );
+      expect(fullRes.status).toBe(200);
+      const fullCompact = (
+        await extractPdfText(new Uint8Array(await fullRes.arrayBuffer()))
+      ).text.replace(/\s+/g, ' ');
+
+      const redactedRes = await getDocumentDownload(
+        new Request(
+          `http://localhost:3000/api/documents/${generatedDoc.id}?variant=redacted&revision=1`,
+          { headers: { cookie: coordCluj.cookie } }
+        ),
+        { params: Promise.resolve({ id: generatedDoc.id }) }
+      );
+      expect(redactedRes.status).toBe(200);
+      const redactedBytes = new Uint8Array(await redactedRes.arrayBuffer());
+      const redactedCompact = (await extractPdfText(redactedBytes)).text.replace(/\s+/g, ' ');
+
+      for (const compact of [fullCompact, redactedCompact]) {
+        expect(compact).toContain('Asociația Romanian Space Initiative · CIF/CUI 45667935');
+        expect(compact).toContain('ROSPIN-SAT-1 (ROSPIN_SAT_1)');
+        expect(compact).toContain('CUI/CIF: DE123456789');
+        expect(compact).toContain('CUI/CIF: RO12345678');
+        expect(compact).toContain('Descriere: Senzori telemetrie ROSPIN-SAT-1 — București');
+        expect(compact).toContain('Sumă valută: 100.00 EUR');
+        expect(compact).toContain('Curs: 4.9750 RON/EUR');
+        expect(compact).toContain('Data curs: 2026-12-10');
+        expect(compact).toContain('Sursă: BNR');
+        expect(compact).toContain('497.50 RON');
+        expect(compact).toContain('597.50 RON');
+        expect(compact).toContain('v1-rospin-hackathon');
+        expect(compact).not.toContain('ȘABLON PROVIZORIU');
+        expect(compact).not.toContain('v0-provisional-bp01');
+      }
+
+      expect(fullCompact).toContain(DEMO_IBAN);
+      expect(redactedCompact).toContain(MASKED_DEMO_IBAN);
+      expect(redactedCompact).not.toContain(DEMO_IBAN);
+      expect(Buffer.from(redactedBytes).toString('latin1')).not.toContain(DEMO_IBAN);
+
+      // Historical v0 revision remains immutable on registry listing and byte-for-byte re-download (E05)
+      const legacyExpense = await createReadyExpense({ status: ExpenseStatus.VERIFIED });
+      const legacyNumber = `DEC-2026-${randomUUID().slice(0, 6)}`;
+      const archivedFull = Buffer.from('%PDF-1.4\n%legacy-full-v0\n%%EOF\n', 'utf8');
+      const archivedRedacted = Buffer.from('%PDF-1.4\n%legacy-redacted-v0\n%%EOF\n', 'utf8');
+      const legacyDoc = await client.expenseDocument.create({
+        data: {
+          id: `doc-legacy-${randomUUID()}`,
+          expenseId: legacyExpense.id,
+          documentNumber: legacyNumber,
+          expenseContentVersion: 1,
+          lifecycleStatus: DocumentLifecycleStatus.ACTIVE,
+          revisions: {
+            create: {
+              id: `rev-legacy-${randomUUID()}`,
+              revision: 1,
+              kind: DocumentRevisionKind.PRE_PAYMENT,
+              statusAtGeneration: DocumentGenerationStatus.VERIFIED,
+              expenseRowVersionAtGeneration: 1,
+              templateVersion: 'v0-provisional-bp01',
+              generatedById: SEED_IDS.users.financiarCluj,
+              fullPdfBytes: archivedFull,
+              redactedPdfBytes: archivedRedacted,
+              fullSha256: sha256Hex(archivedFull),
+              redactedSha256: sha256Hex(archivedRedacted),
+            },
+          },
+        },
+      });
+
+      const listRes = await getExpenseDocuments(
+        new Request(`http://localhost:3000/api/expenses/${legacyExpense.id}/documents`, {
+          headers: { cookie: finCluj.cookie },
+        }),
+        { params: Promise.resolve({ id: legacyExpense.id }) }
+      );
+      expect(listRes.status).toBe(200);
+      const listedDocs = ((await listRes.json()) as { documents: ExpenseDocumentRegistryDto[] })
+        .documents;
+      expect(listedDocs[0]?.revisions[0]?.templateVersion).toBe('v0-provisional-bp01');
+
+      const legacyDlRes = await getDocumentDownload(
+        new Request(
+          `http://localhost:3000/api/documents/${legacyDoc.id}?variant=redacted&revision=1`,
+          {
+            headers: { cookie: coordCluj.cookie },
+          }
+        ),
+        { params: Promise.resolve({ id: legacyDoc.id }) }
+      );
+      expect(legacyDlRes.status).toBe(200);
+      expect(Buffer.from(await legacyDlRes.arrayBuffer())).toEqual(archivedRedacted);
+    });
   }
 );

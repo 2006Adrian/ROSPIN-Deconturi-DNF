@@ -162,7 +162,7 @@ describe('G0-08 SSR HTML Privacy, E01, E04, E07, E15 & Accessibility Verificatio
     expect(html).not.toContain('RO00TEST0000000000001234');
   });
 
-  it('renders E01 upload checkbox UNCHECKED by default and displays ROSPIN name & uninvented CUI placeholder', () => {
+  it('renders E01 upload checkbox UNCHECKED by default and displays official ROSPIN legal name and CIF/CUI 45667935', () => {
     const html = renderToStaticMarkup(
       React.createElement(AttachmentUploader, {
         locale: 'ro',
@@ -177,10 +177,11 @@ describe('G0-08 SSR HTML Privacy, E01, E04, E07, E15 & Accessibility Verificatio
     // Unchecked by default -> no `checked=""` on either checkbox
     expect(html).not.toMatch(/type="checkbox"[^>]*checked/);
     expect(html).toContain('Neclasificat (necesită verificare)');
-    expect(html).toContain('Asociația ROSPIN');
-    expect(html).toContain('ref. #38');
-    // Must never contain an invented numeric CUI
-    expect(html).not.toMatch(/\b45667935\b/);
+    expect(html).toContain('Asociația Romanian Space Initiative');
+    expect(html).toContain('CIF / CUI:');
+    expect(html).toContain('45667935');
+    expect(html).not.toContain('ref. #38');
+    expect(html).not.toContain('Asociația ROSPIN');
   });
 
   it('renders E15 auto-assigned branch badge for single-branch volunteer vs branch <select> for multi-branch volunteer', () => {

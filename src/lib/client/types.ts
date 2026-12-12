@@ -89,9 +89,18 @@ export interface ClientExpenseLineDto {
   readonly expenseId: string;
   readonly date: string | null;
   readonly supplier: string | null;
+  readonly supplierCui?: string | null;
+  readonly description?: string | null;
   readonly documentType: DocumentTypeCode | null;
   readonly documentNumber: string | null;
   readonly amountMinor: number | null;
+  readonly originalCurrency?: string | null;
+  readonly originalAmountMinor?: number | null;
+  readonly exchangeRateMicros?: number | null;
+  readonly exchangeRateDate?: string | null;
+  readonly exchangeRateSource?: string | null;
+  readonly exchangeRateVerifiedById?: string | null;
+  readonly exchangeRateVerifiedAt?: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly attachments?: readonly ClientAttachmentDto[];
@@ -125,9 +134,16 @@ export interface VolunteerExpenseDto {
 export interface DraftExpenseLinePayload {
   readonly date?: string | null;
   readonly supplier?: string | null;
+  readonly supplierCui?: string | null;
+  readonly description?: string | null;
   readonly documentType?: DocumentTypeCode | null;
   readonly documentNumber?: string | null;
   readonly amountMinor?: number | null;
+  readonly originalCurrency?: string | null;
+  readonly originalAmountMinor?: number | null;
+  readonly exchangeRateMicros?: number | null;
+  readonly exchangeRateDate?: string | null;
+  readonly exchangeRateSource?: string | null;
 }
 
 export interface CreateDraftExpensePayload {
@@ -147,9 +163,16 @@ export interface UpsertLinePayload {
   readonly version: number;
   readonly date?: string | null;
   readonly supplier?: string | null;
+  readonly supplierCui?: string | null;
+  readonly description?: string | null;
   readonly documentType?: DocumentTypeCode | null;
   readonly documentNumber?: string | null;
   readonly amountMinor?: number | null;
+  readonly originalCurrency?: string | null;
+  readonly originalAmountMinor?: number | null;
+  readonly exchangeRateMicros?: number | null;
+  readonly exchangeRateDate?: string | null;
+  readonly exchangeRateSource?: string | null;
 }
 
 export interface UploadAttachmentInput {
