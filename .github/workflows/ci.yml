@@ -134,6 +134,14 @@ jobs:
           curl -fsS http://localhost:3000/api/health
           curl -fsS http://localhost:3000/api/ready
 
+      - name: Back up the stack and restore it into a new project (OPS-01)
+        run: |
+          set -euo pipefail
+          project=$(docker compose ps --format '{{.Project}}' | head -n 1)
+          node scripts/backup.mjs "$project" "$RUNNER_TEMP/rospin-backup"
+          node scripts/restore.mjs "$RUNNER_TEMP/rospin-backup" rospin-restore-check
+          docker compose -p rospin-restore-check down -v
+
       - name: Dump Docker Compose logs on failure
         if: failure()
         run: docker compose logs --no-color

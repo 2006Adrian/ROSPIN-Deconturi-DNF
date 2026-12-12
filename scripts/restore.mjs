@@ -35,6 +35,8 @@ if (
 }
 
 try {
+  // A new project has no image yet. Build it first so build output never mixes with captured output.
+  compose(project, ['build', 'app']);
   compose(project, ['up', '-d', '--wait', 'postgres']);
   const listing = openSync(join(folder, STORAGE_ARCHIVE), 'r');
   try {
