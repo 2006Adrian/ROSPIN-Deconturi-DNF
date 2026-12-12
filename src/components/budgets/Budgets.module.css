@@ -57,12 +57,13 @@
   background: var(--rospin-red);
 }
 
-.badgeWarn {
+/* Doubled class: must win over .rospin-badge whatever order the stylesheets load in. */
+.badgeWarn.badgeWarn {
   border-color: var(--rospin-yellow);
   color: var(--rospin-yellow);
 }
 
-.badgeDanger {
+.badgeDanger.badgeDanger {
   border-color: var(--rospin-red);
   color: #fecaca;
 }
@@ -95,6 +96,7 @@
 
 .table .amount {
   text-align: end;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
