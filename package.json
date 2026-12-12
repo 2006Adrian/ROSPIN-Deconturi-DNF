@@ -26,8 +26,8 @@
     "next-intl": "4.1.0",
     "pdf-lib": "1.17.1",
     "react": "19.1.0",
-    "react-dom": "19.1.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "react-dom": "19.1.0",
     "zod": "3.25.56"
   },
   "devDependencies": {
