@@ -60,6 +60,6 @@ Models in `prisma/schema.prisma`; manual SQL in `prisma/migrations/2026121212000
 ## G2 revision and notification contracts (#26)
 
 - `ExpenseRevisionSnapshotSchema` is an explicit allowlist of submitted project, branch, totals and line metadata. It excludes IBAN, raw OCR, attachment paths and contents. Writers must also omit document text containing IBANs from the optional snapshot metadata.
-- A revision is identified uniquely by `(expenseId, expenseVersion)`. Revisions are recorded following submit or resubmit in the workflow transaction. Foreign keys restrict deletion of financial history.
+- A revision is identified uniquely by `(expenseId, expenseVersion)`. Revisions are recorded following submit or resubmit in the workflow transaction. Foreign keys restrict deletion of financial history. `ExpenseRevisionAttachment` retains private server-side storage keys (`storageKey`, `redactedStorageKey`) for submitted files across later edits/replacements; storage keys are never exposed in DTOs.
 - Notifications use a stable event key for the expense, version and transition, with a database uniqueness constraint per recipient. Only typed event metadata is stored. Current visibility and recipient checks apply to inbox and marking an item read.
 - `G2_WORKFLOW_HOOK_ORDER` fixes revision before notification. Both effects run inside the same transaction as the workflow transition (E11).

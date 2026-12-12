@@ -20,6 +20,7 @@ const V1_MIGRATION = '20261212000000_init_g0_foundation';
 const G1_MIGRATION = '20261212120000_g1_additive_schema';
 const HASH_MIGRATION = '20261212130000_g1_attachment_perceptual_hash';
 const G2_MIGRATION = '20261212140000_g2_revisions_notifications';
+const G2_RETENTION_MIGRATION = '20261212143000_g2_revision_attachment_retention';
 const V1_TABLES = [
   'Attachment',
   'AuditLog',
@@ -42,7 +43,12 @@ const G1_TABLES = [
   'ProjectBudget',
   'ReceiptExtraction',
 ].sort();
-const ALL_TABLES = [...G1_TABLES, 'ExpenseRevision', 'Notification'].sort();
+const ALL_TABLES = [
+  ...G1_TABLES,
+  'ExpenseRevision',
+  'ExpenseRevisionAttachment',
+  'Notification',
+].sort();
 
 function urlForSchema(schema: string): string {
   const url = new URL(process.env.DATABASE_URL!);
@@ -245,6 +251,7 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
         'DuplicateReview_one_current_per_pair',
         'ExpenseRevision_positive_expense_version',
         'ExpenseRevision_snapshot_object',
+        'ExpenseRevisionAttachment_sizeBytes_positive',
       ])
     );
     expect(await migrateDeploy(emptySchema, prismaDir)).toContain('No pending migrations to apply');
@@ -327,6 +334,7 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
       });
       const g2Output = await migrateDeploy(stagedSchema, prismaDir);
       expect(g2Output).toContain(`Applying migration \`${G2_MIGRATION}\``);
+      expect(g2Output).toContain(`Applying migration \`${G2_RETENTION_MIGRATION}\``);
       expect(g2Output).not.toContain(`Applying migration \`${HASH_MIGRATION}\``);
       expect(await tableNames(admin, stagedSchema)).toEqual(ALL_TABLES);
       expect(await v1Rows(db, stagedSchema)).toEqual(v1Before);
