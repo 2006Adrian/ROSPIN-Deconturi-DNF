@@ -253,7 +253,13 @@ describe('beneficiary CUI', () => {
     const result = parse(receipt('TOTAL 45,50\n'));
     expect(result.beneficiaryCui).toBeNull();
     expect(result.warnings).toContain('BENEFICIARY_CUI_NOT_FOUND');
-    expect(JSON.stringify(result)).not.toContain(SUPPLIER_CUI);
+    expect(result.supplierCui).toBe(`RO${SUPPLIER_CUI}`);
+    const withoutSupplierCui = {
+      ...result,
+      supplierCui: null,
+      evidence: { ...result.evidence, supplierCui: undefined },
+    };
+    expect(JSON.stringify(withoutSupplierCui)).not.toContain(SUPPLIER_CUI);
   });
 
   it.each([
@@ -331,4 +337,43 @@ it('returns an empty, valid result for a page without text', () => {
 it('gives the same result for the same input', () => {
   const text = receipt('TOTAL 45,50\nCARD 45,50\n');
   expect(parse(text)).toEqual(parse(text));
+});
+
+describe('advisory #69/#70 hints (supplierCui, detectedCurrency, foreignAmountMinor)', () => {
+  it('extracts supplierCui alongside beneficiaryCui without mixing them', () => {
+    const result = parse(`${INVOICE}\nTotal de plata 100,00 lei\n`);
+    expect(result.supplierCui).toBe(`RO${SUPPLIER_CUI}`);
+    expect(result.beneficiaryCui).toBe(BUYER_CUI);
+    expect(result.detectedCurrency).toBe('RON');
+    expect(result.foreignAmountMinor).toBeNull();
+    expect(result.evidence.supplierCui?.[0]?.snippet).toContain(SUPPLIER_CUI);
+  });
+
+  it('extracts foreign EU VAT supplierCui when present and rejects IBANs', () => {
+    const result = parse(
+      'FACTURA nr. 88\nFurnizor: ESA Store GmbH\nVAT ID: DE123456789\nData: 05.11.2026\nTotal de plata 25,00 EUR\n'
+    );
+    expect(result.supplierCui).toBe('DE123456789');
+    expect(result.detectedCurrency).toBe('EUR');
+    expect(result.foreignAmountMinor).toBe(2500);
+    expect(result.amountMinor).toBeNull();
+    expect(result.warnings).toContain('AMOUNT_FOREIGN_CURRENCY');
+  });
+
+  it('surfaces detectedCurrency and foreignAmountMinor on dual EUR+RON invoices without mutating RON amountMinor', () => {
+    const result = parse(`${INVOICE}\nTotal de plata  100,00 EUR\nTotal de plata  497,00 LEI\n`);
+    expect(result.amountMinor).toBe(49700);
+    expect(result.detectedCurrency).toBe('EUR');
+    expect(result.foreignAmountMinor).toBe(10000);
+  });
+
+  it('leaves supplierCui null when only buyer CUI exists or multiple distinct supplier CUIs appear', () => {
+    const buyerOnly = parse(`FACTURA nr. 7\nClient: Y DEMO\nCUI: ${SUPPLIER_CUI}\n`);
+    expect(buyerOnly.supplierCui).toBeNull();
+
+    const ambiguous = parse(
+      `FACTURA nr. 7\nFurnizor: X SRL\nCUI: ${SUPPLIER_CUI}\nCUI: ${BUYER_CUI}\n`
+    );
+    expect(ambiguous.supplierCui).toBeNull();
+  });
 });

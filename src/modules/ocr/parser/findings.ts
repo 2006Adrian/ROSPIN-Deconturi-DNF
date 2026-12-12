@@ -17,11 +17,14 @@ export function isUnreliable(row: Row): boolean {
 export class Findings {
   readonly fields: Fields = {
     supplier: null,
+    supplierCui: null,
     documentDate: null,
     documentType: null,
     documentNumber: null,
     amountMinor: null,
     beneficiaryCui: null,
+    detectedCurrency: null,
+    foreignAmountMinor: null,
   };
   readonly evidence: Partial<Record<FieldName, ExtractionEvidence[]>> = {};
   private readonly warningSet = new Set<ExtractionWarning>();

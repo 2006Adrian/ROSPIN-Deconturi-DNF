@@ -70,6 +70,113 @@ export function readJpegOrientation(bytes) {
   return 1;
 }
 
+/** Decodes a JPEG/PNG into upright 8-bit RGBA (4 bytes/pixel) with transparency flattened on white. */
+export function decodeToRgba(bytes, mimeType, maxPixels) {
+  const { width, height } = readImageSize(bytes, mimeType);
+  if (width * height > maxPixels) throw new EngineError('IMAGE_TOO_LARGE');
+  if (width === 0 || height === 0) throw new EngineError('CORRUPT_FILE');
+
+  let decoded;
+  try {
+    decoded =
+      mimeType === 'image/png'
+        ? PNG.sync.read(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+        : jpeg.decode(bytes, {
+            useTArray: true,
+            formatAsRGBA: true,
+            tolerantDecoding: false,
+            maxResolutionInMP: Math.ceil(maxPixels / 1_000_000),
+            maxMemoryUsageInMB: 512,
+          });
+  } catch {
+    throw new EngineError('CORRUPT_FILE');
+  }
+  if (decoded.width * decoded.height > maxPixels) throw new EngineError('IMAGE_TOO_LARGE');
+
+  const rgba = decoded.data;
+  const out = new Uint8Array(decoded.width * decoded.height * 4);
+  for (let p = 0; p < out.length; p += 4) {
+    const alpha = rgba[p + 3];
+    if (alpha === 255) {
+      out[p] = rgba[p];
+      out[p + 1] = rgba[p + 1];
+      out[p + 2] = rgba[p + 2];
+    } else {
+      const inv = 255 - alpha;
+      out[p] = Math.round((rgba[p] * alpha + 255 * inv) / 255);
+      out[p + 1] = Math.round((rgba[p + 1] * alpha + 255 * inv) / 255);
+      out[p + 2] = Math.round((rgba[p + 2] * alpha + 255 * inv) / 255);
+    }
+    out[p + 3] = 255;
+  }
+
+  const image = { width: decoded.width, height: decoded.height, data: out };
+  return mimeType === 'image/jpeg'
+    ? applyOrientationRgba(image, readJpegOrientation(bytes))
+    : image;
+}
+
+/** Converts an RGBA image to 8-bit grayscale luminance. */
+export function rgbaToGray(image) {
+  const { width, height, data } = image;
+  const out = new Uint8Array(width * height);
+  for (let i = 0, p = 0; i < out.length; i += 1, p += 4) {
+    out[i] = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
+  }
+  return { width, height, data: out };
+}
+
+function rotateRgba(image, degrees) {
+  if (degrees === 0) return image;
+  const { width, height, data } = image;
+  const swap = degrees !== 180;
+  const outWidth = swap ? height : width;
+  const outHeight = swap ? width : height;
+  const out = new Uint8Array(data.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let tx = height - 1 - y;
+      let ty = x;
+      if (degrees === 180) {
+        tx = width - 1 - x;
+        ty = height - 1 - y;
+      } else if (degrees === 270) {
+        tx = y;
+        ty = width - 1 - x;
+      }
+      const src = (y * width + x) * 4;
+      const dst = (ty * outWidth + tx) * 4;
+      out[dst] = data[src];
+      out[dst + 1] = data[src + 1];
+      out[dst + 2] = data[src + 2];
+      out[dst + 3] = data[src + 3];
+    }
+  }
+  return { width: outWidth, height: outHeight, data: out };
+}
+
+function mirrorRgba(image) {
+  const { width, height, data } = image;
+  const out = new Uint8Array(data.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const src = (y * width + x) * 4;
+      const dst = (y * width + (width - 1 - x)) * 4;
+      out[dst] = data[src];
+      out[dst + 1] = data[src + 1];
+      out[dst + 2] = data[src + 2];
+      out[dst + 3] = data[src + 3];
+    }
+  }
+  return { width, height, data: out };
+}
+
+function applyOrientationRgba(image, orientation) {
+  const mirrored = [2, 4, 5, 7].includes(orientation);
+  const degrees = { 3: 180, 4: 180, 5: 270, 6: 90, 7: 90, 8: 270 }[orientation] ?? 0;
+  return rotateRgba(mirrored ? mirrorRgba(image) : image, degrees);
+}
+
 /** Decodes a JPEG/PNG into 8-bit grayscale, with transparency flattened on white. */
 export function decodeToGray(bytes, mimeType, maxPixels) {
   const { width, height } = readImageSize(bytes, mimeType);

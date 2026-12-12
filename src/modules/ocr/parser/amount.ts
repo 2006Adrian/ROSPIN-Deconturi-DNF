@@ -15,6 +15,7 @@ interface Candidate {
   readonly row: Row;
   readonly isForeign: boolean;
   readonly isExplicitRon: boolean;
+  readonly currencyCode: string | null;
 }
 
 const TOTAL_RE = /\bT[O0]TA[L1I]A?\b/;
@@ -35,13 +36,80 @@ const CASH_RE = /NUMERAR|CASH/;
 const CHANGE_RE = /^REST\b(?! DE PLATA)/;
 
 const RON_RE = /\b(?:LEI|RON)\b/;
-const FOREIGN = '(?:EUR|EURO|USD|GBP|CHF|HUF|MDL|[€$£])';
+const FOREIGN = '(?:EUR|EURO|USD|GBP|CHF|HUF|MDL|PLN|CZK|BGN|[€$£])';
 const FOREIGN_AMOUNT_RE = new RegExp(
   `\\d[.,]\\d{2}\\s?${FOREIGN}(?![A-Z])|(?<![A-Z])${FOREIGN}\\s?-?\\d|\\b(?:MONEDA|VALUTA)\\b[\\s:]*${FOREIGN}`
 );
-const FOREIGN_WORD_RE = new RegExp(`(?<![A-Z])${FOREIGN}(?![A-Z])`);
+const FOREIGN_WORD_RE = new RegExp(`(?<![A-Z])(${FOREIGN})(?![A-Z])`);
+
+function normalizeForeignCurrency(raw: string): string {
+  switch (raw) {
+    case 'EURO':
+    case '€':
+      return 'EUR';
+    case '$':
+      return 'USD';
+    case '£':
+      return 'GBP';
+    default:
+      return raw;
+  }
+}
+
+function detectCurrencyInText(text: string): string | null {
+  const foreign = FOREIGN_WORD_RE.exec(text)?.[1];
+  if (foreign) return normalizeForeignCurrency(foreign);
+  if (RON_RE.test(text)) return 'RON';
+  return null;
+}
 
 const unique = (values: readonly number[]) => [...new Set(values)];
+
+function extractForeignHints(
+  candidates: readonly Candidate[],
+  rows: readonly Row[],
+  hasUnreadableTotal: boolean,
+  out: Findings
+): void {
+  const foreignCandidates = candidates.filter((c) => c.isForeign && c.currencyCode !== null);
+  if (foreignCandidates.length > 0) {
+    const currencies = new Set(foreignCandidates.map((c) => c.currencyCode as string));
+    if (currencies.size !== 1) return;
+    const currency = foreignCandidates[0]!.currencyCode as string;
+    out.set('detectedCurrency', currency);
+    out.addEvidence('detectedCurrency', foreignCandidates[0]!.row, 'currency.foreign', 'HIGH');
+
+    const payable = foreignCandidates.filter((c) => c.kind === 'PAYABLE');
+    const chosen = payable.length > 0 ? payable : foreignCandidates;
+    const chosenTotal = chosen[0]!;
+    if (
+      unique(chosen.map((c) => c.minor)).length === 1 &&
+      !hasUnreadableTotal &&
+      isAcceptableAmount(chosenTotal.minor) &&
+      !rows.some((row) => /\bSTORN/.test(row.folded)) &&
+      !(chosen.length === 1 && isUnreliable(chosenTotal.row))
+    ) {
+      out.set('foreignAmountMinor', chosenTotal.minor);
+      out.addEvidence(
+        'foreignAmountMinor',
+        chosenTotal.row,
+        chosenTotal.kind === 'PAYABLE' ? 'foreign.payable' : 'foreign.plain',
+        'HIGH'
+      );
+    }
+    return;
+  }
+
+  // Fallback: explicit MONEDA / VALUTA cue even if total row lacked currency token
+  for (const row of rows) {
+    const m = /\b(?:MONEDA|VALUTA)\b[\s:]*([A-Z]{3}|EURO|[€$£])/.exec(row.folded);
+    if (m && m[1]) {
+      out.set('detectedCurrency', normalizeForeignCurrency(m[1]));
+      out.addEvidence('detectedCurrency', row, 'currency.cue', 'MEDIUM');
+      return;
+    }
+  }
+}
 
 export function parseAmount(
   rows: readonly Row[],
@@ -86,14 +154,20 @@ export function parseAmount(
     if (!TOTAL_RE.test(label) && !PAYABLE_RE.test(label) && !isChitantaSum) return;
     if (!isChitantaSum && OTHER_TOTAL_RE.test(label)) return;
 
-    const add = (minor: number, kind: TotalKind, source: Row) =>
+    const add = (minor: number, kind: TotalKind, source: Row) => {
+      const combined = `${folded} ${source.folded}`;
+      const foreignMatch = FOREIGN_WORD_RE.exec(combined)?.[1];
       candidates.push({
         kind,
         minor,
         row: source,
-        isForeign: FOREIGN_WORD_RE.test(`${folded} ${source.folded}`),
-        isExplicitRon: RON_RE.test(`${folded} ${source.folded}`),
+        isForeign: Boolean(foreignMatch),
+        isExplicitRon: RON_RE.test(combined),
+        currencyCode: foreignMatch
+          ? normalizeForeignCurrency(foreignMatch)
+          : detectCurrencyInText(combined),
       });
+    };
     const kind = PAYABLE_RE.test(label) || isChitantaSum ? 'PAYABLE' : 'PLAIN';
 
     if (single !== null) {
@@ -132,20 +206,26 @@ export function parseAmount(
     out.warn(
       hasUnreadableTotal || netAndVatSums.length > 0 ? 'AMOUNT_AMBIGUOUS' : 'AMOUNT_NOT_FOUND'
     );
+    extractForeignHints(candidates, rows, hasUnreadableTotal, out);
     return;
   }
 
   const hasForeignAmounts = rows.some((row) => FOREIGN_AMOUNT_RE.test(row.folded));
   const usable = candidates.filter((c) => !c.isForeign && (c.isExplicitRon || !hasForeignAmounts));
-  if (usable.length === 0) return reject('AMOUNT_FOREIGN_CURRENCY', candidates);
+  if (usable.length === 0) {
+    extractForeignHints(candidates, rows, hasUnreadableTotal, out);
+    return reject('AMOUNT_FOREIGN_CURRENCY', candidates);
+  }
 
   const payable = usable.filter((c) => c.kind === 'PAYABLE');
   const chosen = payable.length > 0 ? payable : usable;
   const total = chosen[0] as Candidate;
   if (unique(chosen.map((c) => c.minor)).length > 1 || hasUnreadableTotal) {
+    extractForeignHints(candidates, rows, hasUnreadableTotal, out);
     return reject('AMOUNT_AMBIGUOUS', usable);
   }
   if (!isAcceptableAmount(total.minor) || rows.some((row) => /\bSTORN/.test(row.folded))) {
+    extractForeignHints(candidates, rows, hasUnreadableTotal, out);
     return reject('AMOUNT_NOT_POSITIVE', usable);
   }
 
@@ -155,7 +235,10 @@ export function parseAmount(
   const hasConflict =
     otherTotals.some((minor) => !isNetPlusVat(minor)) ||
     netAndVatSums.some((sum) => sum !== total.minor);
-  if (hasConflict) return reject('AMOUNT_AMBIGUOUS', usable);
+  if (hasConflict) {
+    extractForeignHints(candidates, rows, hasUnreadableTotal, out);
+    return reject('AMOUNT_AMBIGUOUS', usable);
+  }
 
   let isConfirmed =
     netAndVatSums.includes(total.minor) || [...netAmounts, ...otherTotals].some(isNetPlusVat);
@@ -165,6 +248,7 @@ export function parseAmount(
     vatAmounts.length > 0 &&
     !isConfirmed
   ) {
+    extractForeignHints(candidates, rows, hasUnreadableTotal, out);
     return reject('AMOUNT_AMBIGUOUS', usable);
   }
 
@@ -175,17 +259,26 @@ export function parseAmount(
       paid - returned === total.minor || payments.some((p) => p.minor - returned === total.minor);
     const isChangeUnknown =
       change === null && (hasChangeRow || payments.some((p) => p.isCash)) && paid > total.minor;
-    if (!isSettled && !isChangeUnknown) return reject('AMOUNT_PAYMENT_MISMATCH', usable);
+    if (!isSettled && !isChangeUnknown) {
+      extractForeignHints(candidates, rows, hasUnreadableTotal, out);
+      return reject('AMOUNT_PAYMENT_MISMATCH', usable);
+    }
     isConfirmed ||= isSettled;
   }
 
   if (!isConfirmed && chosen.length === 1 && isUnreliable(total.row)) {
+    extractForeignHints(candidates, rows, hasUnreadableTotal, out);
     return reject('AMOUNT_LOW_CONFIDENCE', usable);
   }
   out.set('amountMinor', total.minor);
   const ruleId = total.kind === 'PAYABLE' ? 'total.payable' : 'total.plain';
   for (const c of chosen.slice(0, 3)) {
     out.addEvidence('amountMinor', c.row, ruleId, isConfirmed ? 'HIGH' : 'MEDIUM');
+  }
+  extractForeignHints(candidates, rows, hasUnreadableTotal, out);
+  if (out.fields.detectedCurrency === null) {
+    out.set('detectedCurrency', 'RON');
+    out.addEvidence('detectedCurrency', total.row, 'currency.ron', 'MEDIUM');
   }
 }
 

@@ -3,6 +3,7 @@ import { Worker } from 'node:worker_threads';
 import type { TextPage } from './document-text';
 import { OcrError, isOcrErrorCode } from './errors';
 import { DECODER_LIMITS, OCR_LIMITS } from './limits';
+import type { RedactionPageSource } from './redaction/types';
 
 export const SUPPORTED_MIME_TYPES = ['image/jpeg', 'image/png', 'application/pdf'] as const;
 export type SupportedMimeType = (typeof SUPPORTED_MIME_TYPES)[number];
@@ -40,6 +41,7 @@ export interface EngineOptions {
 const MODULE_DIR = join(process.cwd(), 'src', 'modules', 'ocr');
 const OCR_WORKER_PATH = join(MODULE_DIR, 'worker', 'engine-worker.mjs');
 const DECODE_WORKER_PATH = join(MODULE_DIR, 'worker', 'decode-worker.mjs');
+const REDACT_WORKER_PATH = join(MODULE_DIR, 'worker', 'redact-worker.mjs');
 const TESSDATA_DIR = join(MODULE_DIR, 'assets', 'tessdata');
 
 interface Waiter {
@@ -181,6 +183,27 @@ export function decodePages(
       bytes: new Uint8Array(file),
       mimeType,
       limits: { ...DECODER_LIMITS, maxDecodedPixels: OCR_LIMITS.maxDecodedPixels },
+    },
+    timeoutMs
+  );
+}
+
+/**
+ * Inspects a document for sensitive-data redaction: decodes/rasterizes pages to RGBA and gathers
+ * PDFium text-layer char boxes + Tesseract OCR word boxes in an isolated worker thread.
+ */
+export function inspectForRedaction(
+  file: Buffer,
+  mimeType: SupportedMimeType,
+  timeoutMs: number = OCR_LIMITS.timeoutMs
+): Promise<readonly RedactionPageSource[]> {
+  return runWorker<RedactionPageSource>(
+    REDACT_WORKER_PATH,
+    {
+      bytes: new Uint8Array(file),
+      mimeType,
+      tessdataDir: TESSDATA_DIR,
+      limits: OCR_LIMITS,
     },
     timeoutMs
   );
