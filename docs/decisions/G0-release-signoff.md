@@ -50,13 +50,23 @@
 
 ## 4. Open Non-Blocking Mentor Policy Clarifications (`BLOCKED_POLICY`)
 
-These five G0 policy questions remain open for ROSPIN mentor sign-off (`Technical Errata` §21); G0 runs with documented safe technical defaults until written clarification is recorded in `docs/decisions/`:
+At the time of the initial G0 sign-off (`1ff4f61`), these five G0 policy questions remained open for ROSPIN mentor sign-off (`Technical Errata` §21), with G0 operating on documented safe technical defaults until written clarification was recorded in `docs/decisions/`:
 
 - `#33` (`BP-01`): Official PDF template, numbering, IBAN inclusion, signature requirements (default: provisional `DEC-YYYY-NNNNNN`, separate full/redacted PDFs).
 - `#34` (`BP-02`): `ADMIN` vs strict `FINANCIAR`-only IBAN & no-self-approval (default: conservative strict `FINANCIAR`-only full IBAN and universal anti-self-approval).
 - `#35` (`BP-03`): Sensitive attachment classification & redaction workflow (default: fail-closed E01 rules).
 - `#38` (`BP-06`): Official ROSPIN CUI wording & minor demo expectations (default: placeholder CUI reminder + E04 under-16 synthetic consent check).
 - `#39` (`BP-07`): Accounting export reference date, columns & rejection matrix (default: `PAID` by `paidAt` in `Europe/Bucharest`, IBAN omitted, formula-safe CSV).
+
+### Post-Mentor-Feedback Milestone Closeout Addendum (`2026-12-12`)
+
+Following the December 12, 2026 ROSPIN mentor clarification session ([2026-12-12-mentor-feedback-product-direction.md](2026-12-12-mentor-feedback-product-direction.md), [ADR-0003](ADR-0003-roadmap-reconciliation-post-mentor-feedback.md)):
+
+- **Closed for hackathon (`RESOLVED_FOR_HACKATHON`):** `#33` (`BP-01`), `#34` (`BP-02`), and `#38` (`BP-06`). Follow-up hackathon PDF, official fiscal copy (`Asociația Romanian Space Initiative`, `CIF/CUI 45667935`), and 8-project catalog updates are tracked in `G1 — Optional Extensions` (`#69`, `#71`, `#73`).
+- **Moved to `Deferred / Post-Hackathon` milestone (`phase:G0` removed):**
+  - `#35` (`BP-03`): Hackathon automatic IBAN/CNP masking is unblocked and tracked in `G1` (`#69`, `#70`, `#23`, `#25`); remaining production PII retention/taxonomy/SLA governance stays open under `BLOCKED_POLICY`.
+  - `#39` (`BP-07`): Reclassified to non-blocking deferred accounting assumptions (`question`, `deferred`), with hackathon export alignment tracked in `#71` (`G1`) and `#28` (`G2`).
+- **Milestone Status:** **`G0 — Core MVP`** (milestone `#1`) is formally **closed** (`16/16` issues closed, `0` open).
 
 _(Optional maintainer CI follow-up requiring `workflow` GitHub token scope: add `npx vitest run tests/acceptance tests/security` to `verify` and `docker compose exec -T app node scripts/smoke-pdf-fonts.mjs` to `docker-smoke` in `.github/workflows/ci.yml`.)_
 
