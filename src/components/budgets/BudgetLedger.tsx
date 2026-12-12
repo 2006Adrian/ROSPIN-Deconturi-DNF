@@ -49,7 +49,7 @@ export function LedgerTable({
                 })}
               </time>
             </td>
-            <td data-label={t.actor}>{entry.actorName ?? '—'}</td>
+            <td data-label={t.actor}>{entry.actorName ?? entry.actorId}</td>
             <td className={styles.amount} data-label={t.reserved}>
               {formatDeltaMinor(entry.reservedDeltaMinor, locale)}
             </td>

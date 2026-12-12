@@ -126,12 +126,12 @@ export function BudgetImpactPanel({
   readonly query: BudgetImpactQuery;
   readonly onImpact: (impact: BudgetImpactDto | null) => void;
 }) {
-  const { result } = useOperationsRead<{ impact: BudgetImpactDto }>(budgetImpactUrl(query));
+  const { result } = useOperationsRead<BudgetImpactDto>(budgetImpactUrl(query));
   const report = useRef(onImpact);
   useEffect(() => {
     report.current = onImpact;
   });
-  const impact = result?.data?.impact ?? null;
+  const impact = result?.data ?? null;
   useEffect(() => report.current(impact), [impact]);
   if (!result) {
     return <p role="status">{budgetMessages(view.locale).impact.loading}</p>;

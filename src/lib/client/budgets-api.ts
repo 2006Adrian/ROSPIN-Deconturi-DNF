@@ -15,6 +15,13 @@ import type {
   BudgetPatchInput,
 } from '@/shared/validation/p2-budget-schemas';
 
+export type {
+  BudgetDto,
+  BudgetEntryDto,
+  BudgetImpactDto,
+  BudgetSummaryDto,
+} from '@/shared/dto/budget-dto';
+
 export interface BudgetProject {
   readonly id: string;
   readonly code: string;

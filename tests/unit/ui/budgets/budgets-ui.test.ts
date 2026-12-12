@@ -23,6 +23,7 @@ import { P2_ERROR_CODES } from '@/shared/contracts/errors';
 import {
   computeBudgetBalance,
   type BudgetDto,
+  type BudgetEntryDto,
   type BudgetImpactDto,
 } from '@/shared/dto/budget-dto';
 import {
@@ -294,27 +295,23 @@ describe('P2-08 budget screens', () => {
   });
 
   it('lists ledger entries with signed deltas, actor and time', () => {
-    const html = renderToStaticMarkup(
-      createElement(LedgerTable, {
-        locale: 'en',
-        entries: [
-          {
-            id: 'entry-1',
-            budgetId: 'budget-1',
-            sourceType: 'EXPENSE',
-            sourceId: 'expense-1',
-            sourceVersion: 1,
-            actorId: 'actor-1',
-            kind: 'SPEND',
-            reservedDeltaMinor: -5_000,
-            spentDeltaMinor: 5_000,
-            advanceDeltaMinor: 0,
-            actorName: 'Demo Finance',
-            createdAt: '2026-12-01T10:00:00.000Z',
-          },
-        ],
-      })
-    );
+    const entry: BudgetEntryDto = {
+      id: 'entry-1',
+      budgetId: 'budget-1',
+      sourceType: 'EXPENSE',
+      sourceId: 'expense-1',
+      sourceVersion: 1,
+      actorId: 'actor-1',
+      kind: 'SPEND',
+      reservedDeltaMinor: -5_000,
+      spentDeltaMinor: 5_000,
+      advanceDeltaMinor: 0,
+      createdAt: '2026-12-01T10:00:00.000Z',
+    };
+    const render = (value: BudgetEntryDto) =>
+      renderToStaticMarkup(createElement(LedgerTable, { locale: 'en', entries: [value] }));
+    expect(render(entry)).toContain('actor-1');
+    const html = render({ ...entry, actorName: 'Demo Finance' });
     expect(html).toContain('Expenditure');
     expect(html).toContain('-50.00 RON');
     expect(html).toContain('+50.00 RON');
