@@ -4,8 +4,10 @@ import { isValidG0ProjectCode } from '@/shared/contracts/projects';
 import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
 import {
   BranchSchema,
+  CurrencyCodeSchema,
   DocumentTypeSchema,
   IsoCalendarDateSchema,
+  MAX_EXCHANGE_RATE_MICROS,
   MAX_EXPENSE_LINES,
   MAX_EXPENSE_TOTAL_MINOR,
   MAX_LINE_AMOUNT_MINOR,
@@ -31,9 +33,28 @@ export const ExpenseRevisionSnapshotSchema = z
           .object({
             date: IsoCalendarDateSchema,
             supplier: noIban(200).nullable(),
+            supplierCui: noIban(32).nullable().optional(),
+            description: noIban(500).nullable().optional(),
             documentType: DocumentTypeSchema,
             documentNumber: noIban(120).nullable(),
             amountMinor: z.number().int().min(1).max(MAX_LINE_AMOUNT_MINOR),
+            originalCurrency: CurrencyCodeSchema.nullable().optional(),
+            originalAmountMinor: z
+              .number()
+              .int()
+              .min(1)
+              .max(MAX_LINE_AMOUNT_MINOR)
+              .nullable()
+              .optional(),
+            exchangeRateMicros: z
+              .number()
+              .int()
+              .min(1)
+              .max(MAX_EXCHANGE_RATE_MICROS)
+              .nullable()
+              .optional(),
+            exchangeRateDate: IsoCalendarDateSchema.nullable().optional(),
+            exchangeRateSource: noIban(120).nullable().optional(),
             attachmentCount: z.number().int().nonnegative(),
           })
           .strict()

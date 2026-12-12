@@ -11,7 +11,7 @@ import { StatusBadge } from '@/components/shared/StatusBadge';
 import { AttachmentUploader } from '@/components/volunteer/AttachmentUploader';
 import { OcrReview } from '@/components/receipt-review/OcrReview';
 import { DuplicateReviewPanel } from '@/components/receipt-review/DuplicateReviewPanel';
-import { reviewableAttachments } from '@/lib/client/receipt-review';
+import { canAutoExtractAttachment, reviewableAttachments } from '@/lib/client/receipt-review';
 import {
   CLIENT_MAX_EXPENSE_LINES,
   ClientApiError,
@@ -117,6 +117,7 @@ export function ExpenseFormView({
   const [deleting, setDeleting] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [lineBusyKey, setLineBusyKey] = useState<string | null>(null);
+  const [autoOcrTargetByLine, setAutoOcrTargetByLine] = useState<Record<string, string>>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [hasConflict, setHasConflict] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -1315,18 +1316,24 @@ export function ExpenseFormView({
                         lineId={draft.persistedId}
                         expenseVersion={expense.version}
                         attachments={receipts}
+                        ocrAutoEnabled={Boolean(receiptFeatures?.ocr && isEditable)}
                         receiptReview={
                           ocrReceipts.length ? (
                             <OcrReview
-                              key={JSON.stringify([
-                                draft,
-                                expense.version,
-                                ocrReceipts.map((item) => item.id),
-                              ])}
+                              key={draft.persistedId}
                               attachments={ocrReceipts}
                               draft={draft}
                               locale={locale}
                               apiClient={apiClient}
+                              autoRunAttachmentId={autoOcrTargetByLine[draft.localKey] ?? null}
+                              onAutoRunConsumed={() =>
+                                setAutoOcrTargetByLine((prev) => {
+                                  if (!(draft.localKey in prev)) return prev;
+                                  const next = { ...prev };
+                                  delete next[draft.localKey];
+                                  return next;
+                                })
+                              }
                               onApply={(values) => updateLocalLine(draft.localKey, values)}
                             />
                           ) : null
@@ -1334,6 +1341,14 @@ export function ExpenseFormView({
                         editable={isEditable}
                         disabled={anyMutationBusy}
                         onChanged={() => refreshExpensePreservingUnsaved(expense.id)}
+                        onUploaded={(uploadedAttachment) => {
+                          if (canAutoExtractAttachment(uploadedAttachment, receiptFeatures)) {
+                            setAutoOcrTargetByLine((prev) => ({
+                              ...prev,
+                              [draft.localKey]: uploadedAttachment.id,
+                            }));
+                          }
+                        }}
                         onConflict={() => reloadLatestFull(expense.id)}
                         apiClient={apiClient}
                       />

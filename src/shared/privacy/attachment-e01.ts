@@ -10,16 +10,19 @@
  */
 
 export type E01SensitivityStatus = 'STANDARD' | 'RESTRICTED_SENSITIVE' | 'UNCLASSIFIED';
+export type E01AutoRedactionStatus = 'NONE' | 'REDACTED' | 'FAILED';
 
 export interface E01PersistedAttachmentFields {
   readonly sensitivityStatus: E01SensitivityStatus;
   readonly redactedStorageKey?: string | null;
   readonly redactionVerifiedAt?: Date | string | null;
+  readonly autoRedactionStatus?: E01AutoRedactionStatus;
 }
 
 export interface E01AttachmentDtoFields {
   readonly sensitivityStatus: E01SensitivityStatus;
   readonly hasVerifiedRedaction: boolean;
+  readonly autoRedactionStatus?: E01AutoRedactionStatus;
 }
 
 /**
@@ -51,6 +54,9 @@ export function hasVerifiedRedactedCopy(attachment: {
 export function isAttachmentReadyForCoordinatorReview(
   attachment: E01PersistedAttachmentFields
 ): boolean {
+  if (attachment.autoRedactionStatus === 'FAILED') {
+    return hasVerifiedRedactedCopy(attachment);
+  }
   if (attachment.sensitivityStatus === 'STANDARD') {
     return true;
   }
@@ -60,12 +66,16 @@ export function isAttachmentReadyForCoordinatorReview(
 /**
  * [DECISION] E01 & E09 — Authoritative DTO/UI predicate for serialized `AttachmentDto` objects
  * whose `hasVerifiedRedaction` boolean was derived server-side via `hasVerifiedRedactedCopy()`:
+ * - `autoRedactionStatus === 'FAILED'`: fails closed unless `hasVerifiedRedaction === true`.
  * - `STANDARD`: allowed directly.
  * - `UNCLASSIFIED` / `RESTRICTED_SENSITIVE`: allowed ONLY when `hasVerifiedRedaction === true`.
  */
 export function isAttachmentDtoReadyForCoordinatorReview(
   attachment: E01AttachmentDtoFields
 ): boolean {
+  if (attachment.autoRedactionStatus === 'FAILED') {
+    return attachment.hasVerifiedRedaction === true;
+  }
   if (attachment.sensitivityStatus === 'STANDARD') {
     return true;
   }
