@@ -1,8 +1,8 @@
-# ROSPIN Platform — Module 3: Deconturi (G0 Core MVP)
+# ROSPIN Platform — Module 3: Deconturi
 
 Local-first demo web application for volunteer expense reimbursements (**Deconturi**) built for **ROSPIN (Cluj-Napoca branch)** under the **MIT License**.
 
-> **Demo-Only Notice:** This repository delivers the **G0 Core MVP** for local evaluation and demonstration. It uses **strictly fictional seed data** (`@example.com` emails, synthetic `TEST` IBANs, synthetic receipts) and a demo **„Intră ca…”** user switcher. It is **not** production-ready, does **not** integrate with real ROSPIN systems or bank accounts, and does **not** carry GDPR or accounting certification. See [docs/limitations.md](docs/limitations.md).
+> **Demo-Only Notice:** This repository is for local evaluation and demonstration. It uses **strictly fictional seed data** (`@example.com` emails, synthetic `TEST` IBANs, synthetic receipts) and a demo **„Intră ca…”** user switcher. It is **not** production-ready, does **not** integrate with real ROSPIN systems or bank accounts, and does **not** carry GDPR or accounting certification. See [docs/limitations.md](docs/limitations.md).
 
 ---
 
@@ -39,6 +39,14 @@ From a clean checkout of this repository, run:
 docker compose up --build
 ```
 
+This starts the G0 profile, with every extension off. To start the **OCR-first demo profile**, with local receipt reading, duplicate warnings, notifications and XLSX export, run:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
+```
+
+Both commands use the same data volumes, so you can switch between profiles. The [five-minute demo](docs/demo-guide.md) uses the second one. Neither needs an API key.
+
 What happens automatically on startup (`docker-entrypoint.sh`):
 
 1. Starts PostgreSQL 16 (`postgres:16-alpine`) on the internal Docker network with a persistent volume (`postgres_data`).
@@ -56,6 +64,7 @@ What happens automatically on startup (`docker-entrypoint.sh`):
 - **Coordinator Inbox:** `http://localhost:3000/ro/coordinator`
 - **Finance Console:** `http://localhost:3000/ro/finance`
 - **Oversight & Demo Switcher:** `http://localhost:3000/ro/admin`
+- **Notifications Inbox (when `NOTIFICATIONS_ENABLED=true`):** `http://localhost:3000/ro/notifications`
 - **Shared Expense Detail (Staff / PDF / E01):** `http://localhost:3000/ro/expenses/<expenseId>`
 
 ---
@@ -75,6 +84,7 @@ Copy `.env.example` to `.env` for local host development (`.env` is gitignored �
 | `OCR_ENABLED` | `false` | G1 extension flag (disabled in G0) |
 | `PDF_EXTRACTION_ENABLED` | `false` | G1 extension flag (disabled in G0) |
 | `DUPLICATE_REVIEW_ENABLED` | `false` | G1 extension flag (disabled in G0) |
+| `AUTO_REDACTION_ENABLED` | `false` | G1 extension flag (implemented in `#70` / `#79`; disabled by default, awaits `#25` security gate addendum) |
 | `PROJECT_BUDGETS_ENABLED` | `false` | G1 extension flag (disabled in G0; gated on `#36`) |
 | `ADVANCES_ENABLED` | `false` | G1 extension flag (disabled in G0; gated on `#37`) |
 | `XLSX_EXPORT_ENABLED` | `false` | G2 extension flag (disabled in G0) |
@@ -90,18 +100,21 @@ For the delivery profile and the timed technical handover, see [ROSPIN technical
 
 ### Active in G0 Core MVP
 - **Common ROSPIN Model & 9 Official Roles:** `User`, `UserRole` (branch-scoped or global `branch = null`), `AuditLog`, `PointTransaction` (plus `awardPoints()` simulation; Deconturi does not award points), `Branch` (`BUCURESTI`, `CLUJ_NAPOCA`, `TIMISOARA`, `PITESTI`, `BUZAU`).
-- **Static Fictional G0 Project Catalog:** `ROSDC`, `MASTERCLASS`, `ROSPIN_ACADEMY` (`src/shared/contracts/projects.ts`).
+- **Official ROSPIN Project Catalog & G0 Compatibility:** All 8 official ROSPIN projects (`ROSPIN_SAT_1`, `FAST_EXPO`, `ROSDC`, `ADMIN_HQ`, `RIVER_ROVER`, `ROSPIN_SCHOOL`, `FILIALA_CLUJ_NAPOCA`, `OTHER`) plus the 2 retained G0 demo codes (`MASTERCLASS`, `ROSPIN_ACADEMY`) in `src/shared/contracts/projects.ts` (seeded into `Project` by `prisma/seed.ts`).
 - **Demo Session, CSRF & RBAC (`E08`, `E15`):** Signed `HttpOnly` cookie sessions (`GET/POST/DELETE /api/session`), session-bound CSRF tokens (`GET /api/csrf`, `X-CSRF-Token`), strict server-side RBAC and branch scope on every route, `404` out-of-scope masking.
-- **Expense & Line CRUD + Integer Money (`E06`, `E07`, `E09`):** Partial `DRAFT` saving, strict completeness validation on `submit`/`resubmit`, integer minor units (`amountMinor`, `totalMinor`) recalculated server-side, free-text IBAN blocking on `rejectionReason`, synthetic `TEST` IBAN enforcement, 5-case `PATCH` IBAN semantics.
+- **Expense & Line CRUD, Integer Money & Manual BNR FX (`E06`, `E07`, `E09`, `#72`, `#73`):** Partial `DRAFT` saving, strict completeness validation on `submit`/`resubmit`, integer minor units (`amountMinor`, `totalMinor`) recalculated server-side, optional line `supplierCui` and `description`, deterministic `BigInt` foreign-currency BNR conversion (`RON`/`EUR`/ISO-4217 with explicit rate, reference date, source, and Finance verification), free-text IBAN blocking across free-text fields (`rejectionReason`, `description`, `supplierCui`, `exchangeRateSource`, duplicate decision reasons), synthetic `TEST` IBAN enforcement, and 5-case `PATCH` IBAN semantics.
 - **Workflow State Machine & Atomic `AuditLog` (`E14`):** `DRAFT -> SUBMITTED -> APPROVED -> VERIFIED -> PAID` plus `REJECTED -> SUBMITTED`, optimistic locking (`version`), strict anti-self-approval (`actorId !== authorId`), and same-transaction `AuditLog` rollback guarantee.
-- **Private Attachments & E01 Classification (`E01`, `E10`):** Local disk `StorageProvider` outside `public/`, magic-byte & MIME checks (JPEG/PNG/PDF; SVG/HTML/spoofed files blocked), `UNCLASSIFIED` / `STANDARD` / `RESTRICTED_SENSITIVE` governance, Finance redacted copies, `Cache-Control: private, no-store`.
-- **Numbered Romanian PDFs (`E05`, `E10`, `E12`):** `DEC-YYYY-NNNNNN` PostgreSQL sequence numbering, immutable `bytea` storage, `PRE_PAYMENT` (`v1`) → `FINAL` (`v2`) revisions, `VOIDED` watermarked archive on `VERIFIED -> REJECTED`, separate `full` (Finance-only) and `redacted` PDFs with locally bundled Noto Sans Romanian diacritics.
+- **Private Attachments & E01 Classification (`E01`, `E10`):** Local disk `StorageProvider` outside `public/`, magic-byte & MIME checks (JPEG/PNG/PDF; SVG/HTML/spoofed files blocked), `UNCLASSIFIED` / `STANDARD` / `RESTRICTED_SENSITIVE` governance, mandatory ROSPIN `Asociația Romanian Space Initiative` / `CIF/CUI 45667935` upload reminder, Finance redacted copies, `Cache-Control: private, no-store`.
+- **Numbered Romanian PDFs (`E05`, `E10`, `E12`, `#71`, `#73`):** `DEC-YYYY-NNNNNN` PostgreSQL sequence numbering, finalized `v1-rospin-hackathon` layout with `Asociația Romanian Space Initiative · CIF/CUI 45667935`, 3-column signature block, and line/foreign-currency details, immutable `bytea` storage, `PRE_PAYMENT` (`v1`) → `FINAL` (`v2`) revisions, `VOIDED` watermarked archive on `VERIFIED -> REJECTED`, separate `full` (Finance-only) and `redacted` PDFs with locally bundled Noto Sans Romanian diacritics.
 - **Monthly CSV Export (`AC-2`):** `FINANCIAR`-scoped export (`GET /api/reports/export?project=...&month=YYYY-MM`) filtered by `paidAt` in `Europe/Bucharest`, IBAN omitted, CSV formula-injection neutralized.
 - **RO/EN Localization, Responsive `360px` Layout & Accessibility:** Romanian default (`/ro/*`), English (`/en/*`), external JSON catalogs (`messages/{ro,en}.json`), keyboard-accessible modals and focus rings.
 
-### Disabled in G0 (All Flags `false`)
-- **G1 Optional Extensions:** Local OCR, PDF extraction, duplicate review, and the human confirmation UI (`#21`–`#23`) are integrated behind flags (`false` by default in G0). Project budget and advance schemas are migrated (`#18`), while their workflow flows await policy decisions `#36` and `#37`.
-- **G2 Product Maturity:** Submitted revision history with retained attachment references (`ADR-0002`), deterministic verification checklist, scoped notification inbox, role dashboards/searchable queues, mobile review steps, and scoped XLSX workbooks (`#26`–`#29`) are integrated behind default-off flags. Runtime probes (`GET /api/health`, `GET /api/ready`) and verified local Compose backup/restore/reconcile scripts (`#30`) are documented in [docs/decisions/G2-operations.md](docs/decisions/G2-operations.md).
+### Disabled in G0, Enabled by `docker-compose.demo.yml` Where Noted
+
+`docker-compose.demo.yml` turns on `OCR_ENABLED`, `PDF_EXTRACTION_ENABLED`, `DUPLICATE_REVIEW_ENABLED`, `XLSX_EXPORT_ENABLED` and `NOTIFICATIONS_ENABLED`. Automatic redaction, budgets and advances stay off in both profiles.
+
+- **G1 Optional Extensions:** Local OCR, PDF extraction, duplicate review, the inline human confirmation UI (`#21`–`#23`), and automatic local PII redaction (`AUTO_REDACTION_ENABLED`, `#70` / `#79` — irreversible image pixel blackout and rasterized flattened-PDF rebuild for IBAN/CNP with fail-closed `E01` fallback, kept off pending the `#25` security gate addendum) are integrated behind flags (`false` by default in G0). Project budget and advance schemas are migrated (`#18`), while their workflow flows await policy decisions `#36` and `#37`.
+- **G2 Product Maturity:** Submitted revision history with retained attachment references (`ADR-0002`), deterministic verification checklist, scoped notification inbox, role dashboards/searchable queues, mobile review steps, and scoped XLSX workbooks (aligned with `ExpenseLines` supplier CUI, description, and foreign-currency columns in `#71`) (`#26`–`#29`) are integrated behind default-off flags. Runtime probes (`GET /api/health`, `GET /api/ready`) and verified local Compose backup/restore/reconcile scripts (`#30`) are documented in [docs/decisions/G2-operations.md](docs/decisions/G2-operations.md).
 
 ---
 
@@ -142,7 +155,7 @@ All 16 seeded accounts are fictional (`@example.com`) and cover all 9 official R
 2. Click **`+ Decont nou`** (or top bar **`Decont nou`** → `/ro/volunteer/expenses/new`), select project **`ROSDC`**, enter synthetic IBAN **`RO00TEST0000000000001234`**, and click **`Salvează ciorna`**.
 3. Click **`+ Adaugă linie de cheltuială`** for line 1: date `2026-12-10`, supplier `Papetărie Demo SRL`, type `Bon fiscal`, number `BF-AC1-01`, amount `45.50`, click **`Salvează linia`**, then select a synthetic receipt (e.g. `tests/fixtures/receipts/valid-receipt.png`), check the E01 attestation box (`STANDARD`), and click **`Încarcă documentul`**.
 4. Add line 2: date `2026-12-11`, supplier `Transport Demo SA`, type `Factură`, number `FAC-AC1-02`, amount `104.50`, click **`Salvează linia`**, upload a receipt (e.g. `tests/fixtures/receipts/valid-receipt.pdf`), check the E01 attestation box (`STANDARD`), and click **`Încarcă documentul`**.
-5. Confirm **`Total autoritar server`** displays **`150.00 RON`** (`15000` minor units) and click **`Depune decontul spre aprobare`** (`SUBMITTED`).
+5. Confirm **`Total autoritar server`** displays **`150,00 RON`** (`15000` minor units) and click **`Depune decontul spre aprobare`** (`SUBMITTED`).
 
 ### `AC-2` — Coordinator approves, Finance verifies & pays, paid expense appears in monthly CSV
 1. Switch user (top-bar quick selector or `/ro/login`) to **`Demo Coordonator Cluj`** (`seed-user-coord-cluj`), open `/ro/coordinator`, and click **`Aprobă decontul`** on the `150.00 RON` expense (`APPROVED`).
@@ -284,8 +297,9 @@ npm run dev
 | `npm run typecheck` | TypeScript strict check (`tsc --noEmit`) |
 | `npm run test:unit` | Fast unit & SSR privacy tests (no DB required) |
 | `npm run test:integration` | Real PostgreSQL integration tests (requires `DATABASE_URL`) |
-| `npx vitest run tests/acceptance tests/security` | Protected G0 acceptance (`AC-1`–`AC-4`) & security/IBAN anti-leak suites (requires `DATABASE_URL`) |
+| `npx vitest run tests/acceptance tests/security --no-file-parallelism` | Protected G0 & G1 acceptance (`AC-1`–`AC-4`) & security/IBAN anti-leak suites (requires `DATABASE_URL`) |
 | `docker compose exec -T app node scripts/smoke-pdf-fonts.mjs` | Verifies bundled Romanian Noto Sans fonts & PDF generation inside the built container (`E12`) |
+| `docker compose exec -T app node scripts/smoke-ocr-docker.mjs` | Verifies offline local Tesseract OCR & PDFium extraction inside the built container (`E13`) |
 | `npm run build` | Production Next.js build |
 
 Real observed execution results for the G0 release gate are recorded in [docs/qa-reports/G0-gate-report.md](docs/qa-reports/G0-gate-report.md).
@@ -304,7 +318,8 @@ Real observed execution results for the G0 release gate are recorded in [docs/qa
 | `@prisma/client` / `prisma` | `6.9.0` | `Apache-2.0` | PostgreSQL ORM & versioned migrations |
 | `zod` | `3.25.56` | `MIT` | Server-side input validation |
 | `pdf-lib`, `@pdf-lib/fontkit` | `1.17.1` / `1.1.1` | `MIT` | In-memory numbered PDF generation & font embedding |
-| `tesseract.js`, `@hyzyla/pdfium`, `jpeg-js`, `pngjs` | `7.0.0` / `3.0.1` / `0.4.4` / `7.0.0` | `Apache-2.0` / `MIT` / `BSD-3-Clause` / `MIT` | Local offline OCR & bounded image/PDF decoding (`E13`, gated by flags) |
+| `tesseract.js`, `@hyzyla/pdfium`, `jpeg-js`, `pngjs` | `7.0.0` / `3.0.1` / `0.4.4` / `7.0.0` | `Apache-2.0` / `MIT` / `BSD-3-Clause` / `MIT` | Local offline OCR, bounded image/PDF decoding & auto-redaction (`E13`, gated by flags) |
+| `xlsx` | `0.20.3` | `Apache-2.0` | Formula-safe multi-sheet XLSX accounting export (gated by flag) |
 | `NotoSans-Regular.ttf`, `NotoSans-Bold.ttf` (`assets/fonts/`) | `NotoSans-v2.015` | `OFL-1.1` | Locally bundled Romanian diacritics PDF fonts (`E12`) |
 | `ron.traineddata`, `eng.traineddata` (`src/modules/ocr/assets/tessdata/`) | `tessdata_fast@87416418` | `Apache-2.0` | Locally bundled offline Tesseract OCR language models (`E13`) |
 
@@ -316,5 +331,5 @@ Real observed execution results for the G0 release gate are recorded in [docs/qa
 
 - **5-minute live demo script & 15-minute handover guide:** [docs/demo-guide.md](docs/demo-guide.md)
 - **Known limitations, disabled G1/G2 flags & open ROSPIN policy clarifications:** [docs/limitations.md](docs/limitations.md)
-- **Independent G0 QA gate report:** [docs/qa-reports/G0-gate-report.md](docs/qa-reports/G0-gate-report.md)
+- **QA gate reports:** [G0](docs/qa-reports/G0-gate-report.md), [G1 Track 1](docs/qa-reports/G1-gate-report.md)
 - **ROSPIN Platform contacts (`docs/ROSPIN 3.docx.pdf` p. 8):** Simonel David (ROSPIN Platform lead); Maria Podea & Larisa Vlasiu (ROSPIN Cluj-Napoca mentors) — `cluj-napoca@rospin.org` · `rospin.org`.
