@@ -30,6 +30,17 @@ export interface ReceiptExtractionV2 extends ReceiptExtractionResult {
   parserVersion: string;
 }
 
+/**
+ * Shape persisted in `ReceiptExtraction.suggestions` (#18). The versions live in their own columns.
+ * Always build it with `toStoredReceiptSuggestions` (src/shared/validation/g1-schemas.ts), which
+ * rejects IBANs, unknown keys and long text. `evidence[].snippet` is a short fragment around one
+ * field, never the OCR text of the document.
+ */
+export type ReceiptExtractionSuggestions = Omit<
+  ReceiptExtractionV2,
+  'engineVersion' | 'parserVersion'
+>;
+
 export interface ReceiptExtractor {
   extract(file: Buffer, mimeType: string): Promise<ReceiptExtractionResult | ReceiptExtractionV2>;
 }

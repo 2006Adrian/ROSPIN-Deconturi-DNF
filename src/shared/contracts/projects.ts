@@ -3,6 +3,7 @@
  *
  * Expense.project remains a V1-compatible string/code in G0.
  * G0 does NOT require the persistent G1 Prisma `Project` model (added additively in #18 / G1-01).
+ * prisma/seed.ts copies this catalog into `Project` (`code`, `nameRo` as `name`, `active`).
  */
 
 export interface StaticDemoProject {
