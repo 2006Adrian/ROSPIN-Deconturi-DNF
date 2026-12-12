@@ -1,7 +1,7 @@
 import { ExpenseStatus } from '@prisma/client';
 import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
 import { G2_WORKFLOW_HOOK_ORDER, type WorkflowHook } from '@/shared/contracts/workflow';
-import { ExpenseRevisionSnapshotSchema } from '@/shared/validation/g2-schemas';
+import { ExpenseRevisionSnapshotWithCurrencySchema } from './schemas';
 
 function safeMetadata(text: string | null) {
   return text && !detectForbiddenIbanInText(text).detected ? text : null;
@@ -23,9 +23,16 @@ export const revisionWorkflowHook: WorkflowHook = {
           select: {
             date: true,
             supplier: true,
+            supplierCui: true,
+            description: true,
             documentType: true,
             documentNumber: true,
             amountMinor: true,
+            originalCurrency: true,
+            originalAmountMinor: true,
+            exchangeRateMicros: true,
+            exchangeRateDate: true,
+            exchangeRateSource: true,
             attachments: {
               select: {
                 id: true,
@@ -46,16 +53,31 @@ export const revisionWorkflowHook: WorkflowHook = {
       },
     });
     if (!expense.submittedAt) throw new Error('Submitted expense is missing its timestamp.');
-    const snapshot = ExpenseRevisionSnapshotSchema.parse({
+    const snapshot = ExpenseRevisionSnapshotWithCurrencySchema.parse({
       project: expense.project,
       branch: expense.branch,
       totalMinor: expense.totalMinor,
       lines: expense.lines.map((line) => ({
         date: line.date?.toISOString().slice(0, 10),
         supplier: safeMetadata(line.supplier),
+        ...(line.supplierCui !== null ? { supplierCui: safeMetadata(line.supplierCui) } : {}),
+        ...(line.description !== null ? { description: safeMetadata(line.description) } : {}),
         documentType: line.documentType,
         documentNumber: safeMetadata(line.documentNumber),
         amountMinor: line.amountMinor,
+        ...(line.originalCurrency !== null ? { originalCurrency: line.originalCurrency } : {}),
+        ...(line.originalAmountMinor !== null
+          ? { originalAmountMinor: line.originalAmountMinor }
+          : {}),
+        ...(line.exchangeRateMicros !== null
+          ? { exchangeRateMicros: line.exchangeRateMicros }
+          : {}),
+        ...(line.exchangeRateDate !== null
+          ? { exchangeRateDate: line.exchangeRateDate.toISOString().slice(0, 10) }
+          : {}),
+        ...(line.exchangeRateSource !== null
+          ? { exchangeRateSource: safeMetadata(line.exchangeRateSource) }
+          : {}),
         attachmentCount: line.attachments.length,
       })),
     });

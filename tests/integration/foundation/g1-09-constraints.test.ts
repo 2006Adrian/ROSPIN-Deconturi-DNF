@@ -146,6 +146,36 @@ describePg('G1-09 PostgreSQL integrity constraints & official project seed (#69,
       })
     ).rejects.toThrow(/ExpenseLine_foreign_currency_coherent/);
 
+    // Converted RON overflow (10^12 bani > 10^9) -> DB CHECK rejects
+    await expect(
+      client.expenseLine.create({
+        data: {
+          id: nextId('line'),
+          expenseId: expense.id,
+          originalCurrency: 'EUR',
+          originalAmountMinor: 1_000_000_000,
+          exchangeRateMicros: 1_000_000_000,
+          exchangeRateDate: day('2026-12-10'),
+          exchangeRateSource: 'BNR 2026-12-10',
+        },
+      })
+    ).rejects.toThrow(/ExpenseLine_foreign_currency_coherent/);
+
+    // Converted RON underflow to 0 bani (1 * 1 / 1e6 -> 0) -> DB CHECK rejects
+    await expect(
+      client.expenseLine.create({
+        data: {
+          id: nextId('line'),
+          expenseId: expense.id,
+          originalCurrency: 'JPY',
+          originalAmountMinor: 1,
+          exchangeRateMicros: 1,
+          exchangeRateDate: day('2026-12-10'),
+          exchangeRateSource: 'BNR 2026-12-10',
+        },
+      })
+    ).rejects.toThrow(/ExpenseLine_foreign_currency_coherent/);
+
     // Foreign metadata on RON row -> DB CHECK rejects
     await expect(
       client.expenseLine.create({
@@ -200,37 +230,38 @@ describePg('G1-09 PostgreSQL integrity constraints & official project seed (#69,
     expect(validAtt.autoRedactionStatus).toBe(AttachmentAutoRedactionStatus.REDACTED);
     expect(validAtt.autoRedactionDetectedKinds).toEqual(['IBAN', 'CNP']);
 
-    // Raw IBAN string in autoRedactionDetectedKinds -> DB CHECK rejects
-    await expect(
-      client.attachment.create({
-        data: {
-          id: nextId('att'),
-          expenseLineId: line.id,
-          storageKey: nextId('key'),
-          originalName: 'receipt2.png',
-          mimeType: 'image/png',
-          sizeBytes: 128,
-          autoRedactionStatus: AttachmentAutoRedactionStatus.REDACTED,
-          autoRedactionDetectedKinds: ['RO00TEST0000000000001234'],
-        },
-      })
-    ).rejects.toThrow(/Attachment_autoRedactionDetectedKinds_safe/);
+    // Adversarial payloads that bypass naive regex denylists MUST all be rejected by the allowlist CHECK
+    const forbiddenKindsPayloads = [
+      ['RO00TEST0000000000001234'],
+      ['RO 00 TEST 0000 0000 0000 1234'],
+      ['RO00.TEST.0000.0000.0000.1234'],
+      ['RO00  TEST  0000  0000  0000  1234'],
+      ['1900101123456'],
+      ['190 0101 123456'],
+      ['1-900101-123456'],
+      ['Raw PII note: demo person'],
+      [{ iban: 'secret' }, 12345],
+      ['IBAN', 'IBAN'],
+      ['IBAN', 'CNP', 'IBAN'],
+    ];
 
-    // Raw 13-digit Romanian CNP string in autoRedactionDetectedKinds -> DB CHECK rejects
-    await expect(
-      client.attachment.create({
-        data: {
-          id: nextId('att'),
-          expenseLineId: line.id,
-          storageKey: nextId('key'),
-          originalName: 'receipt3.png',
-          mimeType: 'image/png',
-          sizeBytes: 128,
-          autoRedactionStatus: AttachmentAutoRedactionStatus.REDACTED,
-          autoRedactionDetectedKinds: ['1900101123456'],
-        },
-      })
-    ).rejects.toThrow(/Attachment_autoRedactionDetectedKinds_safe/);
+    for (const badKinds of forbiddenKindsPayloads) {
+      await expect(
+        client.attachment.create({
+          data: {
+            id: nextId('att'),
+            expenseLineId: line.id,
+            storageKey: nextId('key'),
+            originalName: 'receipt-bad.png',
+            mimeType: 'image/png',
+            sizeBytes: 128,
+            autoRedactionStatus: AttachmentAutoRedactionStatus.REDACTED,
+            autoRedactionDetectedKinds: badKinds as never,
+          },
+        }),
+        JSON.stringify(badKinds)
+      ).rejects.toThrow(/Attachment_autoRedactionDetectedKinds_safe/);
+    }
   });
 
   it('allows optional supplierCui, detectedCurrency, and foreignAmountMinor in ReceiptExtraction.suggestions', async () => {

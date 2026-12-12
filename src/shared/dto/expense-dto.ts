@@ -21,6 +21,7 @@ import type { AuthenticatedViewer, ViewerRoleGrant } from '@/modules/auth/types'
 import { hasVerifiedRedactedCopy } from '@/shared/privacy/attachment-e01';
 import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
 import { maskIban } from '@/shared/privacy/iban-mask';
+import type { AutoRedactionDetectedKind } from '@/shared/validation/g1-schemas';
 
 export interface AttachmentSource {
   readonly id: string;
@@ -97,7 +98,7 @@ export interface AttachmentDto {
   readonly classifiedAt: string | null;
   readonly hasVerifiedRedaction: boolean;
   readonly autoRedactionStatus?: AttachmentAutoRedactionStatus;
-  readonly autoRedactionDetectedKinds?: readonly string[] | null;
+  readonly autoRedactionDetectedKinds?: readonly AutoRedactionDetectedKind[] | null;
   readonly createdAt: string;
   readonly downloadUrl: string;
 }
@@ -154,10 +155,19 @@ function toIsoDateOnly(date: Date | null): string | null {
   return date.toISOString().slice(0, 10);
 }
 
-function toSafeDetectedKinds(raw: unknown): readonly string[] | null {
+function toSafeDetectedKinds(raw: unknown): readonly AutoRedactionDetectedKind[] | null {
   if (!Array.isArray(raw)) return null;
-  const safe = raw.filter((item): item is string => item === 'IBAN' || item === 'CNP');
-  return safe;
+  const seen = new Set<AutoRedactionDetectedKind>();
+  for (const item of raw) {
+    if (item === 'IBAN' || item === 'CNP') {
+      seen.add(item);
+    }
+  }
+  return Array.from(seen);
+}
+
+function scrubFreeTextIban(value: string | null): string | null {
+  return value && detectForbiddenIbanInText(value).detected ? '•••' : value;
 }
 
 function toAttachmentDto(att: AttachmentSource): AttachmentDto {
@@ -191,15 +201,8 @@ function toExpenseLineDto(line: ExpenseLineSource): ExpenseLineDto {
     expenseId: line.expenseId,
     date: toIsoDateOnly(line.date),
     supplier: line.supplier,
-    ...(line.supplierCui !== undefined ? { supplierCui: line.supplierCui } : {}),
-    ...(line.description !== undefined
-      ? {
-          description:
-            line.description && detectForbiddenIbanInText(line.description).detected
-              ? '•••'
-              : line.description,
-        }
-      : {}),
+    ...(line.supplierCui !== undefined ? { supplierCui: scrubFreeTextIban(line.supplierCui) } : {}),
+    ...(line.description !== undefined ? { description: scrubFreeTextIban(line.description) } : {}),
     documentType: line.documentType,
     documentNumber: line.documentNumber,
     amountMinor: line.amountMinor,
@@ -214,7 +217,7 @@ function toExpenseLineDto(line: ExpenseLineSource): ExpenseLineDto {
       ? { exchangeRateDate: toIsoDateOnly(line.exchangeRateDate) }
       : {}),
     ...(line.exchangeRateSource !== undefined
-      ? { exchangeRateSource: line.exchangeRateSource }
+      ? { exchangeRateSource: scrubFreeTextIban(line.exchangeRateSource) }
       : {}),
     ...(line.exchangeRateVerifiedById !== undefined
       ? { exchangeRateVerifiedById: line.exchangeRateVerifiedById }
