@@ -17,6 +17,7 @@ import {
   formatDateTime,
   formatRonFromMinor,
   hasAnyRole,
+  resolveStaffLoadErrorState,
   sumExpenseTotalsMinor,
 } from '@/components/expense-detail/staff-domain';
 import {
@@ -65,6 +66,7 @@ export function CoordinatorInboxView({
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setBanner(null);
     try {
       const currentViewer = await apiClient.getSession();
       setViewer(currentViewer);
@@ -73,9 +75,18 @@ export function CoordinatorInboxView({
         setExpenses(list);
       } else {
         setExpenses([]);
+        setRejectTarget(null);
       }
     } catch (err) {
       if (err instanceof StaffApiError) {
+        const recovery = resolveStaffLoadErrorState(err.status);
+        if (recovery.clearViewer) {
+          setViewer(null);
+        }
+        if (recovery.clearLoadedData) {
+          setExpenses([]);
+          setRejectTarget(null);
+        }
         setBanner({ kind: 'error', text: translateStaffError(locale, err.code, err.message) });
       } else {
         setBanner({ kind: 'error', text: t.errors.NETWORK_ERROR });
@@ -170,6 +181,7 @@ export function CoordinatorInboxView({
       onSignedOut={() => {
         setViewer(null);
         setExpenses([]);
+        setRejectTarget(null);
       }}
     >
       <div className="staff-page-header">

@@ -11,6 +11,7 @@
  */
 
 import type { AttachmentDto, ExpenseDto, ViewerSessionDto } from '@/shared/dto/expense-dto';
+import { isAttachmentDtoReadyForCoordinatorReview } from '@/shared/privacy/attachment-e01';
 import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
 import type { StaffLocale } from './staff-i18n';
 
@@ -98,17 +99,38 @@ export function hasAnyRole(viewer: ViewerSessionDto | null, role: StaffRoleName)
 }
 
 /**
- * Checks whether an expense has any attachment that blocks Coordinator approval under E01.
+ * Checks whether an expense has any attachment that blocks Coordinator approval under E01,
+ * using the single authoritative shared E01 DTO predicate (`src/shared/privacy/attachment-e01.ts`):
+ * - `STANDARD`: allowed.
+ * - `UNCLASSIFIED` / `RESTRICTED_SENSITIVE`: allowed ONLY when `hasVerifiedRedaction === true`.
  */
 export function hasE01ApprovalBlocker(expense: ExpenseDto): boolean {
   const lines = expense.lines ?? [];
   return lines.some((line) =>
-    (line.attachments ?? []).some(
-      (att) =>
-        att.sensitivityStatus === 'UNCLASSIFIED' ||
-        (att.sensitivityStatus === 'RESTRICTED_SENSITIVE' && !att.hasVerifiedRedaction)
-    )
+    (line.attachments ?? []).some((att) => !isAttachmentDtoReadyForCoordinatorReview(att))
   );
+}
+
+export interface StaffLoadErrorStateAction {
+  readonly clearViewer: boolean;
+  readonly clearLoadedData: boolean;
+}
+
+/**
+ * State-hygiene policy for Staff loaders (`ExpenseDetailView`, `CoordinatorInboxView`, `FinanceWorkspaceView`):
+ * - `401`: session missing/expired -> clear BOTH viewer and loaded expense/document state.
+ * - `403` / `404`: authorization revoked or resource out-of-scope -> clear loaded expense/document state
+ *   so previously loaded sensitive data never remains visible after refresh.
+ * - Transient/other failures -> preserve existing state and show error banner.
+ */
+export function resolveStaffLoadErrorState(status: number | null): StaffLoadErrorStateAction {
+  if (status === 401) {
+    return { clearViewer: true, clearLoadedData: true };
+  }
+  if (status === 403 || status === 404) {
+    return { clearViewer: false, clearLoadedData: true };
+  }
+  return { clearViewer: false, clearLoadedData: false };
 }
 
 /**

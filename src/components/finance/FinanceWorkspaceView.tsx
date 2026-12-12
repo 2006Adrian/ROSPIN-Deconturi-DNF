@@ -18,6 +18,7 @@ import {
   formatDateTime,
   formatRonFromMinor,
   hasAnyRole,
+  resolveStaffLoadErrorState,
   sumExpenseTotalsMinor,
   type ExpenseDocumentRegistryDto,
 } from '@/components/expense-detail/staff-domain';
@@ -81,6 +82,7 @@ export function FinanceWorkspaceView({
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setBanner(null);
     try {
       const currentViewer = await apiClient.getSession();
       setViewer(currentViewer);
@@ -89,9 +91,24 @@ export function FinanceWorkspaceView({
         setExpenses(list);
       } else {
         setExpenses([]);
+        setDocsByExpense({});
+        setExpandedPdfExpenseId(null);
+        setPayConfirmId(null);
+        setRejectTarget(null);
       }
     } catch (err) {
       if (err instanceof StaffApiError) {
+        const recovery = resolveStaffLoadErrorState(err.status);
+        if (recovery.clearViewer) {
+          setViewer(null);
+        }
+        if (recovery.clearLoadedData) {
+          setExpenses([]);
+          setDocsByExpense({});
+          setExpandedPdfExpenseId(null);
+          setPayConfirmId(null);
+          setRejectTarget(null);
+        }
         setBanner({ kind: 'error', text: translateStaffError(locale, err.code, err.message) });
       } else {
         setBanner({ kind: 'error', text: t.errors.NETWORK_ERROR });
@@ -114,6 +131,21 @@ export function FinanceWorkspaceView({
         setDocsByExpense((prev) => ({ ...prev, [expenseId]: docs }));
       } catch (err) {
         if (err instanceof StaffApiError) {
+          const recovery = resolveStaffLoadErrorState(err.status);
+          if (recovery.clearViewer) {
+            setViewer(null);
+            setExpenses([]);
+            setDocsByExpense({});
+            setExpandedPdfExpenseId(null);
+            setPayConfirmId(null);
+            setRejectTarget(null);
+          } else if (recovery.clearLoadedData) {
+            setDocsByExpense((prev) => {
+              const next = { ...prev };
+              delete next[expenseId];
+              return next;
+            });
+          }
           setBanner({ kind: 'error', text: translateStaffError(locale, err.code, err.message) });
         }
       }
@@ -224,6 +256,9 @@ export function FinanceWorkspaceView({
         setViewer(null);
         setExpenses([]);
         setDocsByExpense({});
+        setExpandedPdfExpenseId(null);
+        setPayConfirmId(null);
+        setRejectTarget(null);
       }}
     >
       <div className="staff-page-header">

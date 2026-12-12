@@ -147,6 +147,39 @@ describe('G0-09 SSR HTML Privacy, AC-3, E01 & E05 UI Guarantees', () => {
     expect(html).not.toContain(FULL_DEMO_IBAN);
     expect(html).toContain('Document restricționat sau neclasificat (E01)');
     expect(html).not.toContain('/api/attachments/att-restricted');
+
+    // Once Finance verifies a redacted copy for an UNCLASSIFIED document, Coordinator can approve
+    // and receives ONLY the ?variant=redacted download link (zero full IBAN).
+    const verifiedUnclassExp = makeExpense({
+      iban: FULL_DEMO_IBAN,
+      status: 'SUBMITTED',
+      lines: [
+        {
+          ...restrictedExp.lines![0]!,
+          attachments: [
+            {
+              ...restrictedExp.lines![0]!.attachments![0]!,
+              id: 'att-unclass-verified',
+              sensitivityStatus: 'UNCLASSIFIED',
+              hasVerifiedRedaction: true,
+              downloadUrl: '/api/attachments/att-unclass-verified',
+            },
+          ],
+        },
+      ],
+    });
+    const verifiedHtml = renderToStaticMarkup(
+      React.createElement(ExpenseDetailView, {
+        locale: 'ro',
+        expenseId: verifiedUnclassExp.id,
+        initialViewer: coord,
+        initialExpense: verifiedUnclassExp,
+        initialDocuments: [],
+      })
+    );
+    expect(verifiedHtml).not.toContain(FULL_DEMO_IBAN);
+    expect(verifiedHtml).toContain('/api/attachments/att-unclass-verified?variant=redacted');
+    expect(verifiedHtml).not.toMatch(/disabled=""[^>]*>Aprobă decontul<\/button>/);
   });
 
   it('Finance workspace HTML renders full IBAN for scoped FINANCIAR, E05 PRE_PAYMENT/FINAL/VOIDED registry, and CSV export form', () => {

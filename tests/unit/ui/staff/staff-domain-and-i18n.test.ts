@@ -5,6 +5,8 @@ import {
   evaluateStaffActions,
   formatRonFromMinor,
   getAttachmentUiAccess,
+  hasE01ApprovalBlocker,
+  resolveStaffLoadErrorState,
   validateRejectReasonClient,
 } from '@/components/expense-detail/staff-domain';
 import {
@@ -121,34 +123,55 @@ describe('G0-09 Staff Domain Helpers, AC-3/AC-4/E01/E06 & RO/EN i18n', () => {
     expect(otherPerms.canReject).toBe(true);
   });
 
-  it('blocks Coordinator approve UI when an attachment is UNCLASSIFIED or unverified RESTRICTED_SENSITIVE (E01)', () => {
+  it('enforces unified E01 Coordinator approval gating for STANDARD, UNCLASSIFIED, and RESTRICTED_SENSITIVE', () => {
     const coord = makeViewer('coord-cj', [{ role: 'COORDONATOR_FILIALA', branch: 'CLUJ_NAPOCA' }]);
-    const restrictedExpense = makeExpense({
-      lines: [
-        {
-          id: 'l1',
-          expenseId: 'exp-staff-1',
-          date: '2026-12-10',
-          supplier: 'Transport Demo SA',
-          documentType: 'INVOICE',
-          documentNumber: 'FAC-1',
-          amountMinor: 15000,
-          createdAt: '2026-12-11T09:00:00.000Z',
-          updatedAt: '2026-12-11T09:00:00.000Z',
-          attachments: [
-            makeAttachment({
-              sensitivityStatus: 'RESTRICTED_SENSITIVE',
-              hasVerifiedRedaction: false,
-            }),
-          ],
-        },
-      ],
-    });
+    const withAttachment = (att: AttachmentDto) =>
+      makeExpense({
+        lines: [
+          {
+            id: 'l1',
+            expenseId: 'exp-staff-1',
+            date: '2026-12-10',
+            supplier: 'Transport Demo SA',
+            documentType: 'INVOICE',
+            documentNumber: 'FAC-1',
+            amountMinor: 15000,
+            createdAt: '2026-12-11T09:00:00.000Z',
+            updatedAt: '2026-12-11T09:00:00.000Z',
+            attachments: [att],
+          },
+        ],
+      });
 
-    const perms = evaluateStaffActions(coord, restrictedExpense);
-    expect(perms.hasBlockingAttachmentForApproval).toBe(true);
-    expect(perms.canApprove).toBe(false);
-    expect(perms.canReject).toBe(true);
+    // Unverified RESTRICTED_SENSITIVE -> blocked
+    const restrictedUnverified = withAttachment(
+      makeAttachment({ sensitivityStatus: 'RESTRICTED_SENSITIVE', hasVerifiedRedaction: false })
+    );
+    const permsRestrictedBlocked = evaluateStaffActions(coord, restrictedUnverified);
+    expect(permsRestrictedBlocked.hasBlockingAttachmentForApproval).toBe(true);
+    expect(permsRestrictedBlocked.canApprove).toBe(false);
+    expect(permsRestrictedBlocked.canReject).toBe(true);
+
+    // Verified RESTRICTED_SENSITIVE -> allowed
+    const restrictedVerified = withAttachment(
+      makeAttachment({ sensitivityStatus: 'RESTRICTED_SENSITIVE', hasVerifiedRedaction: true })
+    );
+    expect(hasE01ApprovalBlocker(restrictedVerified)).toBe(false);
+    expect(evaluateStaffActions(coord, restrictedVerified).canApprove).toBe(true);
+
+    // Unverified UNCLASSIFIED -> blocked
+    const unclassifiedUnverified = withAttachment(
+      makeAttachment({ sensitivityStatus: 'UNCLASSIFIED', hasVerifiedRedaction: false })
+    );
+    expect(hasE01ApprovalBlocker(unclassifiedUnverified)).toBe(true);
+    expect(evaluateStaffActions(coord, unclassifiedUnverified).canApprove).toBe(false);
+
+    // Verified UNCLASSIFIED -> allowed (E01 §2.4)
+    const unclassifiedVerified = withAttachment(
+      makeAttachment({ sensitivityStatus: 'UNCLASSIFIED', hasVerifiedRedaction: true })
+    );
+    expect(hasE01ApprovalBlocker(unclassifiedVerified)).toBe(false);
+    expect(evaluateStaffActions(coord, unclassifiedVerified).canApprove).toBe(true);
 
     // E01 attachment access: Coordinator gets PLACEHOLDER with null downloadUrl
     const coordAccess = getAttachmentUiAccess(
@@ -158,13 +181,15 @@ describe('G0-09 Staff Domain Helpers, AC-3/AC-4/E01/E06 & RO/EN i18n', () => {
     expect(coordAccess.mode).toBe('PLACEHOLDER');
     expect(coordAccess.downloadUrl).toBeNull();
 
-    // Coordinator gets verified redacted copy once Finance verifies it
-    const redactedAccess = getAttachmentUiAccess(
-      makeAttachment({ sensitivityStatus: 'RESTRICTED_SENSITIVE', hasVerifiedRedaction: true }),
-      false
-    );
-    expect(redactedAccess.mode).toBe('VERIFIED_REDACTED');
-    expect(redactedAccess.downloadUrl).toBe('/api/attachments/att-1?variant=redacted');
+    // Coordinator gets verified redacted copy once Finance verifies it (for both UNCLASSIFIED and RESTRICTED_SENSITIVE)
+    for (const status of ['UNCLASSIFIED', 'RESTRICTED_SENSITIVE'] as const) {
+      const redactedAccess = getAttachmentUiAccess(
+        makeAttachment({ sensitivityStatus: status, hasVerifiedRedaction: true }),
+        false
+      );
+      expect(redactedAccess.mode).toBe('VERIFIED_REDACTED');
+      expect(redactedAccess.downloadUrl).toBe('/api/attachments/att-1?variant=redacted');
+    }
 
     // Scoped Finance gets original + governance controls
     const finAccess = getAttachmentUiAccess(
@@ -175,6 +200,19 @@ describe('G0-09 Staff Domain Helpers, AC-3/AC-4/E01/E06 & RO/EN i18n', () => {
     expect(finAccess.downloadUrl).toBe('/api/attachments/att-1');
     expect(finAccess.canFinanceMarkRestricted).toBe(true);
     expect(finAccess.canFinanceUploadRedacted).toBe(true);
+  });
+
+  it('clears stale loaded staff data on 401/403/404 authorization or resource failures', () => {
+    expect(resolveStaffLoadErrorState(401)).toEqual({ clearViewer: true, clearLoadedData: true });
+    expect(resolveStaffLoadErrorState(403)).toEqual({ clearViewer: false, clearLoadedData: true });
+    expect(resolveStaffLoadErrorState(404)).toEqual({ clearViewer: false, clearLoadedData: true });
+    expect(resolveStaffLoadErrorState(409)).toEqual({ clearViewer: false, clearLoadedData: false });
+    expect(resolveStaffLoadErrorState(500)).toEqual({ clearViewer: false, clearLoadedData: false });
+    expect(resolveStaffLoadErrorState(0)).toEqual({ clearViewer: false, clearLoadedData: false });
+    expect(resolveStaffLoadErrorState(null)).toEqual({
+      clearViewer: false,
+      clearLoadedData: false,
+    });
   });
 
   it('allows full IBAN display ONLY for scoped FINANCIAR when view explicitly permits it (AC-4, E07)', () => {

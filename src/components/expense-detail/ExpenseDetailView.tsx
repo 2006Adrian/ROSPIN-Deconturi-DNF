@@ -14,6 +14,7 @@ import {
   evaluateStaffActions,
   formatDateTime,
   formatRonFromMinor,
+  resolveStaffLoadErrorState,
   type ExpenseDocumentRegistryDto,
 } from './staff-domain';
 import { getStaffMessages, translateStaffError, type StaffLocale } from './staff-i18n';
@@ -64,12 +65,15 @@ export function ExpenseDetailView({
 
   const loadExpense = useCallback(async () => {
     setLoading(true);
+    setBanner(null);
     try {
       const currentViewer = await apiClient.getSession();
       setViewer(currentViewer);
       if (!currentViewer) {
         setExpense(null);
         setDocuments([]);
+        setConfirmPay(false);
+        setRejectOpen(false);
         return;
       }
       const fetched = await apiClient.getExpense(expenseId);
@@ -86,6 +90,16 @@ export function ExpenseDetailView({
       }
     } catch (err) {
       if (err instanceof StaffApiError) {
+        const recovery = resolveStaffLoadErrorState(err.status);
+        if (recovery.clearViewer) {
+          setViewer(null);
+        }
+        if (recovery.clearLoadedData) {
+          setExpense(null);
+          setDocuments([]);
+          setConfirmPay(false);
+          setRejectOpen(false);
+        }
         setBanner({ kind: 'error', text: translateStaffError(locale, err.code, err.message) });
       } else {
         setBanner({ kind: 'error', text: t.errors.NETWORK_ERROR });
@@ -120,6 +134,18 @@ export function ExpenseDetailView({
       }
     } catch (err) {
       if (err instanceof StaffApiError) {
+        if (err.status === 401) {
+          setViewer(null);
+          setExpense(null);
+          setDocuments([]);
+          setConfirmPay(false);
+          setRejectOpen(false);
+        } else if (err.status === 404) {
+          setExpense(null);
+          setDocuments([]);
+          setConfirmPay(false);
+          setRejectOpen(false);
+        }
         setBanner({
           kind: 'error',
           text: translateStaffError(locale, err.code, err.message),
