@@ -1,11 +1,24 @@
-import { FinancialMovementType } from '@prisma/client';
-import { describe, expect, it } from 'vitest';
+import {
+  AdvanceSettlementMode,
+  AdvanceStatus,
+  Branch,
+  FinancialMovementType,
+  Role,
+  type PrismaClient,
+} from '@prisma/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   calculateExpenseReconciliation,
   calculateFullReturnWithoutExpense,
   parseIsoCalendarDateUtc,
   validateSettlementConfirmationForExpense,
 } from '@/modules/advances/advance-settlement.math';
+import {
+  AdvanceSettlementService,
+  type FullReturnSettledHookContext,
+} from '@/modules/advances/advance-settlement.service';
+import type { AuditService } from '@/modules/audit/audit.service';
+import type { AuthenticatedViewer } from '@/modules/auth/types';
 import { AppError, ERROR_CODES, G1_ERROR_CODES } from '@/shared/contracts/errors';
 import { P2_MAX_ADVANCE_AMOUNT_MINOR } from '@/shared/contracts/p2-contracts';
 
@@ -238,6 +251,187 @@ describe('P2-06 Pure Advance Settlement Math & Confirmation Validation (#97)', (
           code: ERROR_CODES.SENSITIVE_DATA_FORBIDDEN_IN_TEXT,
         })
       );
+    });
+  });
+
+  describe('AdvanceSettlementService setOnFullReturnSettled & ProjectBudget -> Advance lock order', () => {
+    const prevAdvancesFlag = process.env.ADVANCES_ENABLED;
+
+    afterEach(() => {
+      if (prevAdvancesFlag === undefined) {
+        delete process.env.ADVANCES_ENABLED;
+      } else {
+        process.env.ADVANCES_ENABLED = prevAdvancesFlag;
+      }
+    });
+
+    function buildFullReturnMockDb(budgetId: string | null) {
+      const lockOrder: string[] = [];
+      const now = new Date('2026-12-12T12:00:00.000Z');
+      const advanceRow = {
+        id: 'adv-lock-1',
+        authorId: 'user-author',
+        project: 'ROSDC',
+        branch: Branch.CLUJ_NAPOCA,
+        budgetId,
+        requestedMinor: 50_000,
+        issuedMinor: 50_000,
+        purpose: 'Avans test lock order',
+        status: AdvanceStatus.ISSUED,
+        version: 1,
+        rejectionReason: null,
+        settlementDueDate: new Date('2026-12-31T00:00:00.000Z'),
+        issuedTransactionDate: new Date('2026-12-01T00:00:00.000Z'),
+        issuedReference: 'OP-ISS-1',
+        issuedById: 'user-fin',
+        approvedById: 'user-coord',
+        budgetOverspendJustification: null,
+        submittedAt: now,
+        approvedAt: now,
+        issuedAt: now,
+        settledAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const settlementRow = {
+        id: 'set-lock-1',
+        advanceId: advanceRow.id,
+        expenseId: null,
+        mode: AdvanceSettlementMode.FULL_RETURN_WITHOUT_EXPENSE,
+        linkedAt: now,
+        unlinkedAt: null,
+        expenseVersion: null,
+        issuedMinor: 50_000,
+        justifiedMinor: 0,
+        dueToVolunteerMinor: 0,
+        dueToOrganizationMinor: 50_000,
+        returnRecordedAt: now,
+        settledAt: now,
+        reconciliationConfirmedById: 'user-fin',
+        reconciliationTransactionDate: new Date('2026-12-12T00:00:00.000Z'),
+        reconciliationReference: 'RET-LOCK-1',
+        reconciliationNote: null,
+      };
+      const movementRow = {
+        id: 'fm-lock-1',
+        movementType: FinancialMovementType.ADVANCE_FULL_RETURN,
+        advanceId: advanceRow.id,
+        expenseId: null,
+        settlementId: settlementRow.id,
+        branch: Branch.CLUJ_NAPOCA,
+        project: 'ROSDC',
+        amountMinor: 50_000,
+        transactionDate: new Date('2026-12-12T00:00:00.000Z'),
+        recordedAt: now,
+        reference: 'RET-LOCK-1',
+        confirmedById: 'user-fin',
+        confirmedBy: { id: 'user-fin', name: 'Financiar Test' },
+      };
+
+      const tx = {
+        $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+          const sql = strings.join('?').replace(/\s+/g, ' ').trim();
+          lockOrder.push(`${sql} [${values.join(',')}]`);
+          return [{ id: String(values[0]) }];
+        }),
+        advance: {
+          findUnique: vi.fn(async (args: { select?: Record<string, boolean> }) => {
+            if (args.select && Object.keys(args.select).length === 1 && args.select.budgetId) {
+              return { budgetId };
+            }
+            return advanceRow;
+          }),
+          updateMany: vi.fn(async () => ({ count: 1 })),
+          findUniqueOrThrow: vi.fn(async () => ({
+            ...advanceRow,
+            status: AdvanceStatus.SETTLED,
+            version: 2,
+            settledAt: now,
+            settlements: [settlementRow],
+            financialMovements: [movementRow],
+            deadlineExtensions: [],
+            documents: [],
+          })),
+        },
+        advanceSettlement: {
+          findFirst: vi.fn(async () => null),
+          create: vi.fn(async () => settlementRow),
+        },
+        financialMovement: {
+          create: vi.fn(async () => movementRow),
+        },
+      };
+
+      const db = {
+        $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+      } as unknown as PrismaClient;
+
+      const audit: AuditService = {
+        log: vi.fn(async () => undefined),
+      };
+
+      const financeViewer: AuthenticatedViewer = {
+        id: 'user-fin',
+        email: 'fin@example.com',
+        name: 'Financiar Test',
+        birthDate: null,
+        branch: Branch.CLUJ_NAPOCA,
+        syntheticParentalConsentRecorded: false,
+        roles: [{ role: Role.FINANCIAR, branch: Branch.CLUJ_NAPOCA }],
+      };
+
+      return { db, audit, lockOrder, financeViewer };
+    }
+
+    it('locks ProjectBudget BEFORE Advance when budgetId is non-null and supports runtime setOnFullReturnSettled registration & clearing', async () => {
+      process.env.ADVANCES_ENABLED = 'true';
+      const { db, audit, lockOrder, financeViewer } = buildFullReturnMockDb('budget-123');
+      const svc = new AdvanceSettlementService({ db, audit });
+
+      const hookCalls: FullReturnSettledHookContext[] = [];
+      svc.setOnFullReturnSettled(async (ctx) => {
+        hookCalls.push(ctx);
+      });
+
+      await svc.recordFullReturnWithoutExpense(financeViewer, 'adv-lock-1', {
+        version: 1,
+        transactionDate: '2026-12-12',
+        reference: 'RET-LOCK-1',
+      });
+
+      expect(lockOrder).toEqual([
+        'SELECT "id" FROM "ProjectBudget" WHERE "id" = ? FOR UPDATE [budget-123]',
+        'SELECT id FROM "Advance" WHERE id = ? FOR UPDATE [adv-lock-1]',
+      ]);
+      expect(hookCalls).toHaveLength(1);
+      expect(hookCalls[0]).toMatchObject({
+        advanceId: 'adv-lock-1',
+        budgetId: 'budget-123',
+        issuedMinor: 50_000,
+      });
+
+      // Clearing the runtime hook via setOnFullReturnSettled(undefined) stops invoking it
+      svc.setOnFullReturnSettled(undefined);
+      await svc.recordFullReturnWithoutExpense(financeViewer, 'adv-lock-1', {
+        version: 1,
+        transactionDate: '2026-12-12',
+        reference: 'RET-LOCK-2',
+      });
+      expect(hookCalls).toHaveLength(1);
+    });
+
+    it('skips ProjectBudget lock and locks only Advance when budgetId is null', async () => {
+      process.env.ADVANCES_ENABLED = 'true';
+      const { db, audit, lockOrder, financeViewer } = buildFullReturnMockDb(null);
+      const svc = new AdvanceSettlementService({ db, audit });
+
+      await svc.recordFullReturnWithoutExpense(financeViewer, 'adv-lock-1', {
+        version: 1,
+        transactionDate: '2026-12-12',
+        reference: 'RET-NO-BUDGET',
+      });
+
+      expect(lockOrder).toEqual(['SELECT id FROM "Advance" WHERE id = ? FOR UPDATE [adv-lock-1]']);
     });
   });
 });

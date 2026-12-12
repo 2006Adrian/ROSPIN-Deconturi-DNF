@@ -84,6 +84,7 @@ describePg(
         version?: number;
         issuedById?: string | null;
         approvedById?: string | null;
+        budgetId?: string | null;
       } = {}
     ) {
       const status = overrides.status ?? AdvanceStatus.ISSUED;
@@ -100,6 +101,7 @@ describePg(
           authorId,
           project: overrides.project ?? 'ROSDC',
           branch: overrides.branch ?? Branch.CLUJ_NAPOCA,
+          budgetId: overrides.budgetId ?? null,
           requestedMinor,
           issuedMinor: isIssuedOrSettled ? (overrides.issuedMinor ?? requestedMinor) : null,
           issuedAt: isIssuedOrSettled ? new Date() : null,
@@ -144,6 +146,8 @@ describePg(
       });
       await client.advance.deleteMany({ where: { id: mine } });
       await client.expense.deleteMany({ where: { id: mine } });
+      await client.projectBudget.deleteMany({ where: { id: mine } });
+      await client.project.deleteMany({ where: { id: mine } });
       if (createdUserIds.length > 0) {
         await client.userRole.deleteMany({ where: { userId: { in: createdUserIds } } });
         await client.user.deleteMany({ where: { id: { in: createdUserIds } } });
@@ -950,6 +954,112 @@ describePg(
       expect(adv4After.settledAt).toBeNull();
       expect(settlements4After).toBe(0);
       expect(movements4After).toBe(0);
+    });
+
+    it('supports runtime setOnFullReturnSettled hook registration and enforces ProjectBudget -> Advance lock order on budget-bound full returns', async () => {
+      const finViewer = (await loadViewerById(FIN_CLUJ, client))!;
+      const projectCode = `${RUN_PREFIX}-PROJ`.toUpperCase().replace(/[^A-Z0-9_-]/g, '_');
+      const project = await client.project.create({
+        data: {
+          id: nextId('project'),
+          code: projectCode,
+          name: 'Proiect lock order P2-06',
+        },
+      });
+      const budget = await client.projectBudget.create({
+        data: {
+          id: nextId('budget'),
+          projectId: project.id,
+          branch: Branch.CLUJ_NAPOCA,
+          periodStart: day('2026-01-01'),
+          periodEnd: day('2026-12-31'),
+          limitMinor: 100_000,
+          createdById: FIN_CLUJ,
+        },
+      });
+      const advance = await createTestAdvance({
+        project: project.code,
+        branch: Branch.CLUJ_NAPOCA,
+        requestedMinor: 50_000,
+        budgetId: budget.id,
+      });
+
+      const runtimeService = new AdvanceSettlementService({ db: client });
+      const hookContexts: FullReturnSettledHookContext[] = [];
+      runtimeService.setOnFullReturnSettled(async (ctx) => {
+        hookContexts.push(ctx);
+      });
+
+      // Hold a PostgreSQL FOR UPDATE lock on ProjectBudget to verify full-return blocks on ProjectBudget BEFORE settling
+      let releaseBudgetLock!: () => void;
+      const waitForBudgetLockRelease = new Promise<void>((resolve) => {
+        releaseBudgetLock = resolve;
+      });
+      let notifyBudgetLockAcquired!: () => void;
+      const budgetLockAcquired = new Promise<void>((resolve) => {
+        notifyBudgetLockAcquired = resolve;
+      });
+      const budgetLockTxPromise = client.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT "id" FROM "ProjectBudget" WHERE "id" = ${budget.id} FOR UPDATE
+        `;
+        notifyBudgetLockAcquired();
+        await waitForBudgetLockRelease;
+      });
+
+      await budgetLockAcquired;
+
+      let fullReturnSettled = false;
+      const fullReturnPromise = runtimeService
+        .recordFullReturnWithoutExpense(finViewer, advance.id, {
+          version: 1,
+          amountMinor: 50_000,
+          transactionDate: '2026-12-12',
+          reference: 'RET-BUDGET-LOCK-01',
+        })
+        .then((res) => {
+          fullReturnSettled = true;
+          return res;
+        });
+
+      // Give PostgreSQL time to reach the ProjectBudget FOR UPDATE lock wait
+      await new Promise((r) => setTimeout(r, 150));
+      expect(fullReturnSettled).toBe(false);
+
+      // Release ProjectBudget lock -> full-return completes cleanly with zero deadlock and fires runtime hook
+      releaseBudgetLock();
+      const [, result] = await Promise.all([budgetLockTxPromise, fullReturnPromise]);
+
+      expect(result.advance.status).toBe(AdvanceStatus.SETTLED);
+      expect(result.advance.budgetId).toBe(budget.id);
+      expect(hookContexts).toHaveLength(1);
+      expect(hookContexts[0]).toMatchObject({
+        advanceId: advance.id,
+        budgetId: budget.id,
+        issuedMinor: 50_000,
+        settlementId: result.settlement.id,
+        movementId: result.movement.id,
+      });
+
+      // Clearing runtime hook via setOnFullReturnSettled(undefined) prevents invocation on subsequent full-return
+      runtimeService.setOnFullReturnSettled(undefined);
+      const secondAdvance = await createTestAdvance({
+        project: project.code,
+        branch: Branch.CLUJ_NAPOCA,
+        requestedMinor: 25_000,
+        budgetId: budget.id,
+      });
+      const secondResult = await runtimeService.recordFullReturnWithoutExpense(
+        finViewer,
+        secondAdvance.id,
+        {
+          version: 1,
+          transactionDate: '2026-12-12',
+          reference: 'RET-BUDGET-LOCK-02',
+        }
+      );
+      expect(secondResult.advance.status).toBe(AdvanceStatus.SETTLED);
+      expect(hookContexts).toHaveLength(1);
     });
   }
 );

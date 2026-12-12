@@ -227,6 +227,20 @@ function assertTransactionClient(tx: Prisma.TransactionClient): void {
 }
 
 /**
+ * Acquires a PostgreSQL `FOR UPDATE` row lock on `ProjectBudget` (`P2_CANONICAL_LOCK_ORDER` position 2).
+ * MUST always be called BEFORE `lockAdvanceRowForUpdate` and `lockExpenseRowForUpdate`.
+ */
+async function lockProjectBudgetRowForUpdate(
+  tx: Prisma.TransactionClient,
+  budgetId: string
+): Promise<boolean> {
+  const rows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "ProjectBudget" WHERE "id" = ${budgetId} FOR UPDATE
+  `;
+  return rows.length > 0;
+}
+
+/**
  * Acquires a PostgreSQL `FOR UPDATE` row lock on `Advance` (`P2_CANONICAL_LOCK_ORDER` position 3).
  * MUST always be called BEFORE `lockExpenseRowForUpdate`.
  */
@@ -258,13 +272,22 @@ export class AdvanceSettlementService {
   private readonly db: PrismaClient;
   private readonly audit: AuditService;
   private readonly now: () => Date;
-  private readonly onFullReturnSettled?: FullReturnSettledHook;
+  private onFullReturnSettled?: FullReturnSettledHook;
 
   constructor(deps: AdvanceSettlementServiceDeps = {}) {
     this.db = deps.db ?? prisma;
     this.audit = deps.audit ?? auditService;
     this.now = deps.now ?? (() => new Date());
     this.onFullReturnSettled = deps.onFullReturnSettled;
+  }
+
+  /**
+   * Registers (or clears when `undefined`) the runtime callback invoked atomically inside
+   * `recordFullReturnWithoutExpense`'s transaction (used by Wave 3 `#98` for `-A` budget
+   * release and `ADVANCE_SETTLED` notifications).
+   */
+  setOnFullReturnSettled(hook?: FullReturnSettledHook): void {
+    this.onFullReturnSettled = hook;
   }
 
   /**
@@ -784,6 +807,14 @@ export class AdvanceSettlementService {
 
     try {
       return await this.db.$transaction(async (tx) => {
+        // Canonical lock order (P2_CANONICAL_LOCK_ORDER): lock ProjectBudget BEFORE Advance when bound.
+        const preAdvance = await tx.advance.findUnique({
+          where: { id: validAdvanceId },
+          select: { budgetId: true },
+        });
+        if (preAdvance?.budgetId) {
+          await lockProjectBudgetRowForUpdate(tx, preAdvance.budgetId);
+        }
         await lockAdvanceRowForUpdate(tx, validAdvanceId);
 
         const advance = await tx.advance.findUnique({
