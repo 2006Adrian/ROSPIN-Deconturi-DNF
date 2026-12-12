@@ -61,7 +61,17 @@ export function DemoLoginView({
     try {
       const signedIn = await apiClient.login(user.id);
       setViewer(signedIn);
-      const target = `/${locale}/volunteer`;
+      const roles = new Set(signedIn.roleNames);
+      const target =
+        roles.has('FINANCIAR') && !roles.has('VOLUNTAR')
+          ? `/${locale}/finance`
+          : roles.has('COORDONATOR_FILIALA') && !roles.has('VOLUNTAR')
+            ? `/${locale}/coordinator`
+            : roles.has('ADMIN') && !roles.has('VOLUNTAR')
+              ? `/${locale}/admin`
+              : roles.has('VOLUNTAR')
+                ? `/${locale}/volunteer`
+                : `/${locale}/admin`;
       if (onNavigate) {
         onNavigate(target);
       } else if (typeof window !== 'undefined') {
@@ -112,6 +122,29 @@ export function DemoLoginView({
             >
               {t.login.continueAsVolunteer}
             </Link>
+            {viewer.roleNames.includes('COORDONATOR_FILIALA') ||
+            viewer.roleNames.includes('ADMIN') ? (
+              <Link
+                href={`/${locale}/coordinator`}
+                className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+              >
+                {t.login.continueAsCoordinator}
+              </Link>
+            ) : null}
+            {viewer.roleNames.includes('FINANCIAR') || viewer.roleNames.includes('ADMIN') ? (
+              <Link
+                href={`/${locale}/finance`}
+                className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+              >
+                {t.login.continueAsFinance}
+              </Link>
+            ) : null}
+            <Link
+              href={`/${locale}/admin`}
+              className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+            >
+              {t.login.continueAsAdmin}
+            </Link>
           </div>
         </div>
       ) : null}
@@ -122,7 +155,7 @@ export function DemoLoginView({
         </div>
       ) : null}
 
-      <div className="rospin-pill-group" role="group" aria-label="Role group filter">
+      <div className="rospin-pill-group" role="group" aria-label={t.login.roleGroupFilterAriaLabel}>
         <button
           type="button"
           className="rospin-pill"
