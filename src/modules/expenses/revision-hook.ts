@@ -26,7 +26,20 @@ export const revisionWorkflowHook: WorkflowHook = {
             documentType: true,
             documentNumber: true,
             amountMinor: true,
-            _count: { select: { attachments: true } },
+            attachments: {
+              select: {
+                id: true,
+                storageKey: true,
+                redactedStorageKey: true,
+                originalName: true,
+                mimeType: true,
+                sizeBytes: true,
+                sha256: true,
+                redactedSha256: true,
+                sensitivityStatus: true,
+              },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            },
           },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         },
@@ -43,11 +56,29 @@ export const revisionWorkflowHook: WorkflowHook = {
         documentType: line.documentType,
         documentNumber: safeMetadata(line.documentNumber),
         amountMinor: line.amountMinor,
-        attachmentCount: line._count.attachments,
+        attachmentCount: line.attachments.length,
       })),
     });
-    await tx.expenseRevision.create({
+    const revision = await tx.expenseRevision.create({
       data: { expenseId, expenseVersion, actorId, submittedAt: expense.submittedAt, snapshot },
+      select: { id: true },
     });
+    const retainedAttachments = expense.lines.flatMap((line) =>
+      line.attachments.map((attachment) => ({
+        expenseRevisionId: revision.id,
+        sourceAttachmentId: attachment.id,
+        storageKey: attachment.storageKey,
+        redactedStorageKey: attachment.redactedStorageKey,
+        originalName: attachment.originalName,
+        mimeType: attachment.mimeType,
+        sizeBytes: attachment.sizeBytes,
+        sha256: attachment.sha256,
+        redactedSha256: attachment.redactedSha256,
+        sensitivityStatus: attachment.sensitivityStatus,
+      }))
+    );
+    if (retainedAttachments.length > 0) {
+      await tx.expenseRevisionAttachment.createMany({ data: retainedAttachments });
+    }
   },
 };

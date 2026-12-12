@@ -1,0 +1,642 @@
+[
+  {
+    "id": "dev-01",
+    "split": "dev",
+    "condition": "clear",
+    "file": "dev-01-clear.png",
+    "mimeType": "image/png",
+    "sha256": "6aed589670fdcb222469f1058b6453acb1542f712eef7d6f88f0e6fe30195cae",
+    "truth": {
+      "supplier": "SC CAFENEA DEMO SRL",
+      "documentDate": "2026-11-05",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "0123",
+      "amountMinor": 4550,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "dev-02",
+    "split": "dev",
+    "condition": "clear",
+    "file": "dev-02-clear.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "696f05644ef70467115fe11fc812ad391e34c414e929b882311a68d860a7c1c0",
+    "truth": {
+      "supplier": "PAPETĂRIE DEMO ȘI FIICA SRL",
+      "documentDate": "2026-11-07",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "0457",
+      "amountMinor": 10450,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "dev-03",
+    "split": "dev",
+    "condition": "clear",
+    "file": "dev-03-clear.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "dba614464e93952d3636e9374ba588ea8ef22741c99bf7c1d239c95b40ba4049",
+    "truth": {
+      "supplier": "S.C. MAGAZIN FICTIV S.R.L.",
+      "documentDate": "2026-11-12",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "00087",
+      "amountMinor": 4150,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "dev-04",
+    "split": "dev",
+    "condition": "blur",
+    "file": "dev-04-blur.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "04a4e0194f80a4c52ed80ce22c94621a3bcffdf852ba6e05ce36526546dbb396",
+    "truth": {
+      "supplier": "SC CAFENEA DEMO SRL",
+      "documentDate": "2026-11-05",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "0123",
+      "amountMinor": 4550,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "dev-05",
+    "split": "dev",
+    "condition": "blur",
+    "file": "dev-05-blur.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "e60325392e1575f125cf777015de4eb0afc014e357a5d33e933a96c89bc03f05",
+    "truth": {
+      "supplier": "S.C. MAGAZIN FICTIV S.R.L.",
+      "documentDate": "2026-11-12",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "00087",
+      "amountMinor": 4150,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "dev-06",
+    "split": "dev",
+    "condition": "rotated",
+    "file": "dev-06-rotated.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "89dbf02d2d75dee161ad677f79039f832e24f2bb580c36f93b9a9081d2d9b9c8",
+    "truth": {
+      "supplier": "PAPETĂRIE DEMO ȘI FIICA SRL",
+      "documentDate": "2026-11-07",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "0457",
+      "amountMinor": 10450,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "dev-07",
+    "split": "dev",
+    "condition": "rotated",
+    "file": "dev-07-rotated.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "c4e2e05f898218210b3aa2e7591591a8ede3684272e2d0cb6817e5d494133515",
+    "truth": {
+      "supplier": "S.C. MAGAZIN FICTIV S.R.L.",
+      "documentDate": "2026-11-12",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "00087",
+      "amountMinor": 4150,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "dev-08",
+    "split": "dev",
+    "condition": "skewed",
+    "file": "dev-08-skewed.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "e59c7a6a3fea790b6804a05b9d97642e622a99a7b4fd5f6b18c321058d7092ee",
+    "truth": {
+      "supplier": "SC CAFENEA DEMO SRL",
+      "documentDate": "2026-11-05",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "0123",
+      "amountMinor": 4550,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "dev-09",
+    "split": "dev",
+    "condition": "dim",
+    "file": "dev-09-dim.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "1e12aedaccfb3c42383fad0c0eb2bbc50540fb8b8ad7650a763489b671b2b32a",
+    "truth": {
+      "supplier": "PAPETĂRIE DEMO ȘI FIICA SRL",
+      "documentDate": "2026-11-07",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "0457",
+      "amountMinor": 10450,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "dev-10",
+    "split": "dev",
+    "condition": "vat-subtotal",
+    "file": "dev-10-vat-subtotal.png",
+    "mimeType": "image/png",
+    "sha256": "6fb93537b522b9f1267aecdad03cc7b41d44e8e6276bfd34704c2194d3c97c2e",
+    "truth": {
+      "supplier": "S.C. MAGAZIN FICTIV S.R.L.",
+      "documentDate": "2026-11-15",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "1044",
+      "amountMinor": 123456,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "dev-11",
+    "split": "dev",
+    "condition": "vat-subtotal",
+    "file": "dev-11-vat-subtotal.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "4946a0bbadf401f6156f668eb87dd32e25a09afef0a390c992599f330c26f023",
+    "truth": {
+      "supplier": "PAPETĂRIE DEMO ȘI FIICA SRL",
+      "documentDate": "2026-11-07",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "0457",
+      "amountMinor": 10450,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "dev-12",
+    "split": "dev",
+    "condition": "missing-field",
+    "file": "dev-12-missing-field.png",
+    "mimeType": "image/png",
+    "sha256": "8d46c4a5b48dd70d3662773172f363b304de7016cd56fd91c6a06c8c34645246",
+    "truth": {
+      "supplier": "S.C. MAGAZIN FICTIV S.R.L.",
+      "documentDate": "2026-11-12",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": null,
+      "amountMinor": 4150,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "dev-13",
+    "split": "dev",
+    "condition": "ambiguous-total",
+    "file": "dev-13-ambiguous-total.png",
+    "mimeType": "image/png",
+    "sha256": "1eb905fa1cfa810c6dc2735d30e06a8ee0ad1681264a04fab919bef7c2d89544",
+    "truth": {
+      "supplier": "S.C. MAGAZIN FICTIV S.R.L.",
+      "documentDate": "2026-11-12",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "00087",
+      "amountMinor": null,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "dev-14",
+    "split": "dev",
+    "condition": "digital-pdf",
+    "file": "dev-14-digital-pdf.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "f0c368fe3bc632c8cded3ebc9b1e5360516bdf936bd9794c113c55ab0514c1c5",
+    "truth": {
+      "supplier": "TRANSPORT FICTIV DEMO SA",
+      "documentDate": "2026-11-03",
+      "documentType": "INVOICE",
+      "documentNumber": "DEMO 1024",
+      "amountMinor": 127050,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "dev-15",
+    "split": "dev",
+    "condition": "digital-pdf",
+    "file": "dev-15-digital-pdf.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "7d7cba2a893c54174af9f3f1ea57980a5e54b25125fbdc6223f822c35b2fff4c",
+    "truth": {
+      "supplier": "PAPETĂRIE DEMO ȘI FIICA SRL",
+      "documentDate": "2026-11-10",
+      "documentType": "INVOICE",
+      "documentNumber": "FCT 0077",
+      "amountMinor": 24200,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "dev-16",
+    "split": "dev",
+    "condition": "digital-pdf",
+    "file": "dev-16-digital-pdf.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "ccaea35efeba377243d00a3398e15f4d0d91004af16bfbec581e25c580cd5ec2",
+    "truth": {
+      "supplier": "PAPETĂRIE DEMO ȘI FIICA SRL",
+      "documentDate": "2026-11-21",
+      "documentType": "RECEIPT",
+      "documentNumber": "CH 305",
+      "amountMinor": 24200,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "dev-17",
+    "split": "dev",
+    "condition": "scanned-pdf",
+    "file": "dev-17-scanned-pdf.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "4496d7988ca99e2ece465ae0d6bb883eaa12e54ba1052fd2d0632ce8e29e540d",
+    "truth": {
+      "supplier": "TRANSPORT FICTIV DEMO SA",
+      "documentDate": "2026-11-09",
+      "documentType": "INVOICE",
+      "documentNumber": "DEMO 1031",
+      "amountMinor": 48400,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "dev-18",
+    "split": "dev",
+    "condition": "scanned-pdf",
+    "file": "dev-18-scanned-pdf.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "f58d3e12b5b29e4e35eff01fcb6b308e1a0b9ee314558bd9a433f9c02edd8d63",
+    "truth": {
+      "supplier": "SC CAFENEA DEMO SRL",
+      "documentDate": "2026-11-22",
+      "documentType": "RECEIPT",
+      "documentNumber": "CH 306",
+      "amountMinor": 115000,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "dev-19",
+    "split": "dev",
+    "condition": "clear",
+    "file": "dev-19-clear.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "21c135c830f9868b87232f72ab53a0878e289d61a9361d1a0aaf849467571bc0",
+    "truth": {
+      "supplier": "S.C. MAGAZIN FICTIV S.R.L.",
+      "documentDate": "2026-11-11",
+      "documentType": "INVOICE",
+      "documentNumber": "DEMO 1040",
+      "amountMinor": 14520,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "dev-20",
+    "split": "dev",
+    "condition": "foreign-currency",
+    "file": "dev-20-foreign-currency.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "47570f85fc978e34163b19a24ed0e2883e63688f07b4641f59f3cedbecee43bc",
+    "truth": {
+      "supplier": "TRANSPORT FICTIV DEMO SA",
+      "documentDate": "2026-11-04",
+      "documentType": "INVOICE",
+      "documentNumber": "EU 0009",
+      "amountMinor": null,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "dev-21",
+    "split": "dev",
+    "condition": "low-resolution",
+    "file": "dev-21-low-resolution.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "24b1bb30d3a0e075dff6c663de7702e9a2eb4daa7036cdd291d1db98b6523e0a",
+    "truth": {
+      "supplier": "SC CAFENEA DEMO SRL",
+      "documentDate": "2026-11-05",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "0123",
+      "amountMinor": 4550,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "dev-22",
+    "split": "dev",
+    "condition": "low-quality",
+    "file": "dev-22-low-quality.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "b57db48ca102ca5094072593cbb2a79fc70b70b4fdff6e5fa20b08299c5a0ed9",
+    "truth": {
+      "supplier": "PAPETĂRIE DEMO ȘI FIICA SRL",
+      "documentDate": "2026-11-07",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "0457",
+      "amountMinor": 10450,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "hold-01",
+    "split": "holdout",
+    "condition": "clear",
+    "file": "hold-01-clear.png",
+    "mimeType": "image/png",
+    "sha256": "8c3e4cb6d7436a498d0f45cd7be6c6d4dc12df21e1e0e40ea27bb30bb35199dd",
+    "truth": {
+      "supplier": "BISTRO INVENTAT DEMO SRL",
+      "documentDate": "2026-10-19",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "000412",
+      "amountMinor": 14070,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "hold-02",
+    "split": "holdout",
+    "condition": "clear",
+    "file": "hold-02-clear.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "fe4c89c97eb2cec257216ad20ceffe99feeceb451704d9812be12d798a75bcaf",
+    "truth": {
+      "supplier": "LIBRĂRIA FICTIVĂ SRL",
+      "documentDate": "2026-10-23",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "000978",
+      "amountMinor": 10494,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "hold-03",
+    "split": "holdout",
+    "condition": "clear",
+    "file": "hold-03-clear.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "7fa882d9ef1468987bf037957a46beefa6570ec7725dc7bb766be56f6bb34246",
+    "truth": {
+      "supplier": "BENZINĂRIE DEMO FICTIVĂ S.R.L.",
+      "documentDate": "2026-10-28",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "7741",
+      "amountMinor": 33520,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "hold-04",
+    "split": "holdout",
+    "condition": "blur",
+    "file": "hold-04-blur.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "1da7a47534700227ad29254b28b3ebf435c3f83c528f9c8af1d4e3be736dc17a",
+    "truth": {
+      "supplier": "LIBRĂRIA FICTIVĂ SRL",
+      "documentDate": "2026-10-23",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "000978",
+      "amountMinor": 10494,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "hold-05",
+    "split": "holdout",
+    "condition": "blur",
+    "file": "hold-05-blur.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "bf9fea37a1dc9dac55c94a997d894a301051a085079677f4a212e8e251035fbd",
+    "truth": {
+      "supplier": "BENZINĂRIE DEMO FICTIVĂ S.R.L.",
+      "documentDate": "2026-10-28",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "7741",
+      "amountMinor": 33520,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "hold-06",
+    "split": "holdout",
+    "condition": "rotated",
+    "file": "hold-06-rotated.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "356c1dd6b8a6fdcc855fe87c78e3644dd5078b739fe8f4fdef4672a22c0cb45a",
+    "truth": {
+      "supplier": "BISTRO INVENTAT DEMO SRL",
+      "documentDate": "2026-10-19",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "000412",
+      "amountMinor": 14070,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "hold-07",
+    "split": "holdout",
+    "condition": "skewed",
+    "file": "hold-07-skewed.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "05a09f2119182f535dd480c5c4c641f8818dc7b7463fad7ec7864fb5871ba034",
+    "truth": {
+      "supplier": "BENZINĂRIE DEMO FICTIVĂ S.R.L.",
+      "documentDate": "2026-10-28",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "7741",
+      "amountMinor": 33520,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "hold-08",
+    "split": "holdout",
+    "condition": "dim",
+    "file": "hold-08-dim.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "f92e0afbf8654c1d8f8694a47c335e09cb2c7aa489447a67b62d78aa2fc06a94",
+    "truth": {
+      "supplier": "BISTRO INVENTAT DEMO SRL",
+      "documentDate": "2026-10-19",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "000412",
+      "amountMinor": 14070,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "hold-09",
+    "split": "holdout",
+    "condition": "vat-subtotal",
+    "file": "hold-09-vat-subtotal.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "4fe407a690bc537c7d863f423a85a0c40b37d0c314e193ed176ea046a38ff6e7",
+    "truth": {
+      "supplier": "LIBRĂRIA FICTIVĂ SRL",
+      "documentDate": "2026-10-23",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "000978",
+      "amountMinor": 10494,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "hold-10",
+    "split": "holdout",
+    "condition": "digital-pdf",
+    "file": "hold-10-digital-pdf.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "1c00be10eea8304b2f24b30823f4be782bad794fa7972b2051c55282d6be4bb0",
+    "truth": {
+      "supplier": "Tipografia Demo Țiglari SRL",
+      "documentDate": "2026-10-14",
+      "documentType": "INVOICE",
+      "documentNumber": "TIP-20260118",
+      "amountMinor": 271706,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "hold-11",
+    "split": "holdout",
+    "condition": "digital-pdf",
+    "file": "hold-11-digital-pdf.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "506bc1a5d176fbdca608ff580e16c6bc230ec651991d088bee3c9637ffa1452b",
+    "truth": {
+      "supplier": "LIBRĂRIA FICTIVĂ SRL",
+      "documentDate": "2026-10-30",
+      "documentType": "RECEIPT",
+      "documentNumber": "0551",
+      "amountMinor": 32000,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "hold-12",
+    "split": "holdout",
+    "condition": "missing-field",
+    "file": "hold-12-missing-field.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "bfbc4f7c1feb4d5e0e8a5b7a2259644fce4e37995d8b7863131ff6f802779a85",
+    "truth": {
+      "supplier": "Tipografia Demo Țiglari SRL",
+      "documentDate": "2026-10-14",
+      "documentType": "INVOICE",
+      "documentNumber": "TIP-20260119",
+      "amountMinor": 271706,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "hold-13",
+    "split": "holdout",
+    "condition": "scanned-pdf",
+    "file": "hold-13-scanned-pdf.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "42c4f0627a36db1f5452ae43372141f1d3d804fd85a71bca5ce358f81c61af24",
+    "truth": {
+      "supplier": "Tipografia Demo Țiglari SRL",
+      "documentDate": "2026-10-14",
+      "documentType": "INVOICE",
+      "documentNumber": "TIP-20260118",
+      "amountMinor": 271706,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "hold-14",
+    "split": "holdout",
+    "condition": "scanned-pdf",
+    "file": "hold-14-scanned-pdf.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "2c34eb8db478a2c168611825275ede88871a17e9bf6691f378127c07a5b60af2",
+    "truth": {
+      "supplier": "Tipografia Demo Țiglari SRL",
+      "documentDate": "2026-10-31",
+      "documentType": "RECEIPT",
+      "documentNumber": "0552",
+      "amountMinor": 148025,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "hold-15",
+    "split": "holdout",
+    "condition": "ambiguous-total",
+    "file": "hold-15-ambiguous-total.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "95883055b333ac0d536cd5d9784044281df00164c981d3d6b64e881d27ec48c8",
+    "truth": {
+      "supplier": "BENZINĂRIE DEMO FICTIVĂ S.R.L.",
+      "documentDate": "2026-10-28",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "7741",
+      "amountMinor": null,
+      "beneficiaryCui": null
+    }
+  },
+  {
+    "id": "hold-16",
+    "split": "holdout",
+    "condition": "foreign-currency",
+    "file": "hold-16-foreign-currency.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "abae92ff28f351b0ab968f531487d080a33d830256cc1c06c7fb4b78d49ddeaf",
+    "truth": {
+      "supplier": "Tipografia Demo Țiglari SRL",
+      "documentDate": "2026-10-14",
+      "documentType": "INVOICE",
+      "documentNumber": "TIP-20260120",
+      "amountMinor": null,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "hold-17",
+    "split": "holdout",
+    "condition": "not-fiscal",
+    "file": "hold-17-not-fiscal.pdf",
+    "mimeType": "application/pdf",
+    "sha256": "10ea799c27d6dfefba92482b33971301c0b7a74c9298d2c34c539c5a2b548cca",
+    "truth": {
+      "supplier": "Tipografia Demo Țiglari SRL",
+      "documentDate": "2026-10-14",
+      "documentType": null,
+      "documentNumber": "TIP-20260121",
+      "amountMinor": 271706,
+      "beneficiaryCui": "9999990014"
+    }
+  },
+  {
+    "id": "hold-18",
+    "split": "holdout",
+    "condition": "low-resolution",
+    "file": "hold-18-low-resolution.jpg",
+    "mimeType": "image/jpeg",
+    "sha256": "ff5d8750483473b2e58a9813fad99c4b1f39d3b8cfe351b0929c564126865825",
+    "truth": {
+      "supplier": "BISTRO INVENTAT DEMO SRL",
+      "documentDate": "2026-10-19",
+      "documentType": "FISCAL_RECEIPT",
+      "documentNumber": "000412",
+      "amountMinor": 14070,
+      "beneficiaryCui": null
+    }
+  }
+]
