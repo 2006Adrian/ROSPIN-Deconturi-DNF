@@ -6,6 +6,7 @@ import {
   ClientApiError,
   defaultVolunteerApiClient,
   derivePreviewAttachmentClassification,
+  formatFileSize,
   getVolunteerMessages,
   translateApiErrorCode,
   validateClientAttachmentFile,
@@ -13,6 +14,7 @@ import {
   type SupportedLocale,
   type VolunteerApiClient,
 } from '@/lib/client';
+import { ERROR_CODES } from '@/shared/contracts/errors';
 
 export interface AttachmentUploaderProps {
   readonly locale: SupportedLocale;
@@ -21,7 +23,9 @@ export interface AttachmentUploaderProps {
   readonly expenseVersion: number;
   readonly attachments: readonly ClientAttachmentDto[];
   readonly editable: boolean;
+  readonly disabled?: boolean;
   readonly onChanged: () => Promise<void> | void;
+  readonly onConflict?: () => Promise<void> | void;
   readonly apiClient?: VolunteerApiClient;
 }
 
@@ -41,7 +45,9 @@ export function AttachmentUploader({
   expenseVersion,
   attachments,
   editable,
+  disabled = false,
   onChanged,
+  onConflict,
   apiClient = defaultVolunteerApiClient,
 }: AttachmentUploaderProps) {
   const t = getVolunteerMessages(locale);
@@ -53,6 +59,7 @@ export function AttachmentUploader({
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [hasConflict, setHasConflict] = useState(false);
 
   const previewClassification = derivePreviewAttachmentClassification({
     confirmedNoSensitiveData,
@@ -62,10 +69,12 @@ export function AttachmentUploader({
   const fileInputId = `att-file-${lineId}`;
   const confirmCheckboxId = `att-confirm-standard-${lineId}`;
   const sensitiveCheckboxId = `att-mark-sensitive-${lineId}`;
+  const isBusy = disabled || uploading || deletingId !== null;
 
   async function handleUpload() {
-    if (!editable || uploading) return;
+    if (!editable || isBusy) return;
     setErrorMessage(null);
+    setHasConflict(false);
 
     if (!selectedFile) {
       setErrorMessage(t.attachment.chooseFileFirst);
@@ -102,6 +111,7 @@ export function AttachmentUploader({
       await onChanged();
     } catch (err) {
       if (err instanceof ClientApiError) {
+        setHasConflict(err.code === ERROR_CODES.CONFLICT);
         setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
       } else {
         setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
@@ -112,14 +122,16 @@ export function AttachmentUploader({
   }
 
   async function handleDelete(attachmentId: string) {
-    if (!editable || deletingId !== null) return;
+    if (!editable || isBusy) return;
     setDeletingId(attachmentId);
     setErrorMessage(null);
+    setHasConflict(false);
     try {
       await apiClient.deleteAttachment(attachmentId, expenseVersion);
       await onChanged();
     } catch (err) {
       if (err instanceof ClientApiError) {
+        setHasConflict(err.code === ERROR_CODES.CONFLICT);
         setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
       } else {
         setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
@@ -150,7 +162,7 @@ export function AttachmentUploader({
               <div>
                 <div style={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{att.originalName}</div>
                 <div className="rospin-help">
-                  {att.mimeType} · {Math.max(1, Math.round(att.sizeBytes / 1024))} KB ·{' '}
+                  {att.mimeType} · {formatFileSize(att.sizeBytes)} ·{' '}
                   <span>{t.sensitivity[att.sensitivityStatus]}</span>
                 </div>
               </div>
@@ -169,7 +181,7 @@ export function AttachmentUploader({
                     type="button"
                     className="rospin-btn rospin-btn-danger rospin-btn-sm"
                     onClick={() => void handleDelete(att.id)}
-                    disabled={deletingId !== null}
+                    disabled={isBusy}
                   >
                     {t.attachment.removeCta}
                   </button>
@@ -192,12 +204,20 @@ export function AttachmentUploader({
               type="file"
               accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
               className="rospin-input"
+              disabled={isBusy}
               onChange={(e) => {
                 setErrorMessage(null);
+                setHasConflict(false);
                 setSelectedFile(e.target.files?.[0] ?? null);
               }}
             />
             <p className="rospin-help">{t.attachment.fileRequirements}</p>
+            {selectedFile ? (
+              <p className="rospin-help" style={{ color: 'var(--rospin-text)' }}>
+                <strong>{t.attachment.selectedFileLabel}</strong> {selectedFile.name} (
+                {formatFileSize(selectedFile.size)})
+              </p>
+            ) : null}
           </div>
 
           <label htmlFor={confirmCheckboxId} className="rospin-checkbox-row">
@@ -205,6 +225,7 @@ export function AttachmentUploader({
               id={confirmCheckboxId}
               type="checkbox"
               checked={confirmedNoSensitiveData}
+              disabled={isBusy}
               onChange={(e) => {
                 const checked = e.target.checked;
                 setConfirmedNoSensitiveData(checked);
@@ -219,6 +240,7 @@ export function AttachmentUploader({
               id={sensitiveCheckboxId}
               type="checkbox"
               checked={containsSensitiveData}
+              disabled={isBusy}
               onChange={(e) => {
                 const checked = e.target.checked;
                 setContainsSensitiveData(checked);
@@ -239,7 +261,22 @@ export function AttachmentUploader({
               role="alert"
               style={{ marginTop: '0.5rem' }}
             >
-              {errorMessage}
+              <div>{errorMessage}</div>
+              {hasConflict && onConflict ? (
+                <div className="rospin-row-actions">
+                  <button
+                    type="button"
+                    className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+                    onClick={() => {
+                      setHasConflict(false);
+                      setErrorMessage(null);
+                      void onConflict();
+                    }}
+                  >
+                    {t.form.reloadLatestCta}
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -248,7 +285,7 @@ export function AttachmentUploader({
               type="button"
               className="rospin-btn rospin-btn-secondary rospin-btn-sm"
               onClick={() => void handleUpload()}
-              disabled={uploading}
+              disabled={isBusy}
             >
               {uploading ? t.attachment.uploadingCta : t.attachment.uploadCta}
             </button>

@@ -106,6 +106,16 @@ export function VolunteerDashboard({
   const filteredExpenses =
     statusFilter === 'ALL' ? expenses : expenses.filter((e) => e.status === statusFilter);
 
+  const actionNeededCount = expenses.filter(
+    (e) => e.status === 'DRAFT' || e.status === 'REJECTED'
+  ).length;
+  const inProgressCount = expenses.filter(
+    (e) => e.status === 'SUBMITTED' || e.status === 'APPROVED' || e.status === 'VERIFIED'
+  ).length;
+  const paidTotalMinor = expenses
+    .filter((e) => e.status === 'PAID')
+    .reduce((acc, e) => acc + (Number.isInteger(e.totalMinor) ? e.totalMinor : 0), 0);
+
   return (
     <AppShell
       locale={locale}
@@ -191,18 +201,49 @@ export function VolunteerDashboard({
 
       {!loading && viewer && hasVolunteerRole ? (
         <>
+          <section
+            className="rospin-kpi-grid"
+            aria-label="Expense summary"
+            data-testid="dashboard-kpis"
+          >
+            <div className="rospin-kpi-card">
+              <div className="rospin-kpi-label">{t.dashboard.kpiTotal}</div>
+              <div className="rospin-kpi-value">{expenses.length}</div>
+            </div>
+            <div className="rospin-kpi-card rospin-kpi-card-warn">
+              <div className="rospin-kpi-label">{t.dashboard.kpiActionNeeded}</div>
+              <div className="rospin-kpi-value">{actionNeededCount}</div>
+            </div>
+            <div className="rospin-kpi-card rospin-kpi-card-yellow">
+              <div className="rospin-kpi-label">{t.dashboard.kpiInProgress}</div>
+              <div className="rospin-kpi-value">{inProgressCount}</div>
+            </div>
+            <div className="rospin-kpi-card rospin-kpi-card-ok">
+              <div className="rospin-kpi-label">{t.dashboard.kpiPaidTotal}</div>
+              <div className="rospin-kpi-value rospin-mono">
+                {formatMinorToRon(paidTotalMinor, locale)}
+              </div>
+            </div>
+          </section>
+
           <div className="rospin-pill-group" role="group" aria-label="Status filter">
-            {FILTER_STATUSES.map((status) => (
-              <button
-                key={status}
-                type="button"
-                className="rospin-pill"
-                aria-pressed={statusFilter === status}
-                onClick={() => setStatusFilter(status)}
-              >
-                {status === 'ALL' ? t.dashboard.filterAll : t.statuses[status]}
-              </button>
-            ))}
+            {FILTER_STATUSES.map((status) => {
+              const count =
+                status === 'ALL'
+                  ? expenses.length
+                  : expenses.filter((e) => e.status === status).length;
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  className="rospin-pill"
+                  aria-pressed={statusFilter === status}
+                  onClick={() => setStatusFilter(status)}
+                >
+                  {status === 'ALL' ? t.dashboard.filterAll : t.statuses[status]} ({count})
+                </button>
+              );
+            })}
           </div>
 
           {filteredExpenses.length === 0 ? (

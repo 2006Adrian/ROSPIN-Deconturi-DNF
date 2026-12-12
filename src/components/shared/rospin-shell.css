@@ -90,8 +90,15 @@
 
 .rospin-brand {
   display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.rospin-brand-text {
+  display: flex;
   flex-direction: column;
-  gap: 0.125rem;
+  gap: 0.1rem;
   min-width: 0;
 }
 
@@ -203,6 +210,111 @@
   border-radius: var(--rospin-radius);
   padding: 1rem;
   margin-bottom: 1rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+.rospin-card-active {
+  border-color: var(--rospin-yellow);
+  box-shadow:
+    0 0 0 1px rgba(255, 209, 45, 0.35),
+    0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.rospin-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+
+@media (min-width: 720px) {
+  .rospin-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.rospin-kpi-card {
+  background: var(--rospin-card);
+  border: 1px solid var(--rospin-border);
+  border-top: 3px solid var(--rospin-blue);
+  border-radius: var(--rospin-radius-sm);
+  padding: 0.75rem 0.85rem;
+  min-width: 0;
+}
+
+.rospin-kpi-card-warn {
+  border-top-color: var(--rospin-orange);
+}
+
+.rospin-kpi-card-ok {
+  border-top-color: var(--rospin-green);
+}
+
+.rospin-kpi-card-yellow {
+  border-top-color: var(--rospin-yellow);
+}
+
+.rospin-kpi-label {
+  font-size: 0.75rem;
+  color: var(--rospin-text-muted);
+  font-weight: 600;
+}
+
+.rospin-kpi-value {
+  font-size: 1.15rem;
+  font-weight: 800;
+  margin-top: 0.2rem;
+  overflow-wrap: anywhere;
+}
+
+.rospin-input[aria-invalid='true'],
+.rospin-select[aria-invalid='true'] {
+  border-color: var(--rospin-red);
+}
+
+.rospin-field-error {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #fecaca;
+}
+
+.rospin-timeline {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+@media (min-width: 680px) {
+  .rospin-timeline {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.rospin-timeline-step {
+  padding: 0.6rem 0.7rem;
+  border-radius: var(--rospin-radius-sm);
+  border: 1px solid var(--rospin-border);
+  background: var(--rospin-surface);
+  font-size: 0.8125rem;
+}
+
+.rospin-timeline-step-done {
+  border-color: var(--rospin-green);
+  background: rgba(74, 222, 128, 0.08);
+}
+
+.rospin-confirm-box {
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--rospin-radius-sm);
+  background: var(--rospin-red-bg);
+  border: 1px solid #b91c1c;
+  color: #fee2e2;
+  font-size: 0.875rem;
 }
 
 .rospin-grid {

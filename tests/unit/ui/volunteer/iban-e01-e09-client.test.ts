@@ -5,6 +5,10 @@ import {
   buildSafeExpensePatchPayload,
   derivePreviewAttachmentClassification,
   evaluateSubmitReadiness,
+  formatFileSize,
+  hasUnsavedExpenseDetails,
+  isLineDraftDirty,
+  isValidCalendarDate,
   validateClientAttachmentFile,
   type ClientExpenseLineDto,
 } from '@/lib/client';
@@ -190,7 +194,83 @@ describe('G0-08 E09 Submit Readiness Checklist Mirror', () => {
     expect(unknownProject.canSubmit).toBe(false);
     expect(unknownProject.hasValidProject).toBe(false);
 
+    const invalidDate = evaluateSubmitReadiness({ project: 'ROSDC', hasIban: true }, [
+      { ...completeLine, date: '2026-02-31' },
+    ]);
+    expect(invalidDate.canSubmit).toBe(false);
+    expect(invalidDate.allLinesComplete).toBe(false);
+
     const ready = evaluateSubmitReadiness({ project: 'ROSDC', hasIban: true }, [completeLine]);
     expect(ready.canSubmit).toBe(true);
+  });
+
+  it('validates real Gregorian calendar dates, formats file sizes, and detects unsaved dirty edits', () => {
+    expect(isValidCalendarDate('2026-02-28')).toBe(true);
+    expect(isValidCalendarDate('2024-02-29')).toBe(true);
+    expect(isValidCalendarDate('2026-02-29')).toBe(false);
+    expect(isValidCalendarDate('2026-02-31')).toBe(false);
+    expect(isValidCalendarDate('2026-13-01')).toBe(false);
+
+    expect(formatFileSize(512)).toBe('512 B');
+    expect(formatFileSize(2048)).toBe('2 KB');
+    expect(formatFileSize(1.5 * 1024 * 1024)).toBe('1.5 MB');
+
+    expect(
+      hasUnsavedExpenseDetails(
+        { project: 'ROSDC', hasIban: true },
+        { project: 'ROSDC', ibanMode: 'keep', newIban: '' }
+      )
+    ).toBe(false);
+    expect(
+      hasUnsavedExpenseDetails(
+        { project: 'ROSDC', hasIban: true },
+        { project: 'MASTERCLASS', ibanMode: 'keep', newIban: '' }
+      )
+    ).toBe(true);
+    expect(
+      hasUnsavedExpenseDetails(
+        { project: 'ROSDC', hasIban: true },
+        { project: 'ROSDC', ibanMode: 'clear', newIban: '' }
+      )
+    ).toBe(true);
+
+    expect(
+      isLineDraftDirty(
+        {
+          persistedId: 'l-1',
+          date: '2026-12-10',
+          supplier: 'Papetărie Demo SRL',
+          documentType: 'FISCAL_RECEIPT',
+          documentNumber: 'BF-001',
+          amountMinor: 4550,
+        },
+        completeLine
+      )
+    ).toBe(false);
+    expect(
+      isLineDraftDirty(
+        {
+          persistedId: 'l-1',
+          date: '2026-12-10',
+          supplier: 'Furnizor Editat SRL',
+          documentType: 'FISCAL_RECEIPT',
+          documentNumber: 'BF-001',
+          amountMinor: 4550,
+        },
+        completeLine
+      )
+    ).toBe(true);
+    expect(
+      isLineDraftDirty(
+        {
+          date: '2026-12-10',
+          supplier: 'Linie Nouă',
+          documentType: 'INVOICE',
+          documentNumber: 'FAC-2',
+          amountMinor: 10450,
+        },
+        undefined
+      )
+    ).toBe(true);
   });
 });

@@ -33,6 +33,7 @@ export function DemoLoginView({
 }: DemoLoginViewProps) {
   const t = getVolunteerMessages(locale);
   const [viewer, setViewer] = useState<ViewerSessionDto | null>(initialViewer);
+  const [groupFilter, setGroupFilter] = useState<'ALL' | DemoUserGroup>('ALL');
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -121,7 +122,32 @@ export function DemoLoginView({
         </div>
       ) : null}
 
-      {GROUP_ORDER.map((groupKey) => {
+      <div className="rospin-pill-group" role="group" aria-label="Role group filter">
+        <button
+          type="button"
+          className="rospin-pill"
+          aria-pressed={groupFilter === 'ALL'}
+          onClick={() => setGroupFilter('ALL')}
+        >
+          {t.login.filterAll} ({DEMO_SEED_USERS.length})
+        </button>
+        {GROUP_ORDER.map((groupKey) => {
+          const count = DEMO_SEED_USERS.filter((u) => u.group === groupKey).length;
+          return (
+            <button
+              key={groupKey}
+              type="button"
+              className="rospin-pill"
+              aria-pressed={groupFilter === groupKey}
+              onClick={() => setGroupFilter(groupKey)}
+            >
+              {t.login.groups[groupKey].split(' (')[0]} ({count})
+            </button>
+          );
+        })}
+      </div>
+
+      {GROUP_ORDER.filter((g) => groupFilter === 'ALL' || groupFilter === g).map((groupKey) => {
         const users = DEMO_SEED_USERS.filter((u) => u.group === groupKey);
         return (
           <section
@@ -137,7 +163,11 @@ export function DemoLoginView({
                 const isCurrent = viewer?.id === user.id;
                 const isPending = pendingUserId === user.id;
                 return (
-                  <article key={user.id} className="rospin-card" data-seed-user-id={user.id}>
+                  <article
+                    key={user.id}
+                    className={`rospin-card${isCurrent ? ' rospin-card-active' : ''}`}
+                    data-seed-user-id={user.id}
+                  >
                     <div
                       style={{
                         display: 'flex',
@@ -151,11 +181,18 @@ export function DemoLoginView({
                         <h3 className="rospin-h3">{user.name}</h3>
                         <p className="rospin-help rospin-mono">{user.email}</p>
                       </div>
-                      {user.branch ? (
-                        <span className="rospin-badge">{t.branches[user.branch]}</span>
-                      ) : (
-                        <span className="rospin-badge">{t.common.globalScope}</span>
-                      )}
+                      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                        {isCurrent ? (
+                          <span className="rospin-badge rospin-badge-paid">
+                            ● {t.login.activeNow}
+                          </span>
+                        ) : null}
+                        {user.branch ? (
+                          <span className="rospin-badge">{t.branches[user.branch]}</span>
+                        ) : (
+                          <span className="rospin-badge">{t.common.globalScope}</span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="rospin-row-actions" style={{ marginTop: '0.5rem' }}>

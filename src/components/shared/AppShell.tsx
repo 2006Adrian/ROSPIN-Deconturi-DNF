@@ -74,10 +74,32 @@ export function AppShell({
       <header className="rospin-header">
         <div className="rospin-header-inner">
           <div className="rospin-brand">
-            <Link href={`/${locale}/volunteer`} className="rospin-brand-title">
-              {t.common.appTitle}
-            </Link>
-            <span className="rospin-brand-tag">{t.common.moduleTag}</span>
+            <svg
+              width="30"
+              height="30"
+              viewBox="0 0 32 32"
+              fill="none"
+              aria-hidden="true"
+              style={{ flexShrink: 0 }}
+            >
+              <circle cx="16" cy="16" r="13" stroke="#14b4e4" strokeWidth="2" />
+              <ellipse
+                cx="16"
+                cy="16"
+                rx="13"
+                ry="5.5"
+                transform="rotate(-24 16 16)"
+                stroke="#ffd12d"
+                strokeWidth="2"
+              />
+              <circle cx="24" cy="10" r="2.6" fill="#f46c34" />
+            </svg>
+            <div className="rospin-brand-text">
+              <Link href={`/${locale}/volunteer`} className="rospin-brand-title">
+                {t.common.appTitle}
+              </Link>
+              <span className="rospin-brand-tag">{t.common.moduleTag}</span>
+            </div>
           </div>
 
           <nav className="rospin-nav" aria-label="Main navigation">

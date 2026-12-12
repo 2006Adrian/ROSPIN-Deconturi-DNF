@@ -7,12 +7,16 @@ import { RospinCuiReminder } from '@/components/shared/RospinCuiReminder';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { AttachmentUploader } from '@/components/volunteer/AttachmentUploader';
 import {
+  CLIENT_MAX_EXPENSE_LINES,
   ClientApiError,
   buildSafeExpensePatchPayload,
   defaultVolunteerApiClient,
   evaluateSubmitReadiness,
   formatMinorToRon,
   getVolunteerMessages,
+  hasUnsavedExpenseDetails,
+  isLineDraftDirty,
+  isValidCalendarDate,
   minorToInputString,
   parseRonToMinor,
   sumLineAmountsMinor,
@@ -26,8 +30,10 @@ import {
   type VolunteerApiClient,
   type VolunteerExpenseDto,
 } from '@/lib/client';
+import { ERROR_CODES } from '@/shared/contracts/errors';
 import { G0_DEMO_PROJECTS } from '@/shared/contracts/projects';
 import {
+  SYNTHETIC_DEMO_IBANS,
   isMaskedIbanPlaceholder,
   isValidDemoIbanFormat,
   normalizeIban,
@@ -54,6 +60,7 @@ interface EditableLineDraft {
 }
 
 const DOCUMENT_TYPES: readonly DocumentTypeCode[] = ['FISCAL_RECEIPT', 'INVOICE', 'RECEIPT'];
+const DEMO_QUICK_FILL_IBAN = SYNTHETIC_DEMO_IBANS[0] ?? 'RO00TEST0000000000001234';
 
 function toEditableLines(lines: readonly ClientExpenseLineDto[] | undefined): EditableLineDraft[] {
   if (!lines) return [];
@@ -66,6 +73,11 @@ function toEditableLines(lines: readonly ClientExpenseLineDto[] | undefined): Ed
     documentNumber: line.documentNumber ?? '',
     amountInput: minorToInputString(line.amountMinor),
   }));
+}
+
+function formatMilestoneDate(iso: string | null): string | null {
+  if (!iso) return null;
+  return iso.slice(0, 10);
 }
 
 export function ExpenseFormView({
@@ -100,9 +112,18 @@ export function ExpenseFormView({
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [lineBusyKey, setLineBusyKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [hasConflict, setHasConflict] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  // Inline field-level error states for accessibility (aria-invalid + aria-describedby)
+  const [branchError, setBranchError] = useState<string | null>(null);
+  const [ibanError, setIbanError] = useState<string | null>(null);
+  const [lineErrors, setLineErrors] = useState<Record<string, { date?: string; amount?: string }>>(
+    {}
+  );
 
   const syncFromExpense = useCallback((loaded: VolunteerExpenseDto) => {
     setExpense(loaded);
@@ -111,10 +132,71 @@ export function ExpenseFormView({
     setIbanMode(loaded.hasIban ? 'keep' : 'replace');
     setNewIban('');
     setLineDrafts(toEditableLines(loaded.lines));
+    setLineErrors({});
+    setBranchError(null);
+    setIbanError(null);
+    setHasConflict(false);
+    setConfirmingDelete(false);
   }, []);
 
-  const refreshExpense = useCallback(
+  /**
+   * Merges refreshed server state after a single line or attachment change WITHOUT wiping
+   * unrelated unsaved local draft lines or dirty header fields.
+   */
+  const refreshExpensePreservingUnsaved = useCallback(
+    async (targetId: string, savedLocalKey?: string) => {
+      const loaded = await apiClient.getExpense(targetId);
+      setExpense(loaded);
+      setSelectedBranch(loaded.branch);
+      setHasConflict(false);
+
+      const serverLines = toEditableLines(loaded.lines);
+      const serverById = new Map(serverLines.map((l) => [l.persistedId, l]));
+
+      setLineDrafts((prev) => {
+        const merged: EditableLineDraft[] = [];
+        const consumedServerIds = new Set<string>();
+
+        for (const item of prev) {
+          if (item.localKey === savedLocalKey && !item.persistedId) {
+            // Newly persisted line will be appended from serverLines below
+            continue;
+          }
+          if (item.persistedId) {
+            const fresh = serverById.get(item.persistedId);
+            if (!fresh) {
+              // Deleted on server
+              continue;
+            }
+            consumedServerIds.add(item.persistedId);
+            if (item.localKey === savedLocalKey) {
+              merged.push(fresh);
+            } else {
+              // Keep user's in-progress edits on sibling lines
+              merged.push(item);
+            }
+          } else {
+            // Preserve unrelated unsaved local lines
+            merged.push(item);
+          }
+        }
+
+        for (const srv of serverLines) {
+          if (srv.persistedId && !consumedServerIds.has(srv.persistedId)) {
+            merged.push(srv);
+          }
+        }
+
+        return merged;
+      });
+    },
+    [apiClient]
+  );
+
+  const reloadLatestFull = useCallback(
     async (targetId: string) => {
+      setErrorMessage(null);
+      setSuccessMessage(null);
       const loaded = await apiClient.getExpense(targetId);
       syncFromExpense(loaded);
     },
@@ -166,6 +248,7 @@ export function ExpenseFormView({
   const hasVolunteerRole = (viewer?.volunteerBranches.allowedBranches.length ?? 0) > 0;
   const isEditable = !expense || expense.status === 'DRAFT' || expense.status === 'REJECTED';
   const requiresBranchSelection = Boolean(viewer?.volunteerBranches.requiresSelection && !expense);
+  const anyMutationBusy = saving || submitting || deleting || lineBusyKey !== null;
 
   // Live integer preview total from line inputs
   const parsedLineAmounts = lineDrafts.map((draft) => {
@@ -175,6 +258,32 @@ export function ExpenseFormView({
   const liveTotal = sumLineAmountsMinor(parsedLineAmounts);
 
   const persistedLines = expense?.lines ?? [];
+  const detailsDirty = hasUnsavedExpenseDetails(expense, { project, ibanMode, newIban });
+
+  const dirtyLineKeys = new Set<string>();
+  if (expense) {
+    lineDrafts.forEach((draft, idx) => {
+      const persisted = persistedLines.find((l) => l.id === draft.persistedId);
+      const parsedAmount = parsedLineAmounts[idx] ?? null;
+      if (
+        isLineDraftDirty(
+          {
+            persistedId: draft.persistedId,
+            date: draft.date,
+            supplier: draft.supplier,
+            documentType: draft.documentType,
+            documentNumber: draft.documentNumber,
+            amountMinor: parsedAmount,
+          },
+          persisted
+        )
+      ) {
+        dirtyLineKeys.add(draft.localKey);
+      }
+    });
+  }
+  const hasAnyUnsavedChanges = detailsDirty || dirtyLineKeys.size > 0;
+
   const readiness = expense
     ? evaluateSubmitReadiness(expense, persistedLines)
     : evaluateSubmitReadiness({ project: project || null, hasIban: Boolean(newIban.trim()) }, []);
@@ -196,10 +305,23 @@ export function ExpenseFormView({
     }
   }
 
+  function handleApiError(err: unknown) {
+    if (err instanceof ClientApiError) {
+      setHasConflict(err.code === ERROR_CODES.CONFLICT);
+      setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
+    } else {
+      setHasConflict(false);
+      setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
+    }
+  }
+
   async function handleSaveDetails() {
-    if (!viewer || !isEditable || saving) return;
+    if (!viewer || !isEditable || anyMutationBusy) return;
     setErrorMessage(null);
     setSuccessMessage(null);
+    setHasConflict(false);
+    setBranchError(null);
+    setIbanError(null);
 
     if (liveTotal.overflow) {
       setErrorMessage(t.form.totalOverflowWarning);
@@ -209,6 +331,7 @@ export function ExpenseFormView({
     // Creating a new DRAFT (E09 allows partial draft: 0 lines, no project, no IBAN!)
     if (!expense) {
       if (requiresBranchSelection && !selectedBranch) {
+        setBranchError(t.form.clientValidation.branchRequired);
         setErrorMessage(t.form.clientValidation.branchRequired);
         return;
       }
@@ -217,10 +340,12 @@ export function ExpenseFormView({
       const trimmedIban = newIban.trim();
       if (trimmedIban.length > 0) {
         if (isMaskedIbanPlaceholder(trimmedIban)) {
+          setIbanError(t.form.clientValidation.ibanMaskedRejected);
           setErrorMessage(t.form.clientValidation.ibanMaskedRejected);
           return;
         }
         if (!isValidDemoIbanFormat(trimmedIban)) {
+          setIbanError(t.form.clientValidation.ibanRealRejected);
           setErrorMessage(t.form.clientValidation.ibanRealRejected);
           return;
         }
@@ -229,15 +354,25 @@ export function ExpenseFormView({
 
       // Optional draft lines added before first save
       const draftLinesPayload = [];
+      const nextLineErrors: Record<string, { date?: string; amount?: string }> = {};
       for (const draft of lineDrafts) {
+        if (draft.date && !isValidCalendarDate(draft.date)) {
+          nextLineErrors[draft.localKey] = {
+            ...nextLineErrors[draft.localKey],
+            date: t.form.clientValidation.invalidDate,
+          };
+        }
         let amountMinor: number | null = null;
         if (draft.amountInput.trim().length > 0) {
           const parsed = parseRonToMinor(draft.amountInput);
           if (!parsed.ok) {
-            setErrorMessage(translateMoneyError(parsed.reason));
-            return;
+            nextLineErrors[draft.localKey] = {
+              ...nextLineErrors[draft.localKey],
+              amount: translateMoneyError(parsed.reason),
+            };
+          } else {
+            amountMinor = parsed.amountMinor;
           }
-          amountMinor = parsed.amountMinor;
         }
         draftLinesPayload.push({
           date: draft.date || null,
@@ -246,6 +381,12 @@ export function ExpenseFormView({
           documentNumber: draft.documentNumber.trim() || null,
           amountMinor,
         });
+      }
+
+      if (Object.keys(nextLineErrors).length > 0) {
+        setLineErrors(nextLineErrors);
+        setErrorMessage(t.errors.VALIDATION_ERROR);
+        return;
       }
 
       setSaving(true);
@@ -263,11 +404,7 @@ export function ExpenseFormView({
           onNavigate(target);
         }
       } catch (err) {
-        if (err instanceof ClientApiError) {
-          setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
-        } else {
-          setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
-        }
+        handleApiError(err);
       } finally {
         setSaving(false);
       }
@@ -289,28 +426,32 @@ export function ExpenseFormView({
     });
 
     if (!patchResult.ok) {
-      setErrorMessage(t.form.clientValidation[patchResult.errorKey]);
+      const msg = t.form.clientValidation[patchResult.errorKey];
+      setIbanError(msg);
+      setErrorMessage(msg);
       return;
     }
 
     setSaving(true);
     try {
       const updated = await apiClient.patchExpense(expense.id, patchResult.payload);
-      syncFromExpense(updated);
+      setExpense(updated);
+      setProject(updated.project ?? '');
+      setSelectedBranch(updated.branch);
+      setIbanMode(updated.hasIban ? 'keep' : 'replace');
+      setNewIban('');
+      setIbanError(null);
+      setHasConflict(false);
       setSuccessMessage(t.form.draftSavedSuccess);
     } catch (err) {
-      if (err instanceof ClientApiError) {
-        setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
-      } else {
-        setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
-      }
+      handleApiError(err);
     } finally {
       setSaving(false);
     }
   }
 
   function handleAddEmptyLine() {
-    if (!isEditable) return;
+    if (!isEditable || lineDrafts.length >= CLIENT_MAX_EXPENSE_LINES) return;
     setLineDrafts((prev) => [
       ...prev,
       {
@@ -328,21 +469,44 @@ export function ExpenseFormView({
     setLineDrafts((prev) =>
       prev.map((item) => (item.localKey === localKey ? { ...item, ...patch } : item))
     );
+    setLineErrors((prev) => {
+      if (!prev[localKey]) return prev;
+      const next = { ...prev };
+      delete next[localKey];
+      return next;
+    });
   }
 
   async function handleSaveLine(draft: EditableLineDraft) {
-    if (!expense || !isEditable || lineBusyKey !== null) return;
+    if (!expense || !isEditable || anyMutationBusy) return;
     setErrorMessage(null);
     setSuccessMessage(null);
+    setHasConflict(false);
+
+    if (liveTotal.overflow) {
+      setErrorMessage(t.form.totalOverflowWarning);
+      return;
+    }
+
+    const fieldErr: { date?: string; amount?: string } = {};
+    if (draft.date && !isValidCalendarDate(draft.date)) {
+      fieldErr.date = t.form.clientValidation.invalidDate;
+    }
 
     let amountMinor: number | null = null;
     if (draft.amountInput.trim().length > 0) {
       const parsed = parseRonToMinor(draft.amountInput);
       if (!parsed.ok) {
-        setErrorMessage(translateMoneyError(parsed.reason));
-        return;
+        fieldErr.amount = translateMoneyError(parsed.reason);
+      } else {
+        amountMinor = parsed.amountMinor;
       }
-      amountMinor = parsed.amountMinor;
+    }
+
+    if (fieldErr.date || fieldErr.amount) {
+      setLineErrors((prev) => ({ ...prev, [draft.localKey]: fieldErr }));
+      setErrorMessage(fieldErr.amount ?? fieldErr.date ?? t.errors.VALIDATION_ERROR);
+      return;
     }
 
     setLineBusyKey(draft.localKey);
@@ -360,20 +524,16 @@ export function ExpenseFormView({
       } else {
         await apiClient.addExpenseLine(expense.id, payload);
       }
-      await refreshExpense(expense.id);
+      await refreshExpensePreservingUnsaved(expense.id, draft.localKey);
     } catch (err) {
-      if (err instanceof ClientApiError) {
-        setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
-      } else {
-        setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
-      }
+      handleApiError(err);
     } finally {
       setLineBusyKey(null);
     }
   }
 
   async function handleRemoveLine(draft: EditableLineDraft) {
-    if (!isEditable || lineBusyKey !== null) return;
+    if (!isEditable || anyMutationBusy) return;
     if (!draft.persistedId || !expense) {
       setLineDrafts((prev) => prev.filter((item) => item.localKey !== draft.localKey));
       return;
@@ -381,24 +541,22 @@ export function ExpenseFormView({
 
     setLineBusyKey(draft.localKey);
     setErrorMessage(null);
+    setHasConflict(false);
     try {
       await apiClient.deleteExpenseLine(expense.id, draft.persistedId, expense.version);
-      await refreshExpense(expense.id);
+      await refreshExpensePreservingUnsaved(expense.id, draft.localKey);
     } catch (err) {
-      if (err instanceof ClientApiError) {
-        setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
-      } else {
-        setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
-      }
+      handleApiError(err);
     } finally {
       setLineBusyKey(null);
     }
   }
 
   async function handleDeleteDraft() {
-    if (!expense || expense.status !== 'DRAFT' || deleting) return;
+    if (!expense || expense.status !== 'DRAFT' || anyMutationBusy) return;
     setDeleting(true);
     setErrorMessage(null);
+    setHasConflict(false);
     try {
       await apiClient.deleteDraftExpense(expense.id, expense.version);
       const target = `/${locale}/volunteer`;
@@ -408,39 +566,38 @@ export function ExpenseFormView({
         window.location.assign(target);
       }
     } catch (err) {
-      if (err instanceof ClientApiError) {
-        setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
-      } else {
-        setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
-      }
+      handleApiError(err);
     } finally {
       setDeleting(false);
+      setConfirmingDelete(false);
     }
   }
 
   async function handleSubmitExpense() {
-    if (!expense || !isEditable || submitting) return;
-    setSubmitting(true);
+    if (!expense || !isEditable || anyMutationBusy) return;
     setErrorMessage(null);
     setSuccessMessage(null);
+    setHasConflict(false);
+
+    if (hasAnyUnsavedChanges) {
+      setErrorMessage(t.form.saveBeforeSubmitWarning);
+      return;
+    }
+
+    setSubmitting(true);
     try {
       // Server validates PostgreSQL snapshot authoritatively; client sends ONLY `{ version }`
       const submitted = await apiClient.submitExpense(expense.id, expense.version);
       syncFromExpense(submitted);
       setSuccessMessage(t.form.submitSuccess);
     } catch (err) {
-      if (err instanceof ClientApiError) {
-        setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
-      } else {
-        setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
-      }
+      handleApiError(err);
     } finally {
       setSubmitting(false);
     }
   }
 
   const pageTitle = isNewMode ? t.form.newTitle : isEditable ? t.form.editTitle : t.form.viewTitle;
-
   const pathSuffix = expenseId ? `/volunteer/expenses/${expenseId}` : '/volunteer/expenses/new';
 
   return (
@@ -475,6 +632,11 @@ export function ExpenseFormView({
             <span className="rospin-badge">
               {t.dashboard.versionLabel} #{expense.version}
             </span>
+            {hasAnyUnsavedChanges ? (
+              <span className="rospin-badge rospin-badge-verified" data-testid="unsaved-badge">
+                ● {t.form.unsavedChangesBadge}
+              </span>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -524,6 +686,42 @@ export function ExpenseFormView({
             </div>
           ) : null}
 
+          {expense && expense.status !== 'DRAFT' ? (
+            <section
+              className="rospin-card"
+              aria-labelledby="workflow-timeline-heading"
+              data-testid="workflow-timeline"
+            >
+              <h2 id="workflow-timeline-heading" className="rospin-h3">
+                {t.form.timelineTitle}
+              </h2>
+              <ol className="rospin-timeline">
+                {(
+                  [
+                    { label: t.form.timelineSubmitted, at: expense.submittedAt },
+                    { label: t.form.timelineApproved, at: expense.approvedAt },
+                    { label: t.form.timelineVerified, at: expense.verifiedAt },
+                    { label: t.form.timelinePaid, at: expense.paidAt },
+                  ] as const
+                ).map((step) => {
+                  const dateLabel = formatMilestoneDate(step.at);
+                  return (
+                    <li
+                      key={step.label}
+                      className={`rospin-timeline-step${dateLabel ? ' rospin-timeline-step-done' : ''}`}
+                    >
+                      <div style={{ fontWeight: 700 }}>
+                        <span aria-hidden="true">{dateLabel ? '✓ ' : '○ '}</span>
+                        {step.label}
+                      </div>
+                      <div className="rospin-help rospin-mono">{dateLabel ?? '—'}</div>
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          ) : null}
+
           {!isEditable ? (
             <div className="rospin-alert rospin-alert-info" role="status">
               {t.form.lockedBanner}
@@ -536,21 +734,48 @@ export function ExpenseFormView({
 
           {errorMessage ? (
             <div className="rospin-alert rospin-alert-error" role="alert">
-              {errorMessage}
+              <div>{errorMessage}</div>
+              {hasConflict && expense ? (
+                <div className="rospin-row-actions">
+                  <button
+                    type="button"
+                    className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+                    onClick={() => void reloadLatestFull(expense.id)}
+                  >
+                    {t.form.reloadLatestCta}
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
           {successMessage ? (
-            <div className="rospin-alert rospin-alert-success" role="status">
+            <div className="rospin-alert rospin-alert-success" role="status" aria-live="polite">
               {successMessage}
             </div>
           ) : null}
 
           {/* Section 1: Expense metadata (Project, E15 Branch, E07 IBAN) */}
           <section className="rospin-card" aria-labelledby="section-details-heading">
-            <h2 id="section-details-heading" className="rospin-h2">
-              {t.form.sectionDetails}
-            </h2>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.5rem',
+                flexWrap: 'wrap',
+                marginBottom: '0.75rem',
+              }}
+            >
+              <h2 id="section-details-heading" className="rospin-h2" style={{ marginBottom: 0 }}>
+                {t.form.sectionDetails}
+              </h2>
+              {detailsDirty ? (
+                <span className="rospin-badge rospin-badge-verified">
+                  {t.form.unsavedChangesBadge}
+                </span>
+              ) : null}
+            </div>
 
             <div className="rospin-grid rospin-grid-2">
               <div className="rospin-field">
@@ -583,7 +808,12 @@ export function ExpenseFormView({
                       id="expense-branch"
                       className="rospin-select"
                       value={selectedBranch}
-                      onChange={(e) => setSelectedBranch(e.target.value as BranchCode | '')}
+                      aria-invalid={branchError ? 'true' : undefined}
+                      aria-describedby={branchError ? 'expense-branch-error' : undefined}
+                      onChange={(e) => {
+                        setBranchError(null);
+                        setSelectedBranch(e.target.value as BranchCode | '');
+                      }}
                       disabled={!isEditable}
                     >
                       <option value="">{t.form.branchSelectPlaceholder}</option>
@@ -593,6 +823,11 @@ export function ExpenseFormView({
                         </option>
                       ))}
                     </select>
+                    {branchError ? (
+                      <p id="expense-branch-error" className="rospin-field-error" role="alert">
+                        {branchError}
+                      </p>
+                    ) : null}
                   </>
                 ) : (
                   <>
@@ -630,6 +865,7 @@ export function ExpenseFormView({
                         onClick={() => {
                           setIbanMode('keep');
                           setNewIban('');
+                          setIbanError(null);
                         }}
                       >
                         {t.form.ibanKeepAction}
@@ -638,7 +874,10 @@ export function ExpenseFormView({
                         type="button"
                         className="rospin-pill"
                         aria-pressed={ibanMode === 'replace'}
-                        onClick={() => setIbanMode('replace')}
+                        onClick={() => {
+                          setIbanMode('replace');
+                          setIbanError(null);
+                        }}
                       >
                         {t.form.ibanReplaceAction}
                       </button>
@@ -649,6 +888,7 @@ export function ExpenseFormView({
                         onClick={() => {
                           setIbanMode('clear');
                           setNewIban('');
+                          setIbanError(null);
                         }}
                       >
                         {t.form.ibanClearAction}
@@ -674,9 +914,33 @@ export function ExpenseFormView({
                           className="rospin-input rospin-mono"
                           placeholder={t.form.ibanPlaceholder}
                           value={newIban}
-                          onChange={(e) => setNewIban(e.target.value)}
+                          aria-invalid={ibanError ? 'true' : undefined}
+                          aria-describedby={ibanError ? 'expense-iban-error' : 'expense-iban-help'}
+                          onChange={(e) => {
+                            setIbanError(null);
+                            setNewIban(e.target.value);
+                          }}
                         />
-                        <p className="rospin-help">{t.form.ibanHelp}</p>
+                        {ibanError ? (
+                          <p id="expense-iban-error" className="rospin-field-error" role="alert">
+                            {ibanError}
+                          </p>
+                        ) : null}
+                        <p id="expense-iban-help" className="rospin-help">
+                          {t.form.ibanHelp}
+                        </p>
+                        <div>
+                          <button
+                            type="button"
+                            className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+                            onClick={() => {
+                              setIbanError(null);
+                              setNewIban(DEMO_QUICK_FILL_IBAN);
+                            }}
+                          >
+                            {t.form.fillDemoIbanCta}
+                          </button>
+                        </div>
                       </div>
                     ) : null}
                   </>
@@ -695,38 +959,96 @@ export function ExpenseFormView({
                   className="rospin-input rospin-mono"
                   placeholder={t.form.ibanPlaceholder}
                   value={newIban}
+                  aria-invalid={ibanError ? 'true' : undefined}
+                  aria-describedby={ibanError ? 'expense-iban-error' : 'expense-iban-help'}
                   onChange={(e) => {
+                    setIbanError(null);
                     setIbanMode('replace');
                     setNewIban(e.target.value);
                   }}
                   disabled={!isEditable}
                 />
-                <p className="rospin-help">{t.form.ibanHelp}</p>
+                {ibanError ? (
+                  <p id="expense-iban-error" className="rospin-field-error" role="alert">
+                    {ibanError}
+                  </p>
+                ) : null}
+                <p id="expense-iban-help" className="rospin-help">
+                  {t.form.ibanHelp}
+                </p>
+                {isEditable ? (
+                  <div>
+                    <button
+                      type="button"
+                      className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+                      onClick={() => {
+                        setIbanError(null);
+                        setIbanMode('replace');
+                        setNewIban(DEMO_QUICK_FILL_IBAN);
+                      }}
+                    >
+                      {t.form.fillDemoIbanCta}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             )}
 
             {isEditable ? (
-              <div className="rospin-row-actions">
-                <button
-                  type="button"
-                  className="rospin-btn rospin-btn-primary"
-                  onClick={() => void handleSaveDetails()}
-                  disabled={saving || submitting}
-                >
-                  {saving ? t.form.savingDraft : expense ? t.form.saveChanges : t.form.saveDraft}
-                </button>
-
-                {expense?.status === 'DRAFT' ? (
+              <>
+                <div className="rospin-row-actions">
                   <button
                     type="button"
-                    className="rospin-btn rospin-btn-danger"
-                    onClick={() => void handleDeleteDraft()}
-                    disabled={deleting || saving || submitting}
+                    className="rospin-btn rospin-btn-primary"
+                    onClick={() => void handleSaveDetails()}
+                    disabled={anyMutationBusy}
                   >
-                    {deleting ? t.form.deletingDraft : t.form.deleteDraft}
+                    {saving ? t.form.savingDraft : expense ? t.form.saveChanges : t.form.saveDraft}
                   </button>
+
+                  {expense?.status === 'DRAFT' && !confirmingDelete ? (
+                    <button
+                      type="button"
+                      className="rospin-btn rospin-btn-danger"
+                      onClick={() => setConfirmingDelete(true)}
+                      disabled={anyMutationBusy}
+                    >
+                      {t.form.deleteDraft}
+                    </button>
+                  ) : null}
+                </div>
+
+                {expense?.status === 'DRAFT' && confirmingDelete ? (
+                  <div
+                    className="rospin-confirm-box"
+                    role="alertdialog"
+                    aria-label={t.form.confirmDeletePrompt}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setConfirmingDelete(false);
+                    }}
+                  >
+                    <div>{t.form.confirmDeletePrompt}</div>
+                    <div className="rospin-row-actions">
+                      <button
+                        type="button"
+                        className="rospin-btn rospin-btn-danger rospin-btn-sm"
+                        onClick={() => void handleDeleteDraft()}
+                        disabled={deleting}
+                      >
+                        {deleting ? t.form.deletingDraft : t.form.confirmDeleteCta}
+                      </button>
+                      <button
+                        type="button"
+                        className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+                        onClick={() => setConfirmingDelete(false)}
+                        disabled={deleting}
+                      >
+                        {t.form.cancelCta}
+                      </button>
+                    </div>
+                  </div>
                 ) : null}
-              </div>
+              </>
             ) : null}
           </section>
 
@@ -750,11 +1072,18 @@ export function ExpenseFormView({
                   type="button"
                   className="rospin-btn rospin-btn-secondary rospin-btn-sm"
                   onClick={handleAddEmptyLine}
+                  disabled={lineDrafts.length >= CLIENT_MAX_EXPENSE_LINES || anyMutationBusy}
                 >
                   {t.form.addLineCta}
                 </button>
               ) : null}
             </div>
+
+            {lineDrafts.length >= CLIENT_MAX_EXPENSE_LINES ? (
+              <p className="rospin-help" role="status">
+                {t.form.maxLinesReached}
+              </p>
+            ) : null}
 
             {!expense ? <RospinCuiReminder locale={locale} /> : null}
 
@@ -763,7 +1092,8 @@ export function ExpenseFormView({
             ) : (
               lineDrafts.map((draft, index) => {
                 const persistedLine = persistedLines.find((l) => l.id === draft.persistedId);
-                const busy = lineBusyKey === draft.localKey;
+                const lineErr = lineErrors[draft.localKey];
+                const isDirty = dirtyLineKeys.has(draft.localKey);
                 return (
                   <article
                     key={draft.localKey}
@@ -771,6 +1101,14 @@ export function ExpenseFormView({
                     style={{ background: 'var(--rospin-surface)' }}
                     data-line-index={index}
                   >
+                    {expense && isDirty ? (
+                      <div style={{ marginBottom: '0.5rem' }}>
+                        <span className="rospin-badge rospin-badge-verified">
+                          {t.form.unsavedChangesBadge}
+                        </span>
+                      </div>
+                    ) : null}
+
                     <div className="rospin-grid rospin-grid-2">
                       <div className="rospin-field">
                         <label htmlFor={`line-date-${draft.localKey}`} className="rospin-label">
@@ -781,11 +1119,24 @@ export function ExpenseFormView({
                           type="date"
                           className="rospin-input"
                           value={draft.date}
+                          aria-invalid={lineErr?.date ? 'true' : undefined}
+                          aria-describedby={
+                            lineErr?.date ? `line-date-err-${draft.localKey}` : undefined
+                          }
                           onChange={(e) =>
                             updateLocalLine(draft.localKey, { date: e.target.value })
                           }
                           disabled={!isEditable}
                         />
+                        {lineErr?.date ? (
+                          <p
+                            id={`line-date-err-${draft.localKey}`}
+                            className="rospin-field-error"
+                            role="alert"
+                          >
+                            {lineErr.date}
+                          </p>
+                        ) : null}
                       </div>
 
                       <div className="rospin-field">
@@ -856,11 +1207,24 @@ export function ExpenseFormView({
                           className="rospin-input rospin-mono"
                           placeholder={t.form.lineAmountPlaceholder}
                           value={draft.amountInput}
+                          aria-invalid={lineErr?.amount ? 'true' : undefined}
+                          aria-describedby={
+                            lineErr?.amount ? `line-amount-err-${draft.localKey}` : undefined
+                          }
                           onChange={(e) =>
                             updateLocalLine(draft.localKey, { amountInput: e.target.value })
                           }
                           disabled={!isEditable}
                         />
+                        {lineErr?.amount ? (
+                          <p
+                            id={`line-amount-err-${draft.localKey}`}
+                            className="rospin-field-error"
+                            role="alert"
+                          >
+                            {lineErr.amount}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
 
@@ -871,7 +1235,7 @@ export function ExpenseFormView({
                             type="button"
                             className="rospin-btn rospin-btn-secondary rospin-btn-sm"
                             onClick={() => void handleSaveLine(draft)}
-                            disabled={busy || saving || submitting}
+                            disabled={anyMutationBusy}
                           >
                             {t.form.saveLineCta}
                           </button>
@@ -880,7 +1244,7 @@ export function ExpenseFormView({
                           type="button"
                           className="rospin-btn rospin-btn-danger rospin-btn-sm"
                           onClick={() => void handleRemoveLine(draft)}
-                          disabled={busy || saving || submitting}
+                          disabled={anyMutationBusy}
                         >
                           {t.form.removeLineCta}
                         </button>
@@ -895,14 +1259,18 @@ export function ExpenseFormView({
                         expenseVersion={expense.version}
                         attachments={persistedLine?.attachments ?? []}
                         editable={isEditable}
-                        onChanged={() => refreshExpense(expense.id)}
+                        disabled={anyMutationBusy}
+                        onChanged={() =>
+                          refreshExpensePreservingUnsaved(expense.id, draft.localKey)
+                        }
+                        onConflict={() => reloadLatestFull(expense.id)}
                         apiClient={apiClient}
                       />
-                    ) : (
+                    ) : isEditable ? (
                       <p className="rospin-help" style={{ marginTop: '0.65rem' }}>
                         {t.form.saveDraftFirstForLines}
                       </p>
-                    )}
+                    ) : null}
                   </article>
                 );
               })
@@ -986,12 +1354,18 @@ export function ExpenseFormView({
                 </li>
               </ul>
 
+              {hasAnyUnsavedChanges ? (
+                <div className="rospin-alert rospin-alert-warn" role="status">
+                  {t.form.saveBeforeSubmitWarning}
+                </div>
+              ) : null}
+
               <div className="rospin-row-actions">
                 <button
                   type="button"
                   className="rospin-btn rospin-btn-primary"
                   onClick={() => void handleSubmitExpense()}
-                  disabled={!readiness.canSubmit || submitting || saving}
+                  disabled={!readiness.canSubmit || hasAnyUnsavedChanges || anyMutationBusy}
                 >
                   {submitting
                     ? t.form.submittingCta

@@ -57,6 +57,8 @@ export interface VolunteerMessages {
     readonly continueAsVolunteer: string;
     readonly signInAs: string;
     readonly signingIn: string;
+    readonly activeNow: string;
+    readonly filterAll: string;
     readonly groups: {
       readonly volunteer: string;
       readonly coordinator: string;
@@ -97,6 +99,10 @@ export interface VolunteerMessages {
     readonly rejectedReasonPrefix: string;
     readonly linesCountLabel: string;
     readonly versionLabel: string;
+    readonly kpiTotal: string;
+    readonly kpiActionNeeded: string;
+    readonly kpiInProgress: string;
+    readonly kpiPaidTotal: string;
   };
   readonly cuiReminder: {
     readonly title: string;
@@ -165,8 +171,22 @@ export interface VolunteerMessages {
     readonly resubmitCta: string;
     readonly submittingCta: string;
     readonly submitSuccess: string;
+    readonly unsavedChangesBadge: string;
+    readonly saveBeforeSubmitWarning: string;
+    readonly reloadLatestCta: string;
+    readonly confirmDeletePrompt: string;
+    readonly confirmDeleteCta: string;
+    readonly cancelCta: string;
+    readonly fillDemoIbanCta: string;
+    readonly maxLinesReached: string;
+    readonly timelineTitle: string;
+    readonly timelineSubmitted: string;
+    readonly timelineApproved: string;
+    readonly timelineVerified: string;
+    readonly timelinePaid: string;
     readonly clientValidation: {
       readonly branchRequired: string;
+      readonly invalidDate: string;
       readonly ibanMaskedRejected: string;
       readonly ibanRealRejected: string;
       readonly ibanEmpty: string;
@@ -194,6 +214,7 @@ export interface VolunteerMessages {
     readonly fileEmpty: string;
     readonly chooseFileFirst: string;
     readonly mutuallyExclusiveError: string;
+    readonly selectedFileLabel: string;
   };
   readonly errors: Record<ErrorCode, string> & {
     readonly NETWORK_ERROR: string;
@@ -268,6 +289,8 @@ const RO_MESSAGES: VolunteerMessages = {
     continueAsVolunteer: 'Mergi la panoul Voluntar',
     signInAs: 'Intră ca acest utilizator',
     signingIn: 'Se autentifică...',
+    activeNow: 'Activ acum',
+    filterAll: 'Toți utilizatorii',
     groups: {
       volunteer: 'Voluntari & Minori (inclusiv fixture-uri E04 și E15)',
       coordinator: 'Coordonatori de filială (inclusiv test autoaprobare AC-3)',
@@ -311,6 +334,10 @@ const RO_MESSAGES: VolunteerMessages = {
     rejectedReasonPrefix: 'Motiv respingere:',
     linesCountLabel: 'linii',
     versionLabel: 'Versiune',
+    kpiTotal: 'Total deconturi',
+    kpiActionNeeded: 'Necesită acțiune',
+    kpiInProgress: 'În curs de aprobare',
+    kpiPaidTotal: 'Total plătit',
   },
   cuiReminder: {
     title: 'Memento obligatoriu pentru fiecare document justificativ',
@@ -388,8 +415,23 @@ const RO_MESSAGES: VolunteerMessages = {
     resubmitCta: 'Retrimite spre aprobare',
     submittingCta: 'Se depune...',
     submitSuccess: 'Decontul a fost depus spre aprobare.',
+    unsavedChangesBadge: 'Modificări nesalvate',
+    saveBeforeSubmitWarning:
+      'Ai modificări nesalvate în detalii sau linii. Salvează-le înainte de a depune decontul.',
+    reloadLatestCta: 'Reîncarcă ultima versiune',
+    confirmDeletePrompt: 'Sigur dorești să ștergi definitiv această ciornă?',
+    confirmDeleteCta: 'Confirmă ștergerea',
+    cancelCta: 'Anulează',
+    fillDemoIbanCta: 'Completează IBAN fictiv demo',
+    maxLinesReached: 'Ai atins limita maximă de 100 de linii pentru un decont.',
+    timelineTitle: 'Progres aprobare',
+    timelineSubmitted: 'Depus',
+    timelineApproved: 'Aprobat',
+    timelineVerified: 'Verificat',
+    timelinePaid: 'Plătit',
     clientValidation: {
       branchRequired: 'Selectează una dintre filialele autorizate pentru rolul tău VOLUNTAR.',
+      invalidDate: 'Data documentului trebuie să fie o dată calendaristică validă (YYYY-MM-DD).',
       ibanMaskedRejected:
         'Placeholder-ul mascat (ex. RO00 **** 1234) nu poate fi trimis ca IBAN nou.',
       ibanRealRejected:
@@ -422,6 +464,7 @@ const RO_MESSAGES: VolunteerMessages = {
     chooseFileFirst: 'Selectează un fișier înainte de încărcare.',
     mutuallyExclusiveError:
       'Nu poți bifa simultan „fără date sensibile” și „conține date sensibile”.',
+    selectedFileLabel: 'Fișier pregătit:',
   },
   errors: {
     [ERROR_CODES.VALIDATION_ERROR]: 'Datele introduse nu sunt valide. Verifică câmpurile marcate.',
@@ -528,6 +571,8 @@ const EN_MESSAGES: VolunteerMessages = {
     continueAsVolunteer: 'Go to Volunteer Dashboard',
     signInAs: 'Sign in as this user',
     signingIn: 'Signing in...',
+    activeNow: 'Active now',
+    filterAll: 'All users',
     groups: {
       volunteer: 'Volunteers & Minors (including E04 and E15 fixtures)',
       coordinator: 'Branch Coordinators (including AC-3 self-approval fixture)',
@@ -571,6 +616,10 @@ const EN_MESSAGES: VolunteerMessages = {
     rejectedReasonPrefix: 'Rejection reason:',
     linesCountLabel: 'lines',
     versionLabel: 'Version',
+    kpiTotal: 'Total expenses',
+    kpiActionNeeded: 'Action needed',
+    kpiInProgress: 'In review',
+    kpiPaidTotal: 'Total paid',
   },
   cuiReminder: {
     title: 'Mandatory reminder for every supporting document',
@@ -648,8 +697,23 @@ const EN_MESSAGES: VolunteerMessages = {
     resubmitCta: 'Resubmit for approval',
     submittingCta: 'Submitting...',
     submitSuccess: 'Expense submitted for approval.',
+    unsavedChangesBadge: 'Unsaved changes',
+    saveBeforeSubmitWarning:
+      'You have unsaved changes in details or lines. Save them before submitting.',
+    reloadLatestCta: 'Reload latest version',
+    confirmDeletePrompt: 'Are you sure you want to permanently delete this draft?',
+    confirmDeleteCta: 'Confirm delete',
+    cancelCta: 'Cancel',
+    fillDemoIbanCta: 'Fill fictional demo IBAN',
+    maxLinesReached: 'Maximum limit of 100 lines per expense reached.',
+    timelineTitle: 'Approval progress',
+    timelineSubmitted: 'Submitted',
+    timelineApproved: 'Approved',
+    timelineVerified: 'Verified',
+    timelinePaid: 'Paid',
     clientValidation: {
       branchRequired: 'Select one of the branches authorized for your VOLUNTAR role.',
+      invalidDate: 'Document date must be a valid calendar date (YYYY-MM-DD).',
       ibanMaskedRejected:
         'A masked placeholder (e.g. RO00 **** 1234) cannot be submitted as a new IBAN.',
       ibanRealRejected:
@@ -682,6 +746,7 @@ const EN_MESSAGES: VolunteerMessages = {
     chooseFileFirst: 'Select a file before uploading.',
     mutuallyExclusiveError:
       'You cannot check both "no sensitive data" and "contains sensitive data" at the same time.',
+    selectedFileLabel: 'Selected file:',
   },
   errors: {
     [ERROR_CODES.VALIDATION_ERROR]:

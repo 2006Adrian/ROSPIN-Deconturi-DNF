@@ -25,6 +25,80 @@ export const ALLOWED_CLIENT_ATTACHMENT_MIMES: readonly string[] = [
 ];
 
 export const CLIENT_MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024; // 10 MiB
+export const CLIENT_MAX_EXPENSE_LINES = 100;
+
+/**
+ * Validates that a `YYYY-MM-DD` string represents a real calendar date (rejects e.g. `2026-02-31`).
+ */
+export function isValidCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parts = value.split('-');
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+}
+
+/**
+ * Formats a file size in bytes into a compact human-readable label.
+ */
+export function formatFileSize(sizeBytes: number): string {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return '0 B';
+  if (sizeBytes < 1024) return `${sizeBytes} B`;
+  if (sizeBytes < 1024 * 1024) return `${Math.max(1, Math.round(sizeBytes / 1024))} KB`;
+  return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * Detects whether the user has unsaved metadata edits on a persisted expense.
+ */
+export function hasUnsavedExpenseDetails(
+  expense: Pick<VolunteerExpenseDto, 'project' | 'hasIban'> | null,
+  current: {
+    readonly project: string;
+    readonly ibanMode: IbanEditMode;
+    readonly newIban: string;
+  }
+): boolean {
+  if (!expense) return false;
+  const projectChanged = (current.project || null) !== (expense.project ?? null);
+  if (projectChanged) return true;
+
+  if (expense.hasIban) {
+    if (current.ibanMode === 'clear') return true;
+    if (current.ibanMode === 'replace' && current.newIban.trim().length > 0) return true;
+    return false;
+  }
+
+  return current.newIban.trim().length > 0;
+}
+
+/**
+ * Detects whether a line draft differs from its persisted server state (or has not been saved yet).
+ */
+export function isLineDraftDirty(
+  draft: {
+    readonly persistedId?: string;
+    readonly date: string;
+    readonly supplier: string;
+    readonly documentType: string;
+    readonly documentNumber: string;
+    readonly amountMinor: number | null;
+  },
+  persisted: ClientExpenseLineDto | undefined
+): boolean {
+  if (!draft.persistedId || !persisted) return true;
+  return (
+    (draft.date || null) !== (persisted.date ?? null) ||
+    (draft.supplier.trim() || null) !== (persisted.supplier ?? null) ||
+    draft.documentType !== (persisted.documentType ?? 'FISCAL_RECEIPT') ||
+    (draft.documentNumber.trim() || null) !== (persisted.documentNumber ?? null) ||
+    draft.amountMinor !== (persisted.amountMinor ?? null)
+  );
+}
 
 export type IbanEditMode = 'keep' | 'replace' | 'clear';
 
@@ -169,7 +243,7 @@ export function evaluateSubmitReadiness(
     hasAtLeastOneLine &&
     lines.every(
       (line) =>
-        Boolean(line.date && /^\d{4}-\d{2}-\d{2}$/.test(line.date)) &&
+        Boolean(line.date && isValidCalendarDate(line.date)) &&
         Boolean(line.supplier && line.supplier.trim().length > 0) &&
         Boolean(line.documentType) &&
         Boolean(line.documentNumber && line.documentNumber.trim().length > 0) &&

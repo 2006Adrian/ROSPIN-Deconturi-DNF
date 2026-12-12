@@ -132,17 +132,20 @@ describe('G0-08 Privacy, Hygiene & Ownership Static Guards', () => {
 });
 
 describe('G0-08 SSR HTML Privacy, E01, E04, E07, E15 & Accessibility Verification', () => {
-  it('renders E04 minor badges (15yo synthetic consent & 17yo) and AC-3 dual-role user on Login screen', () => {
+  it('renders E04 minor badges (15yo synthetic consent & 17yo), role group filters, active user highlight, and AC-3 dual-role user on Login screen', () => {
     const html = renderToStaticMarkup(
-      React.createElement(DemoLoginView, { locale: 'ro', initialViewer: null })
+      React.createElement(DemoLoginView, { locale: 'ro', initialViewer: SINGLE_BRANCH_VOLUNTEER })
     );
     expect(html).toContain('Minor 15 ani · Acord parental sintetic (E04)');
     expect(html).toContain('Minor 17 ani');
     expect(html).toContain('AC-3');
     expect(html).toContain('voluntar.cluj@example.com');
+    expect(html).toContain('Toți utilizatorii (16)');
+    expect(html).toContain('rospin-card-active');
+    expect(html).toContain('Activ acum');
   });
 
-  it('renders Volunteer Dashboard with masked IBAN, server total (150,00 RON), rejection reason, and ZERO full IBAN', () => {
+  it('renders Volunteer Dashboard KPIs, status counts, masked IBAN, server total (150,00 RON), rejection reason, and ZERO full IBAN', () => {
     const html = renderToStaticMarkup(
       React.createElement(VolunteerDashboard, {
         locale: 'ro',
@@ -151,6 +154,8 @@ describe('G0-08 SSR HTML Privacy, E01, E04, E07, E15 & Accessibility Verificatio
         skipInitialFetch: true,
       })
     );
+    expect(html).toContain('data-testid="dashboard-kpis"');
+    expect(html).toContain('Toate (1)');
     expect(html).toContain('RO00 **** 1234');
     expect(html).toContain('150,00 RON');
     expect(html).toContain('Bonul 2 este neclar');
@@ -231,5 +236,34 @@ describe('G0-08 SSR HTML Privacy, E01, E04, E07, E15 & Accessibility Verificatio
     for (const id of controlIds) {
       expect(html, `Missing <label for="${id}">`).toContain(`for="${id}"`);
     }
+  });
+
+  it('renders read-only PAID expense with workflow timeline, English localization, masked IBAN only, and zero full IBAN', () => {
+    const paidExpense: VolunteerExpenseDto = {
+      ...REJECTED_EXPENSE_DTO,
+      id: 'exp-paid-1',
+      status: 'PAID',
+      rejectionReason: null,
+      submittedAt: '2026-12-10T10:00:00.000Z',
+      approvedAt: '2026-12-10T12:00:00.000Z',
+      verifiedAt: '2026-12-11T09:00:00.000Z',
+      paidAt: '2026-12-11T15:00:00.000Z',
+    };
+    const html = renderToStaticMarkup(
+      React.createElement(ExpenseFormView, {
+        locale: 'en',
+        expenseId: paidExpense.id,
+        initialViewer: SINGLE_BRANCH_VOLUNTEER,
+        initialExpense: paidExpense,
+        skipInitialFetch: true,
+      })
+    );
+    expect(html).toContain('data-testid="workflow-timeline"');
+    expect(html).toContain('Approval progress');
+    expect(html).toContain('2026-12-11');
+    expect(html).toContain('150.00 RON');
+    expect(html).toContain('RO00 **** 1234');
+    expect(html).not.toContain('RO00TEST0000000000001234');
+    expect(html).not.toContain('Submit expense for approval');
   });
 });

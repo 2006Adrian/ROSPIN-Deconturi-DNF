@@ -383,46 +383,53 @@ export function createVolunteerApiClient(
       lineId: string,
       input: UploadAttachmentInput
     ): Promise<{ attachment?: ClientAttachmentDto; expense?: VolunteerExpenseDto }> {
-      const formData = buildAttachmentUploadFormData(input);
-      const token = await fetchCsrfToken();
+      const attemptUpload = async (
+        retryOnCsrf: boolean
+      ): Promise<{ attachment?: ClientAttachmentDto; expense?: VolunteerExpenseDto }> => {
+        const formData = buildAttachmentUploadFormData(input);
+        const token = await fetchCsrfToken(!retryOnCsrf);
 
-      let response: Response;
-      try {
-        // Note: Do NOT set Content-Type manually so browser sets multipart boundary automatically
-        response = await fetchFn(
-          `/api/expenses/${encodeURIComponent(expenseId)}/lines/${encodeURIComponent(lineId)}/attachments`,
-          {
-            method: 'POST',
-            credentials: 'same-origin',
-            cache: 'no-store',
-            headers: {
-              Accept: 'application/json',
-              'X-CSRF-Token': token,
-            },
-            body: formData,
-          }
-        );
-      } catch {
-        throw new ClientApiError({
-          status: 0,
-          code: 'NETWORK_ERROR',
-          message: 'Attachment upload failed',
-        });
-      }
-
-      const parsed = await parseJsonSafe(response);
-      if (!response.ok) {
-        const apiError = toClientApiError(response.status, parsed);
-        if (apiError.code === ERROR_CODES.CSRF_INVALID) {
-          cachedCsrfToken = null;
+        let response: Response;
+        try {
+          // Note: Do NOT set Content-Type manually so browser sets multipart boundary automatically
+          response = await fetchFn(
+            `/api/expenses/${encodeURIComponent(expenseId)}/lines/${encodeURIComponent(lineId)}/attachments`,
+            {
+              method: 'POST',
+              credentials: 'same-origin',
+              cache: 'no-store',
+              headers: {
+                Accept: 'application/json',
+                'X-CSRF-Token': token,
+              },
+              body: formData,
+            }
+          );
+        } catch {
+          throw new ClientApiError({
+            status: 0,
+            code: 'NETWORK_ERROR',
+            message: 'Attachment upload failed',
+          });
         }
-        throw apiError;
-      }
 
-      return (parsed.data ?? {}) as {
-        attachment?: ClientAttachmentDto;
-        expense?: VolunteerExpenseDto;
+        const parsed = await parseJsonSafe(response);
+        if (!response.ok) {
+          const apiError = toClientApiError(response.status, parsed);
+          if (retryOnCsrf && apiError.code === ERROR_CODES.CSRF_INVALID) {
+            cachedCsrfToken = null;
+            return attemptUpload(false);
+          }
+          throw apiError;
+        }
+
+        return (parsed.data ?? {}) as {
+          attachment?: ClientAttachmentDto;
+          expense?: VolunteerExpenseDto;
+        };
       };
+
+      return attemptUpload(true);
     },
 
     async deleteAttachment(attachmentId: string, version: number): Promise<void> {
