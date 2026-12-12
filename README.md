@@ -276,7 +276,7 @@ npm run dev
 | Command | Scope |
 |---|---|
 | `npm run check:guards` | Policy & secret guards (no `prisma db push`, MIT `LICENSE`, `.env.example`, secret patterns) |
-| `npm run check:licenses` | Allowlist check over all 550 locked npm packages + bundled `OFL-1.1` font license (`E16`) |
+| `npm run check:licenses` | Allowlist check over all 566 locked npm packages + bundled `OFL-1.1` font & `Apache-2.0` OCR model licenses (`E16`) |
 | `npm run format:check` | Prettier style check across `src/`, `prisma/`, `tests/`, `scripts/` |
 | `npm run lint` | ESLint check |
 | `npm run typecheck` | TypeScript strict check (`tsc --noEmit`) |
@@ -302,9 +302,11 @@ Real observed execution results for the G0 release gate are recorded in [docs/qa
 | `@prisma/client` / `prisma` | `6.9.0` | `Apache-2.0` | PostgreSQL ORM & versioned migrations |
 | `zod` | `3.25.56` | `MIT` | Server-side input validation |
 | `pdf-lib`, `@pdf-lib/fontkit` | `1.17.1` / `1.1.1` | `MIT` | In-memory numbered PDF generation & font embedding |
+| `tesseract.js`, `@hyzyla/pdfium`, `jpeg-js`, `pngjs` | `7.0.0` / `3.0.1` / `0.4.4` / `7.0.0` | `Apache-2.0` / `MIT` / `BSD-3-Clause` / `MIT` | Local offline OCR & bounded image/PDF decoding (`E13`, gated by flags) |
 | `NotoSans-Regular.ttf`, `NotoSans-Bold.ttf` (`assets/fonts/`) | `NotoSans-v2.015` | `OFL-1.1` | Locally bundled Romanian diacritics PDF fonts (`E12`) |
+| `ron.traineddata`, `eng.traineddata` (`src/modules/ocr/assets/tessdata/`) | `tessdata_fast@87416418` | `Apache-2.0` | Locally bundled offline Tesseract OCR language models (`E13`) |
 
-- **Complete dependency & asset inventory (all direct, dev, and 550 transitive locked packages audited via `npm run check:licenses`):** [docs/licenses.md](docs/licenses.md).
+- **Complete dependency & asset inventory (all direct, dev, and 566 transitive locked packages audited via `npm run check:licenses`):** [docs/licenses.md](docs/licenses.md).
 
 ---
 

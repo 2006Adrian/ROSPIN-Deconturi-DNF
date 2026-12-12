@@ -207,16 +207,41 @@ model Expense {
 
 // Immutable submitted snapshots and recipient-scoped notifications (#26).
 model ExpenseRevision {
-  id             String   @id @default(cuid())
+  id             String                      @id @default(cuid())
   expenseId      String
   expenseVersion Int
   submittedAt    DateTime
   snapshot       Json
   actorId        String
-  expense        Expense  @relation(fields: [expenseId], references: [id], onDelete: Restrict)
-  actor          User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  expense        Expense                     @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  actor          User                        @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  attachments    ExpenseRevisionAttachment[]
 
   @@unique([expenseId, expenseVersion])
+}
+
+// Private server-side storage references retained for historically submitted revisions (#26, #27, ADR-0002).
+// Never serialized to clients; prevents post-commit deletion or orphan cleanup from removing submitted files.
+// SQL: "ExpenseRevisionAttachment_sizeBytes_positive" CHECK ("sizeBytes" > 0)
+model ExpenseRevisionAttachment {
+  id                 String                      @id @default(cuid())
+  expenseRevisionId  String
+  sourceAttachmentId String
+  storageKey         String
+  redactedStorageKey String?
+  originalName       String
+  mimeType           String
+  sizeBytes          Int
+  sha256             String?
+  redactedSha256     String?
+  sensitivityStatus  AttachmentSensitivityStatus
+  createdAt          DateTime                    @default(now())
+
+  expenseRevision ExpenseRevision @relation(fields: [expenseRevisionId], references: [id], onDelete: Restrict)
+
+  @@unique([expenseRevisionId, sourceAttachmentId])
+  @@index([storageKey])
+  @@index([redactedStorageKey])
 }
 
 enum NotificationType {
