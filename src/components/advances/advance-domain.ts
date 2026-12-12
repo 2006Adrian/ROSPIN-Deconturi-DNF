@@ -1,6 +1,58 @@
 import { branchesForRoles, containsIban } from '@/components/budgets/budget-domain';
 import type { ViewerSessionDto } from '@/lib/client';
-import type { Advance, SettlementConfirmation } from '@/lib/client/advances-api';
+import type { AdvanceDto, OutstandingAdvanceDto } from '@/shared/dto/advance-dto';
+import type { SettlementConfirmationInput } from '@/shared/validation/p2-advance-schemas';
+
+/** What a card shows; both the full advance and the shorter register row can provide it. */
+export interface AdvanceView
+  extends Pick<
+    AdvanceDto,
+    | 'id'
+    | 'authorId'
+    | 'authorName'
+    | 'project'
+    | 'projectName'
+    | 'branch'
+    | 'status'
+    | 'requestedMinor'
+    | 'issuedMinor'
+    | 'purpose'
+    | 'settlementDueDate'
+    | 'issuedTransactionDate'
+    | 'isOverdue'
+    | 'daysUntilDue'
+    | 'daysOverdue'
+  > {
+  readonly linkedExpenseId: string | null;
+  readonly linkedExpenseStatus?: OutstandingAdvanceDto['linkedExpenseStatus'];
+  readonly rejectionReason?: string | null;
+  readonly issuedReference?: string | null;
+  readonly settlement?: SettlementFigures | null;
+  readonly documents?: AdvanceDto['documents'];
+}
+
+export function fromAdvance(advance: AdvanceDto): AdvanceView {
+  const link = advance.activeSettlement;
+  const { issuedMinor, justifiedMinor, dueToVolunteerMinor, dueToOrganizationMinor } = link ?? {};
+  return {
+    ...advance,
+    linkedExpenseId: link?.expenseId ?? null,
+    // The amounts are written once, at settlement; before that the link has none.
+    settlement:
+      link?.settledAt &&
+      issuedMinor != null &&
+      justifiedMinor != null &&
+      dueToVolunteerMinor != null &&
+      dueToOrganizationMinor != null
+        ? { issuedMinor, justifiedMinor, dueToVolunteerMinor, dueToOrganizationMinor }
+        : null,
+  };
+}
+
+/** Register rows are always ISSUED, and the issued amount equals the requested one (ADR-0005). */
+export function fromOutstanding(row: OutstandingAdvanceDto): AdvanceView {
+  return { ...row, status: 'ISSUED', requestedMinor: row.issuedMinor };
+}
 
 export type AdvanceTab = 'mine' | 'approval' | 'issuance' | 'register';
 
@@ -21,7 +73,7 @@ export type AdvanceActionKind = 'approve' | 'reject' | 'issue' | 'extend' | 'ful
 
 /** Actions offered for the advance state and the viewer's role in that branch. */
 export function staffActions(
-  advance: Pick<Advance, 'status' | 'branch'>,
+  advance: Pick<AdvanceView, 'status' | 'branch'>,
   viewer: ViewerSessionDto
 ): readonly AdvanceActionKind[] {
   const coordinates = branchesForRoles(viewer, ['COORDONATOR_FILIALA']).includes(advance.branch);
@@ -79,6 +131,10 @@ export type FormError =
   | 'confirmRequired'
   | 'iban';
 
+/** Same minimums as `p2-advance-schemas.ts`, which cannot be bundled because it loads Prisma enums. */
+export const MIN_TEXT_LENGTH = 5;
+const MIN_REFERENCE_LENGTH = 2;
+
 /** Calendar day in Bucharest as `YYYY-MM-DD`, so it compares directly with date inputs. */
 export function bucharestToday(now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -94,7 +150,7 @@ export function transferError(
   today: string
 ): FormError | null {
   if (!input.transactionDate || input.transactionDate > today) return 'transactionDateRequired';
-  if (!input.reference.trim()) return 'referenceRequired';
+  if (input.reference.trim().length < MIN_REFERENCE_LENGTH) return 'referenceRequired';
   return containsIban(input.reference) || containsIban(input.note) ? 'iban' : null;
 }
 
@@ -113,11 +169,11 @@ export function settlementInputError(
 export function toSettlementConfirmation(
   figures: SettlementFigures,
   input: SettlementInput
-): SettlementConfirmation {
+): SettlementConfirmationInput {
   const note = input.note.trim();
   return {
     ...(settlementScenario(figures) === 2
-      ? {}
+      ? { confirmZeroDifference: true }
       : { transactionDate: input.transactionDate, reference: input.reference.trim() }),
     ...(note ? { note } : {}),
   };
@@ -154,6 +210,6 @@ export function actionError(
   ) {
     return 'dueDateInvalid';
   }
-  if (!input.reason.trim()) return 'reasonRequired';
+  if (input.reason.trim().length < MIN_TEXT_LENGTH) return 'reasonRequired';
   return containsIban(input.reason) ? 'iban' : null;
 }

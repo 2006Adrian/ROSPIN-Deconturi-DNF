@@ -3,12 +3,16 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { SupportedLocale, ViewerSessionDto } from '@/lib/client';
 import {
+  advanceUrl,
   defaultAdvancesApiClient,
-  type Advance,
   type AdvancesApiClient,
 } from '@/lib/client/advances-api';
 import { advanceMessages, translateAdvanceError } from '@/lib/client/advances-i18n';
-import { apiErrorCode, type BudgetImpact } from '@/lib/client/budgets-api';
+import { apiErrorCode } from '@/lib/client/budgets-api';
+import type { AdvanceDto } from '@/shared/dto/advance-dto';
+import type { BudgetImpactDto } from '@/shared/dto/budget-dto';
+import { LoadState } from '@/components/operations/ExpenseReadPanels';
+import { useOperationsRead } from '@/components/operations/useOperationsRead';
 import { BudgetImpactPanel } from '@/components/budgets/BudgetImpactPanel';
 import { formatDay, overspendJustificationError } from '@/components/budgets/budget-domain';
 import { Dialog } from '@/components/budgets/Dialog';
@@ -17,9 +21,11 @@ import {
   actionError,
   bucharestToday,
   EMPTY_ACTION_INPUT,
+  fromAdvance,
   staffActions,
   type ActionInput,
   type AdvanceActionKind,
+  type AdvanceView,
 } from './advance-domain';
 import { Field, FormAlert, formErrorText } from './FormParts';
 
@@ -33,7 +39,7 @@ const BUTTON: Record<AdvanceActionKind, string> = {
 
 export interface ActionFormProps {
   readonly kind: AdvanceActionKind;
-  readonly advance: Advance;
+  readonly advance: AdvanceDto;
   readonly locale: SupportedLocale;
   readonly budgetsEnabled: boolean;
   readonly onDone: () => void;
@@ -57,7 +63,7 @@ export function ActionForm({
   const t = advanceMessages(locale);
   const id = useId();
   const [input, setInput] = useState(EMPTY_ACTION_INPUT);
-  const [impact, setImpact] = useState<BudgetImpact | null>(null);
+  const [impact, setImpact] = useState<BudgetImpactDto | null>(null);
   const [justification, setJustification] = useState('');
   const [justificationCode, setJustificationCode] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,7 +72,7 @@ export function ActionForm({
   const set = (key: keyof ActionInput) => (value: string) =>
     setInput((previous) => ({ ...previous, [key]: value }));
 
-  function send(): Promise<Advance> {
+  function send(): Promise<AdvanceDto> {
     const reason = input.reason.trim();
     const note = input.note.trim();
     const transfer = { transactionDate: input.transactionDate, reference: input.reference.trim() };
@@ -115,14 +121,18 @@ export function ActionForm({
   return (
     <form onSubmit={(event) => void submit(event)} noValidate>
       <p>
-        <strong>{advanceName(advance, locale)}</strong>
+        <strong>{advanceName(fromAdvance(advance), locale)}</strong>
         <br />
         {advance.authorName}
       </p>
       <p className="rospin-help">{t.dialog[`${kind}Help`]}</p>
       {kind === 'approve' && budgetsEnabled ? (
         <BudgetImpactPanel
-          source={{ sourceType: 'ADVANCE', sourceId: advance.id }}
+          query={{
+            projectCode: advance.project,
+            branch: advance.branch,
+            amountMinor: advance.requestedMinor,
+          }}
           locale={locale}
           onImpact={setImpact}
           justification={justification}
@@ -212,6 +222,22 @@ export function ActionForm({
   );
 }
 
+/**
+ * Reads the advance again when the dialog opens: register rows carry no version, and the decision
+ * should be made on current data.
+ */
+function ActionLoader({
+  advanceId,
+  ...form
+}: Omit<ActionFormProps, 'advance'> & { readonly advanceId: string }) {
+  const { result, retry } = useOperationsRead<{ advance: AdvanceDto }>(advanceUrl(advanceId));
+  return result?.data ? (
+    <ActionForm {...form} advance={result.data.advance} />
+  ) : (
+    <LoadState error={result?.error} retry={retry} locale={form.locale} />
+  );
+}
+
 /** Own advances keep the buttons visible but disabled, next to the reason (AC-3). */
 export function StaffActions({
   advance,
@@ -221,8 +247,9 @@ export function StaffActions({
   onDone,
   onReload,
 }: {
+  readonly advance: AdvanceView;
   readonly viewer: ViewerSessionDto;
-} & Pick<ActionFormProps, 'advance' | 'locale' | 'budgetsEnabled' | 'onDone' | 'onReload'>) {
+} & Pick<ActionFormProps, 'locale' | 'budgetsEnabled' | 'onDone' | 'onReload'>) {
   const t = advanceMessages(locale);
   const helpId = useId();
   const [open, setOpen] = useState<AdvanceActionKind | null>(null);
@@ -230,7 +257,7 @@ export function StaffActions({
   const actions = staffActions(advance, viewer);
   if (!actions.length) return null;
   const own = advance.authorId === viewer.id;
-  const returnBlocked = actions.includes('fullReturn') && advance.linkedExpense !== null;
+  const returnBlocked = actions.includes('fullReturn') && advance.linkedExpenseId !== null;
   return (
     <div>
       <div className="rospin-row-actions">
@@ -243,7 +270,7 @@ export function StaffActions({
               className={`rospin-btn ${BUTTON[kind]}`}
               disabled={blocked}
               aria-describedby={blocked ? helpId : undefined}
-              aria-label={`${t.actions[kind]}: ${advanceName(advance, locale)}, ${advance.authorName}`}
+              aria-label={`${t.actions[kind]}: ${advanceName(advance, locale)}, ${advance.authorName ?? ''}`}
               onClick={() => setOpen(kind)}
             >
               {t.actions[kind]}
@@ -258,8 +285,9 @@ export function StaffActions({
       ) : null}
       {open ? (
         <Dialog title={t.actions[open]} busy={busy} onClose={() => setOpen(null)}>
-          <ActionForm
-            {...{ advance, locale, budgetsEnabled, onDone, onReload }}
+          <ActionLoader
+            advanceId={advance.id}
+            {...{ locale, budgetsEnabled, onDone, onReload }}
             kind={open}
             onBusy={setBusy}
             onClose={() => setOpen(null)}

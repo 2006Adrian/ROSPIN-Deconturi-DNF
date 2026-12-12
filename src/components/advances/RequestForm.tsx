@@ -4,27 +4,24 @@ import { useId, useRef, useState } from 'react';
 import {
   getVolunteerMessages,
   minorToInputString,
-  parseRonToMinor,
   type BranchCode,
   type SupportedLocale,
   type ViewerSessionDto,
 } from '@/lib/client';
-import {
-  defaultAdvancesApiClient,
-  type Advance,
-  type AdvancesApiClient,
-} from '@/lib/client/advances-api';
+import { defaultAdvancesApiClient, type AdvancesApiClient } from '@/lib/client/advances-api';
 import { advanceMessages, translateAdvanceError } from '@/lib/client/advances-i18n';
 import { apiErrorCode } from '@/lib/client/budgets-api';
-import { containsIban } from '@/components/budgets/budget-domain';
+import { containsIban, parseAllocationToMinor } from '@/components/budgets/budget-domain';
+import type { AdvanceDto } from '@/shared/dto/advance-dto';
 import { getG0DemoProjects } from '@/shared/contracts/projects';
+import { MIN_TEXT_LENGTH } from './advance-domain';
 import { Field, FormAlert } from './FormParts';
 
 export interface RequestFormProps {
   readonly locale: SupportedLocale;
   readonly viewer: ViewerSessionDto;
   /** Present when correcting a DRAFT or REJECTED request. */
-  readonly advance?: Advance;
+  readonly advance?: AdvanceDto;
   readonly hasOverdue: boolean;
   readonly onDone: () => void;
   readonly onReload: () => void;
@@ -60,20 +57,20 @@ export function RequestForm({
 
   function validate(): string | null {
     if (!stored.current && (!project || !branch)) return t.request.projectRequired;
-    if (!parseRonToMinor(amount).ok) return t.request.invalidAmount;
-    if (!purpose.trim()) return t.request.purposeRequired;
+    if (!parseAllocationToMinor(amount)) return t.request.invalidAmount;
+    if (purpose.trim().length < MIN_TEXT_LENGTH) return t.request.purposeRequired;
     return containsIban(purpose) ? t.errors.SENSITIVE_DATA_FORBIDDEN_IN_TEXT : null;
   }
 
   async function save(thenSubmit: boolean) {
     if (saving) return;
     const problem = validate();
-    const parsed = parseRonToMinor(amount);
+    const requestedMinor = parseAllocationToMinor(amount);
     setError(problem ? { message: problem, stale: false } : null);
-    if (problem || !parsed.ok) return;
+    if (problem || !requestedMinor) return;
     setSaving(true);
     onBusy?.(true);
-    const content = { requestedMinor: parsed.amountMinor, purpose: purpose.trim() };
+    const content = { requestedMinor, purpose: purpose.trim() };
     try {
       if (stored.current) {
         stored.current = await apiClient.update(stored.current, content);
@@ -106,7 +103,7 @@ export function RequestForm({
       {advance ? (
         <p>
           <strong>
-            {advance.projectName} · {branchNames[advance.branch]}
+            {advance.projectName ?? advance.project} · {branchNames[advance.branch]}
           </strong>
         </p>
       ) : (

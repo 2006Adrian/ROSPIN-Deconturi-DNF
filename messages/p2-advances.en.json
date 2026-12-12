@@ -61,8 +61,8 @@
     "submit": "Submit for approval",
     "overdueWarning": "You have advances past their settlement deadline. You can request a new one, but please settle them as soon as possible.",
     "projectRequired": "Choose the project and branch.",
-    "invalidAmount": "Enter an amount above 0 with at most 2 decimals, up to 10,000,000 RON.",
-    "purposeRequired": "Explain what you need the advance for."
+    "invalidAmount": "Enter an amount above 0 with at most 2 decimals, up to 20,000,000 RON.",
+    "purposeRequired": "Explain what you need the advance for, at least 5 characters."
   },
   "actions": {
     "approve": "Approve",
@@ -85,8 +85,8 @@
     "currentDueDate": "Current deadline",
     "reference": "Transfer reference (required)",
     "note": "Notes (optional)",
-    "reasonRequired": "Enter the reason.",
-    "referenceRequired": "Enter the transfer reference.",
+    "reasonRequired": "Enter the reason, at least 5 characters.",
+    "referenceRequired": "Enter the transfer reference, at least 2 characters.",
     "transactionDateRequired": "Choose the transfer date. It cannot be in the future.",
     "dueDateInvalid": "Choose a future date after the current deadline."
   },
@@ -136,6 +136,6 @@
     "ADVANCE_FULL_RETURN_BLOCKED_BY_LINKED_EXPENSE": "The advance is linked to an expense. Unlink it or close it through the expense.",
     "EXPENSE_HAS_ADVANCE_HISTORY": "The expense had a linked advance and cannot be deleted.",
     "ADVANCE_SETTLEMENT_ACTIVE_WHILE_FLAG_DISABLED": "The expense has a linked advance, but advances are disabled. Contact the administrator.",
-    "OVERSPEND_JUSTIFICATION_REQUIRED": "This approval exceeds the budget. Enter a justification."
+    "OVERSPEND_JUSTIFICATION_REQUIRED": "This approval exceeds the budget. Enter a justification of at least 5 characters."
   }
 }

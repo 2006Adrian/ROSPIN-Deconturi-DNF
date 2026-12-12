@@ -14,6 +14,8 @@ import {
   bucharestToday,
   EMPTY_ACTION_INPUT,
   EMPTY_SETTLEMENT_INPUT,
+  fromAdvance,
+  fromOutstanding,
   settlementFigures,
   settlementInputError,
   settlementScenario,
@@ -24,10 +26,30 @@ import type { BranchCode, RoleCode, ViewerSessionDto } from '@/lib/client';
 import {
   AdvancesApiClient,
   advanceListUrl,
-  type Advance,
-  type AdvanceStatus,
+  outstandingAdvancesUrl,
 } from '@/lib/client/advances-api';
 import { advanceMessages, translateAdvanceError } from '@/lib/client/advances-i18n';
+import { P2_ERROR_CODES } from '@/shared/contracts/errors';
+import {
+  toAdvanceDto,
+  type AdvanceDto,
+  type AdvanceSettlementDto,
+  type OutstandingAdvanceDto,
+} from '@/shared/dto/advance-dto';
+import {
+  AdvanceCreateInputSchema,
+  AdvanceListQuerySchema,
+  AdvancePatchInputSchema,
+  AdvanceWorkflowActionInputSchema,
+  ApproveAdvanceInputSchema,
+  ExtendAdvanceDeadlineInputSchema,
+  FullReturnAdvanceInputSchema,
+  IssueAdvanceInputSchema,
+  LinkAdvanceToExpenseInputSchema,
+  OutstandingAdvancesQuerySchema,
+  RejectAdvanceInputSchema,
+  SettlementConfirmationInputSchema,
+} from '@/shared/validation/p2-advance-schemas';
 import { assertMessageParity } from '../i18n/messages-parity.test';
 
 (globalThis as unknown as { React: typeof React }).React = React;
@@ -53,37 +75,60 @@ function viewer(...grants: [RoleCode, BranchCode | null][]): ViewerSessionDto {
   };
 }
 
-function advance(status: AdvanceStatus, extra: Partial<Advance> = {}): Advance {
+function advance(status: AdvanceDto['status'], extra: Partial<AdvanceDto> = {}): AdvanceDto {
+  const at = new Date('2026-12-01T10:00:00Z');
   return {
-    id: 'advance-1',
-    version: 2,
-    status,
-    authorId: 'author-1',
-    authorName: 'Demo Voluntar',
-    project: 'ROSDC',
-    projectName: 'ROSDC',
-    branch: 'CLUJ_NAPOCA',
-    requestedMinor: 50_000,
-    issuedMinor: status === 'ISSUED' || status === 'SETTLED' ? 50_000 : null,
-    purpose: 'Materiale atelier',
-    rejectionReason: null,
-    issuedTransactionDate: null,
-    issuedReference: null,
-    settlementDueDate: null,
-    isOverdue: false,
-    daysUntilDue: null,
-    daysOverdue: null,
-    linkedExpense: null,
-    settlement: null,
-    documents: [],
+    ...toAdvanceDto({
+      id: 'advance-1',
+      version: 2,
+      status,
+      authorId: 'author-1',
+      author: { id: 'author-1', name: 'Demo Voluntar' },
+      project: 'ROSDC',
+      branch: 'CLUJ_NAPOCA',
+      budgetId: null,
+      requestedMinor: 50_000,
+      issuedMinor: status === 'ISSUED' || status === 'SETTLED' ? 50_000 : null,
+      purpose: 'Materiale atelier',
+      rejectionReason: null,
+      submittedAt: null,
+      approvedAt: null,
+      issuedAt: null,
+      settledAt: null,
+      createdAt: at,
+      updatedAt: at,
+    }),
     ...extra,
   };
 }
 
-const staff = (item: Advance, who: ViewerSessionDto) =>
+const link = (expenseId: string | null, extra: Partial<AdvanceSettlementDto> = {}) =>
+  ({
+    id: 'settlement-1',
+    advanceId: 'advance-1',
+    expenseId,
+    mode: 'EXPENSE_RECONCILIATION',
+    linkedAt: '2026-12-01T10:00:00.000Z',
+    unlinkedAt: null,
+    expenseVersion: null,
+    issuedMinor: null,
+    justifiedMinor: null,
+    dueToVolunteerMinor: null,
+    dueToOrganizationMinor: null,
+    returnRecordedAt: null,
+    settledAt: null,
+    reconciliationConfirmedById: null,
+    reconciliationTransactionDate: null,
+    reconciliationReference: null,
+    reconciliationNote: null,
+    scenario: null,
+    ...extra,
+  }) satisfies AdvanceSettlementDto;
+
+const staff = (item: AdvanceDto, who: ViewerSessionDto) =>
   renderToStaticMarkup(
     createElement(StaffActions, {
-      advance: item,
+      advance: fromAdvance(item),
       viewer: who,
       locale: 'ro',
       budgetsEnabled: false,
@@ -100,6 +145,10 @@ describe('P2-09 advance messages (#99)', () => {
         unknown
       >;
     expect(() => assertMessageParity(load('ro'), load('en'))).not.toThrow();
+    const own: Record<string, string> = ro.errors;
+    for (const code of Object.values(P2_ERROR_CODES)) {
+      if (/ADVANCE|OVERSPEND/.test(code)) expect(own[code], code).toBeTruthy();
+    }
   });
 
   it('explains advance errors and falls back to the shared dictionary', () => {
@@ -144,7 +193,15 @@ describe('P2-09 settlement scenarios', () => {
     expect(settlementInputError(figures, transfer, TODAY)).toBe('confirmRequired');
     const confirmed = { ...transfer, noTransferConfirmed: true, note: 'ok' };
     expect(settlementInputError(figures, confirmed, TODAY)).toBeNull();
-    expect(toSettlementConfirmation(figures, confirmed)).toEqual({ note: 'ok' });
+    expect(toSettlementConfirmation(figures, confirmed)).toEqual({
+      confirmZeroDifference: true,
+      note: 'ok',
+    });
+    for (const body of [confirmed, EMPTY_SETTLEMENT_INPUT]) {
+      expect(
+        SettlementConfirmationInputSchema.safeParse(toSettlementConfirmation(figures, body)).success
+      ).toBe(true);
+    }
   });
 
   it('shows transfer fields for scenarios 1 and 3, and only a tick box for scenario 2', () => {
@@ -196,7 +253,7 @@ describe('P2-09 staff actions', () => {
 
   it('blocks only the full return while an expense is linked', () => {
     const html = staff(
-      advance('ISSUED', { linkedExpense: { id: 'expense-1', status: 'DRAFT' } }),
+      advance('ISSUED', { activeSettlement: link('expense-1') }),
       viewer(['FINANCIAR', null])
     );
     expect(html.match(/ disabled=""/g)?.length).toBe(1);
@@ -260,8 +317,8 @@ describe('P2-09 advance screens', () => {
     expect(html).not.toContain('<button');
   });
 
-  const card = (item: Advance) =>
-    renderToStaticMarkup(createElement(AdvanceCard, { advance: item, locale: 'ro' }));
+  const card = (item: AdvanceDto) =>
+    renderToStaticMarkup(createElement(AdvanceCard, { advance: fromAdvance(item), locale: 'ro' }));
 
   it('marks an overdue advance with text, not only with color', () => {
     const html = card(
@@ -279,12 +336,62 @@ describe('P2-09 advance screens', () => {
     );
     const html = card(
       advance('SETTLED', {
-        settlement: { mode: 'FULL_RETURN_WITHOUT_EXPENSE', ...settlementFigures(0, 50_000) },
-        documents: [{ id: 'doc/1', kind: 'ADVANCE_SETTLEMENT', documentNumber: 'ADV-2026-000001' }],
+        activeSettlement: link(null, {
+          mode: 'FULL_RETURN_WITHOUT_EXPENSE',
+          settledAt: '2026-12-05T10:00:00.000Z',
+          ...settlementFigures(0, 50_000),
+        }),
+        documents: [
+          {
+            id: 'doc-1',
+            advanceId: 'advance-1',
+            kind: 'ADVANCE_SETTLEMENT',
+            documentNumber: 'ADV-2026-000001',
+            lifecycleStatus: 'ACTIVE',
+            createdAt: '2026-12-05T10:00:00.000Z',
+            voidedAt: null,
+            voidReason: null,
+            latestRevision: {
+              id: 'rev-1',
+              revision: 1,
+              advanceRowVersionAtGeneration: 2,
+              templateVersion: '1',
+              generatedById: 'finance-1',
+              generatedAt: '2026-12-05T10:00:00.000Z',
+              fullSha256: 'a',
+              redactedSha256: 'b',
+              downloadUrl: '/api/advance-documents/doc-1?revision=1',
+            },
+          },
+        ],
       })
     );
     expect(html).toContain(ro.settlement.scenario4);
-    expect(html).toContain('/api/advance-documents/doc%2F1?variant=redacted');
+    expect(html).toContain('href="/api/advance-documents/doc-1?revision=1"');
+  });
+
+  it('turns a register row into the same card', () => {
+    const row: OutstandingAdvanceDto = {
+      id: 'advance-1',
+      authorId: 'author-1',
+      project: 'ROSDC',
+      branch: 'CLUJ_NAPOCA',
+      issuedMinor: 50_000,
+      issuedTransactionDate: '2026-12-01',
+      settlementDueDate: '2026-12-31',
+      isOverdue: false,
+      daysUntilDue: 18,
+      daysOverdue: 0,
+      linkedExpenseId: 'expense-1',
+      linkedExpenseStatus: 'DRAFT',
+      purpose: 'Materiale',
+    };
+    const html = renderToStaticMarkup(
+      createElement(AdvanceCard, { advance: fromOutstanding(row), locale: 'ro' })
+    );
+    expect(html).toContain(`<dt>${ro.card.daysLeft}</dt><dd>18</dd>`);
+    expect(html).toContain('/ro/expenses/expense-1');
+    expect(html).not.toContain(ro.card.daysOverdue);
   });
 
   it('warns about overdue advances without disabling the request form', () => {
@@ -308,12 +415,13 @@ describe('P2-09 advance screens', () => {
   it('offers only free issued advances from the same project and branch', () => {
     const expense: SelectorExpense = {
       id: 'expense-1',
+      authorId: 'author-1',
       version: 1,
       status: 'DRAFT',
       project: 'ROSDC',
       branch: 'CLUJ_NAPOCA',
     };
-    const render = (advances: Advance[]) =>
+    const render = (advances: AdvanceDto[]) =>
       renderToStaticMarkup(
         createElement(SelectorView, {
           expense,
@@ -329,13 +437,14 @@ describe('P2-09 advance screens', () => {
       advance('APPROVED', { id: 'not-issued' }),
       advance('ISSUED', { id: 'other-branch', branch: 'BUZAU' }),
       advance('ISSUED', { id: 'other-project', project: 'OTHER' }),
-      advance('ISSUED', { id: 'taken', linkedExpense: { id: 'expense-2', status: 'DRAFT' } }),
+      advance('ISSUED', { id: 'other-author', authorId: 'author-2' }),
+      advance('ISSUED', { id: 'taken', activeSettlement: link('expense-2') }),
     ]);
     expect([...html.matchAll(/value="([^"]+)"/g)].map((m) => m[1])).toEqual(['good']);
     expect(render([])).toContain(ro.selector.none);
-    expect(
-      render([advance('ISSUED', { linkedExpense: { id: 'expense-1', status: 'DRAFT' } })])
-    ).toContain(ro.selector.unlink);
+    expect(render([advance('ISSUED', { activeSettlement: link('expense-1') })])).toContain(
+      ro.selector.unlink
+    );
   });
 });
 
@@ -349,7 +458,7 @@ describe('P2-09 advances API client', () => {
           url: String(url),
           method: init?.method,
           csrf: new Headers(init?.headers).get('X-CSRF-Token'),
-          body: JSON.parse(String(init?.body)),
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
         });
         return new Response(JSON.stringify({ advance: advance('ISSUED') }));
       })
@@ -360,9 +469,9 @@ describe('P2-09 advances API client', () => {
       project: 'ROSDC',
       branch: 'BUZAU',
       requestedMinor: 50_000,
-      purpose: 'Test',
+      purpose: 'Atelier',
     });
-    await client.update(item, { requestedMinor: 1, purpose: 'Test' });
+    await client.update(item, { requestedMinor: 1, purpose: 'Atelier' });
     await client.submit(item);
     await client.approve(item, 'Urgent');
     await client.reject(item, 'Motiv');
@@ -370,7 +479,7 @@ describe('P2-09 advances API client', () => {
     await client.extendDeadline(item, { newDueDate: '2027-01-30', reason: 'Motiv' });
     await client.fullReturn(item, transfer);
     await client.linkExpense({ id: 'expense-1', version: 4 }, item.id);
-    await client.unlinkExpense({ id: 'expense-1', version: 5 });
+    await client.unlinkExpense('expense-1');
 
     expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
       'POST /api/advances',
@@ -385,13 +494,40 @@ describe('P2-09 advances API client', () => {
       'DELETE /api/expenses/expense-1/advance',
     ]);
     expect(calls.every(({ csrf }) => csrf === 'token')).toBe(true);
+    const schemas = [
+      AdvanceCreateInputSchema,
+      AdvancePatchInputSchema,
+      AdvanceWorkflowActionInputSchema,
+      ApproveAdvanceInputSchema,
+      RejectAdvanceInputSchema,
+      IssueAdvanceInputSchema,
+      ExtendAdvanceDeadlineInputSchema,
+      FullReturnAdvanceInputSchema,
+      LinkAdvanceToExpenseInputSchema,
+    ];
+    schemas.forEach((schema, index) => {
+      expect(schema.safeParse(calls[index]?.body).success, calls[index]?.url).toBe(true);
+    });
     expect(calls[3]?.body).toEqual({ version: 2, overspendJustification: 'Urgent' });
     expect(calls[5]?.body).toEqual({ version: 2, issuedMinor: 50_000, ...transfer });
   });
 
-  it('leaves empty filters out of the URL', () => {
+  it('builds list URLs that the frozen schemas accept', () => {
+    const query = (url: string) =>
+      Object.fromEntries(new URL(url, 'http://localhost').searchParams);
     expect(advanceListUrl({ status: 'SUBMITTED', project: '', page: 1 })).toBe(
       '/api/advances?status=SUBMITTED&page=1'
     );
+    const list = advanceListUrl({
+      status: 'ISSUED',
+      project: 'ROSDC',
+      branch: 'BUZAU',
+      pageSize: 100,
+    });
+    expect(AdvanceListQuerySchema.safeParse(query(list)).success).toBe(true);
+    for (const overdueOnly of [true, false]) {
+      const url = outstandingAdvancesUrl({ project: '', branch: '', overdueOnly, page: 1 });
+      expect(OutstandingAdvancesQuerySchema.safeParse(query(url)).success).toBe(true);
+    }
   });
 });
