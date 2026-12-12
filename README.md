@@ -86,6 +86,8 @@ Copy `.env.example` to `.env` for local host development (`.env` is gitignored â
 
 ## Implemented G0 Features vs Disabled Extensions
 
+For the delivery profile and the timed technical handover, see [ROSPIN technical handover](docs/handover.md).
+
 ### Active in G0 Core MVP
 - **Common ROSPIN Model & 9 Official Roles:** `User`, `UserRole` (branch-scoped or global `branch = null`), `AuditLog`, `PointTransaction` (plus `awardPoints()` simulation; Deconturi does not award points), `Branch` (`BUCURESTI`, `CLUJ_NAPOCA`, `TIMISOARA`, `PITESTI`, `BUZAU`).
 - **Static Fictional G0 Project Catalog:** `ROSDC`, `MASTERCLASS`, `ROSPIN_ACADEMY` (`src/shared/contracts/projects.ts`).
@@ -98,7 +100,8 @@ Copy `.env.example` to `.env` for local host development (`.env` is gitignored â
 - **RO/EN Localization, Responsive `360px` Layout & Accessibility:** Romanian default (`/ro/*`), English (`/en/*`), external JSON catalogs (`messages/{ro,en}.json`), keyboard-accessible modals and focus rings.
 
 ### Disabled in G0 (All Flags `false`)
-- **G1 Optional Extensions:** Local OCR, PDF extraction, duplicate detection, project budgets, and advances.
+- **G1 Optional Extensions:** Local OCR, PDF extraction, and duplicate review have server-side implementations.
+  Their flags remain off in the G0 profile. Project budget and advance flows await the policy decisions.
 - **G2 Product Maturity:** Revision diffs, notification inbox, XLSX workbooks, dashboards, backup automation.
 
 ---

@@ -16,9 +16,9 @@ All optional extensions are strictly disabled by default (`false` in `.env.examp
 
 | Flag                       | G0 Default | Phase / Issue      | Status in G0                                             |
 | -------------------------- | ---------: | ------------------ | -------------------------------------------------------- |
-| `OCR_ENABLED`              |    `false` | G1 (`#21` / `#23`) | Not yet implemented; manual receipt entry is primary     |
-| `PDF_EXTRACTION_ENABLED`   |    `false` | G1 (`#21`)         | Not yet implemented                                      |
-| `DUPLICATE_REVIEW_ENABLED` |    `false` | G1 (`#22` / `#23`) | Not yet implemented                                      |
+| `OCR_ENABLED`              |    `false` | G1 (`#21` / `#23`) | Local server extraction available; manual entry is primary in G0 |
+| `PDF_EXTRACTION_ENABLED`   |    `false` | G1 (`#21`)         | Local text and scanned PDF extraction available behind flags |
+| `DUPLICATE_REVIEW_ENABLED` |    `false` | G1 (`#22` / `#23`) | Scoped server comparison and manual review API available |
 | `PROJECT_BUDGETS_ENABLED`  |    `false` | G1 (`#19` / `#24`) | Not yet implemented; activation blocked on policy `#36`  |
 | `ADVANCES_ENABLED`         |    `false` | G1 (`#20` / `#24`) | Not yet implemented; activation blocked on policy `#37`  |
 | `XLSX_EXPORT_ENABLED`      |    `false` | G2 (`#28`)         | Not yet implemented; G0 provides formula-safe CSV export |
