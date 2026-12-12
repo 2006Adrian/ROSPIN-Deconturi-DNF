@@ -10,6 +10,8 @@ import {
   type ViewerSessionDto,
 } from '@/lib/client';
 import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
+import { InboxBadge } from '@/components/operations/InboxBadge';
+import { useOperationsSettings } from '@/components/operations/OperationsSettings';
 import './unified-topbar.css';
 
 export type UnifiedNavKey =
@@ -19,7 +21,8 @@ export type UnifiedNavKey =
   | 'coordinator'
   | 'finance'
   | 'admin'
-  | 'expense-detail';
+  | 'expense-detail'
+  | 'notifications';
 
 export interface UnifiedTopBarProps {
   readonly locale: SupportedLocale;
@@ -54,6 +57,7 @@ export function UnifiedTopBar({
   loggingOut,
 }: UnifiedTopBarProps) {
   const t = getVolunteerMessages(locale);
+  const { enabled: operationsEnabled } = useOperationsSettings();
   const [switchingRole, setSwitchingRole] = useState(false);
 
   const otherLocale: SupportedLocale = locale === 'ro' ? 'en' : 'ro';
@@ -171,6 +175,9 @@ export function UnifiedTopBar({
             >
               {t.common.navLogin}
             </Link>
+            {operationsEnabled && viewer ? (
+              <InboxBadge key={viewer.id} locale={locale} active={activeNav === 'notifications'} />
+            ) : null}
           </nav>
 
           <div className="rospin-unified-utilities">

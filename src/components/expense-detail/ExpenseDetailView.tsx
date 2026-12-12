@@ -1,5 +1,8 @@
 'use client';
 
+import { RevisionTimeline } from '@/components/operations/ExpenseReadPanels';
+import { useOperationsSettings } from '@/components/operations/OperationsSettings';
+
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import type { ExpenseDto, ViewerSessionDto } from '@/shared/dto/expense-dto';
@@ -183,6 +186,7 @@ export function ExpenseDetailView({
     }
   }
 
+  const { enabled: operationsEnabled } = useOperationsSettings();
   const perms = expense ? evaluateStaffActions(viewer, expense) : null;
   const showFullIban = expense ? canViewFullIbanInUi(viewer, expense, true) : false;
   const currentStepIdx = expense ? ORDERED_LIFECYCLE_STEPS.indexOf(expense.status) : -1;
@@ -566,6 +570,13 @@ export function ExpenseDetailView({
             )}
           </section>
 
+          {operationsEnabled ? (
+            <RevisionTimeline
+              key={`${viewer.id}:${expense.id}:${expense.version}`}
+              expenseId={expense.id}
+              locale={locale}
+            />
+          ) : null}
           {/* E05 PDF Registry */}
           <PdfRegistryPanel
             locale={locale}

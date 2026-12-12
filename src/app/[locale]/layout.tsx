@@ -5,6 +5,8 @@ import type { ReactNode } from 'react';
 import enCatalog from '../../../messages/en.json';
 import roCatalog from '../../../messages/ro.json';
 import { isSupportedLocale } from '@/lib/client/volunteer-i18n';
+import { getFeatureFlags } from '@/shared/contracts/feature-flags';
+import { OperationsSettings } from '@/components/operations/OperationsSettings';
 
 const MESSAGE_CATALOGS = {
   ro: roCatalog,
@@ -36,11 +38,14 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
     notFound();
   }
 
+  const { NOTIFICATIONS_ENABLED, XLSX_EXPORT_ENABLED } = getFeatureFlags();
   return (
     <LocaleProvider locale={locale} timeZone="Europe/Bucharest">
-      <div lang={locale} data-active-locale={locale}>
-        {children}
-      </div>
+      <OperationsSettings enabled={NOTIFICATIONS_ENABLED} xlsx={XLSX_EXPORT_ENABLED}>
+        <div lang={locale} data-active-locale={locale}>
+          {children}
+        </div>
+      </OperationsSettings>
     </LocaleProvider>
   );
 }

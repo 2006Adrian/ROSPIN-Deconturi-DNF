@@ -1,5 +1,8 @@
 'use client';
 
+import { useOperationsSettings } from '@/components/operations/OperationsSettings';
+import { operationsMessages } from '@/lib/client/operations';
+
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/shared/AppShell';
@@ -82,6 +85,8 @@ export function ExpenseFormView({
   apiClient = defaultVolunteerApiClient,
 }: ExpenseFormViewProps) {
   const t = getVolunteerMessages(locale);
+  const { enabled: operationsEnabled } = useOperationsSettings();
+  const operations = operationsMessages(locale);
   const isNewMode = !expenseId && !initialExpense;
 
   const [viewer, setViewer] = useState<ViewerSessionDto | null>(initialViewer);
@@ -101,6 +106,7 @@ export function ExpenseFormView({
   );
 
   const [loading, setLoading] = useState(!skipInitialFetch);
+  const [formStep, setFormStep] = useState<'project' | 'documents' | 'iban' | 'review'>('project');
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -518,6 +524,7 @@ export function ExpenseFormView({
 
   async function handleRemoveLine(draft: EditableLineDraft) {
     if (!isEditable || anyMutationBusy) return;
+    if (operationsEnabled && !window.confirm(operations.removeLine)) return;
     if (!draft.persistedId || !expense) {
       setLineDrafts((prev) => prev.filter((item) => item.localKey !== draft.localKey));
       return;
@@ -740,7 +747,40 @@ export function ExpenseFormView({
           ) : null}
 
           {/* Section 1: Expense metadata (Project, E15 Branch, E07 IBAN) */}
-          <section className="rospin-card" aria-labelledby="section-details-heading">
+          {operationsEnabled && isEditable && expense ? (
+            <nav
+              className="rospin-row-actions rospin-mobile-steps"
+              aria-label={operations.steps}
+              data-active-step={formStep}
+            >
+              {(
+                [
+                  ['project', 'section-details-heading'],
+                  ['documents', 'section-lines-heading'],
+                  ['iban', 'expense-iban'],
+                  ['review', 'section-submit-heading'],
+                ] as const
+              ).map(([step, target]) => (
+                <button
+                  key={step}
+                  type="button"
+                  className="rospin-btn"
+                  aria-current={formStep === step ? 'step' : undefined}
+                  onClick={() => {
+                    setFormStep(step);
+                    window.requestAnimationFrame(() => document.getElementById(target)?.focus());
+                  }}
+                >
+                  {operations[step]}
+                </button>
+              ))}
+            </nav>
+          ) : null}
+          <section
+            className="rospin-card"
+            aria-labelledby="section-details-heading"
+            data-operations-section="details"
+          >
             <div
               style={{
                 display: 'flex',
@@ -751,7 +791,12 @@ export function ExpenseFormView({
                 marginBottom: '0.75rem',
               }}
             >
-              <h2 id="section-details-heading" className="rospin-h2" style={{ marginBottom: 0 }}>
+              <h2
+                id="section-details-heading"
+                tabIndex={-1}
+                className="rospin-h2"
+                style={{ marginBottom: 0 }}
+              >
                 {t.form.sectionDetails}
               </h2>
               {detailsDirty ? (
@@ -761,7 +806,7 @@ export function ExpenseFormView({
               ) : null}
             </div>
 
-            <div className="rospin-grid rospin-grid-2">
+            <div className="rospin-grid rospin-grid-2" data-operations-project>
               <div className="rospin-field">
                 <label htmlFor="expense-project" className="rospin-label">
                   {t.form.projectLabel}
@@ -829,7 +874,12 @@ export function ExpenseFormView({
 
             {/* E07 IBAN control: never displays full IBAN and never submits masked placeholder */}
             {expense?.hasIban ? (
-              <div style={{ marginTop: '0.5rem' }}>
+              <div
+                id="expense-iban"
+                data-operations-iban
+                tabIndex={-1}
+                style={{ marginTop: '0.5rem' }}
+              >
                 <div className="rospin-label">{t.form.ibanExistingLabel}</div>
                 <p
                   className="rospin-mono"
@@ -935,7 +985,7 @@ export function ExpenseFormView({
                 ) : null}
               </div>
             ) : (
-              <div className="rospin-field">
+              <div className="rospin-field" data-operations-iban>
                 <label htmlFor="expense-iban" className="rospin-label">
                   {t.form.ibanLabel}
                 </label>
@@ -1041,7 +1091,11 @@ export function ExpenseFormView({
           </section>
 
           {/* Section 2: Expense Lines & Supporting Documents */}
-          <section className="rospin-card" aria-labelledby="section-lines-heading">
+          <section
+            className="rospin-card"
+            aria-labelledby="section-lines-heading"
+            data-operations-section="documents"
+          >
             <div
               style={{
                 display: 'flex',
@@ -1052,7 +1106,12 @@ export function ExpenseFormView({
                 marginBottom: '0.75rem',
               }}
             >
-              <h2 id="section-lines-heading" className="rospin-h2" style={{ marginBottom: 0 }}>
+              <h2
+                id="section-lines-heading"
+                tabIndex={-1}
+                className="rospin-h2"
+                style={{ marginBottom: 0 }}
+              >
                 {t.form.sectionLines}
               </h2>
               {isEditable ? (
@@ -1312,8 +1371,12 @@ export function ExpenseFormView({
 
           {/* Section 3: E09 Submit / Resubmit Readiness & Action */}
           {isEditable && expense ? (
-            <section className="rospin-card" aria-labelledby="section-submit-heading">
-              <h2 id="section-submit-heading" className="rospin-h2">
+            <section
+              className="rospin-card"
+              aria-labelledby="section-submit-heading"
+              data-operations-section="review"
+            >
+              <h2 id="section-submit-heading" tabIndex={-1} className="rospin-h2">
                 {t.form.submitChecklistTitle}
               </h2>
 
