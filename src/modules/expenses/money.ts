@@ -8,9 +8,64 @@
  */
 
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
-import { MAX_LINE_AMOUNT_MINOR, sumExpenseLinesMinor } from '@/shared/validation/expense-schemas';
+import {
+  MAX_EXCHANGE_RATE_MICROS,
+  MAX_LINE_AMOUNT_MINOR,
+  sumExpenseLinesMinor,
+} from '@/shared/validation/expense-schemas';
 
 const DECIMAL_MONEY_RE = /^\d+(?:[.,]\d{1,2})?$/;
+const MICROS_SCALE = 1_000_000n;
+const HALF_UP_OFFSET = 500_000n;
+
+/**
+ * Converts an integer foreign-currency minor amount into integer RON minor units (bani)
+ * using exact `BigInt` half-up rounding (`(amount * rateMicros + 500_000n) / 1_000_000n`).
+ * Never uses floating-point arithmetic and enforces PostgreSQL INT4-safe line bounds.
+ */
+export function convertForeignMinorToRonMinor(
+  originalAmountMinor: number,
+  exchangeRateMicros: number
+): number {
+  if (
+    !Number.isInteger(originalAmountMinor) ||
+    !Number.isSafeInteger(originalAmountMinor) ||
+    originalAmountMinor <= 0 ||
+    originalAmountMinor > MAX_LINE_AMOUNT_MINOR
+  ) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      `Suma în moneda originală trebuie să fie un întreg între 1 și ${MAX_LINE_AMOUNT_MINOR}.`
+    );
+  }
+
+  if (
+    !Number.isInteger(exchangeRateMicros) ||
+    !Number.isSafeInteger(exchangeRateMicros) ||
+    exchangeRateMicros <= 0 ||
+    exchangeRateMicros > MAX_EXCHANGE_RATE_MICROS
+  ) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      `Cursul de schimb (micros) trebuie să fie un întreg între 1 și ${MAX_EXCHANGE_RATE_MICROS}.`
+    );
+  }
+
+  const converted =
+    (BigInt(originalAmountMinor) * BigInt(exchangeRateMicros) + HALF_UP_OFFSET) / MICROS_SCALE;
+
+  if (converted <= 0n || converted > BigInt(MAX_LINE_AMOUNT_MINOR)) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      `Suma convertită în RON trebuie să fie un întreg între 1 și ${MAX_LINE_AMOUNT_MINOR} bani.`
+    );
+  }
+
+  return Number(converted);
+}
 
 /**
  * Parses a decimal string (`"45.50"`, `"45,50"`, `"150"`) or positive integer minor units

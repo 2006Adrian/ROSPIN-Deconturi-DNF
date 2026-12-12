@@ -9,14 +9,15 @@
  * - [DECISION] E15 (server-side branch scope resolution on create & read)
  */
 
-import { ExpenseStatus, type Prisma, type PrismaClient } from '@prisma/client';
+import { ExpenseStatus, Role, type Prisma, type PrismaClient } from '@prisma/client';
 import { prisma } from '@/infrastructure/db/prisma';
 import { localDiskStorageProvider } from '@/infrastructure/storage/local-disk-storage.provider';
 import { auditService, type AuditService } from '@/modules/audit/audit.service';
-import { validateCreateBranch } from '@/modules/auth/branch-scope';
+import { canAccessBranchForRole, validateCreateBranch } from '@/modules/auth/branch-scope';
 import {
   assertCanDeleteDraftExpense,
   assertCanEditExpense,
+  assertCanViewExpense,
   canViewExpense,
   getVisibleExpenseBranches,
 } from '@/modules/auth/rbac';
@@ -28,9 +29,17 @@ import {
   MAX_EXPENSE_LINES,
   parseDraftExpenseInput,
   parseExpensePatchInput,
+  validateForeignCurrencyLineCoherence,
+  type DraftExpenseLineInput,
 } from '@/shared/validation/expense-schemas';
-import { previewTotalMinor } from './money';
-import { parseAddLineInput, parsePatchLineInput, type ListExpensesQuery } from './schemas';
+import { convertForeignMinorToRonMinor, previewTotalMinor } from './money';
+import {
+  parseAddLineInput,
+  parsePatchLineInput,
+  parseVerifyLineCurrencyInput,
+  type ListExpensesQuery,
+  type PatchLineInput,
+} from './schemas';
 
 export const EXPENSE_DETAIL_INCLUDE = {
   author: {
@@ -41,10 +50,10 @@ export const EXPENSE_DETAIL_INCLUDE = {
     },
   },
   lines: {
-    orderBy: { createdAt: 'asc' as const },
+    orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
     include: {
       attachments: {
-        orderBy: { createdAt: 'asc' as const },
+        orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
       },
     },
   },
@@ -63,6 +72,186 @@ function parseIsoDateOnlyOrNull(value: string | null | undefined): Date | null {
     throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, `Dată calendaristică invalidă: ${value}`);
   }
   return parsed;
+}
+
+function normalizeOptionalText(value: string | null | undefined): string | null {
+  return value && value.length > 0 ? value : null;
+}
+
+function resolveNewLinePersistenceFields(line: DraftExpenseLineInput) {
+  const isForeign = typeof line.originalCurrency === 'string' && line.originalCurrency !== 'RON';
+  const amountMinor = isForeign
+    ? convertForeignMinorToRonMinor(line.originalAmountMinor!, line.exchangeRateMicros!)
+    : (line.amountMinor ?? null);
+
+  return {
+    date: parseIsoDateOnlyOrNull(line.date),
+    supplier: line.supplier ?? null,
+    supplierCui: normalizeOptionalText(line.supplierCui),
+    description: normalizeOptionalText(line.description),
+    documentType: line.documentType ?? null,
+    documentNumber: line.documentNumber ?? null,
+    amountMinor,
+    originalCurrency: line.originalCurrency ?? null,
+    originalAmountMinor: isForeign ? (line.originalAmountMinor ?? null) : null,
+    exchangeRateMicros: isForeign ? (line.exchangeRateMicros ?? null) : null,
+    exchangeRateDate: isForeign ? parseIsoDateOnlyOrNull(line.exchangeRateDate) : null,
+    exchangeRateSource: isForeign ? (line.exchangeRateSource ?? null) : null,
+  };
+}
+
+interface ExistingLineCurrencySnapshot {
+  readonly id: string;
+  readonly amountMinor: number | null;
+  readonly originalCurrency: string | null;
+  readonly originalAmountMinor: number | null;
+  readonly exchangeRateMicros: number | null;
+  readonly exchangeRateDate: Date | null;
+  readonly exchangeRateSource: string | null;
+  readonly exchangeRateVerifiedById: string | null;
+  readonly exchangeRateVerifiedAt: Date | null;
+}
+
+function resolveUpdatedLineFields(
+  existingLine: ExistingLineCurrencySnapshot,
+  input: PatchLineInput,
+  presentKeys: ReadonlySet<string>
+): Prisma.ExpenseLineUncheckedUpdateInput {
+  const lineData: Prisma.ExpenseLineUncheckedUpdateInput = {};
+  if (presentKeys.has('date')) {
+    lineData.date = parseIsoDateOnlyOrNull(input.date);
+  }
+  if (presentKeys.has('supplier')) {
+    lineData.supplier = input.supplier ?? null;
+  }
+  if (presentKeys.has('supplierCui')) {
+    lineData.supplierCui = normalizeOptionalText(input.supplierCui);
+  }
+  if (presentKeys.has('description')) {
+    lineData.description = normalizeOptionalText(input.description);
+  }
+  if (presentKeys.has('documentType')) {
+    lineData.documentType = input.documentType ?? null;
+  }
+  if (presentKeys.has('documentNumber')) {
+    lineData.documentNumber = input.documentNumber ?? null;
+  }
+
+  const currencyKeys = [
+    'originalCurrency',
+    'originalAmountMinor',
+    'exchangeRateMicros',
+    'exchangeRateDate',
+    'exchangeRateSource',
+  ] as const;
+  const touchesCurrency = currencyKeys.some((key) => presentKeys.has(key));
+  const nextCurrency = presentKeys.has('originalCurrency')
+    ? (input.originalCurrency ?? null)
+    : existingLine.originalCurrency;
+
+  if (nextCurrency === null || nextCurrency === 'RON') {
+    const mergedRonCheck: DraftExpenseLineInput = {
+      originalCurrency: nextCurrency,
+      originalAmountMinor: presentKeys.has('originalAmountMinor')
+        ? input.originalAmountMinor
+        : presentKeys.has('originalCurrency')
+          ? null
+          : existingLine.originalAmountMinor,
+      exchangeRateMicros: presentKeys.has('exchangeRateMicros')
+        ? input.exchangeRateMicros
+        : presentKeys.has('originalCurrency')
+          ? null
+          : existingLine.exchangeRateMicros,
+      exchangeRateDate: presentKeys.has('exchangeRateDate')
+        ? input.exchangeRateDate
+        : presentKeys.has('originalCurrency')
+          ? null
+          : existingLine.exchangeRateDate
+            ? existingLine.exchangeRateDate.toISOString().slice(0, 10)
+            : null,
+      exchangeRateSource: presentKeys.has('exchangeRateSource')
+        ? input.exchangeRateSource
+        : presentKeys.has('originalCurrency')
+          ? null
+          : existingLine.exchangeRateSource,
+    };
+    const issues = validateForeignCurrencyLineCoherence(mergedRonCheck);
+    if (issues.length > 0) {
+      throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Metadate valutare invalide.', {
+        issues,
+      });
+    }
+
+    if (presentKeys.has('originalCurrency')) {
+      lineData.originalCurrency = nextCurrency;
+      lineData.originalAmountMinor = null;
+      lineData.exchangeRateMicros = null;
+      lineData.exchangeRateDate = null;
+      lineData.exchangeRateSource = null;
+      lineData.exchangeRateVerifiedById = null;
+      lineData.exchangeRateVerifiedAt = null;
+    }
+    if (presentKeys.has('amountMinor')) {
+      lineData.amountMinor = input.amountMinor ?? null;
+    }
+    return lineData;
+  }
+
+  const mergedForeign: DraftExpenseLineInput = {
+    originalCurrency: nextCurrency,
+    originalAmountMinor: presentKeys.has('originalAmountMinor')
+      ? input.originalAmountMinor
+      : existingLine.originalAmountMinor,
+    exchangeRateMicros: presentKeys.has('exchangeRateMicros')
+      ? input.exchangeRateMicros
+      : existingLine.exchangeRateMicros,
+    exchangeRateDate: presentKeys.has('exchangeRateDate')
+      ? input.exchangeRateDate
+      : existingLine.exchangeRateDate
+        ? existingLine.exchangeRateDate.toISOString().slice(0, 10)
+        : null,
+    exchangeRateSource: presentKeys.has('exchangeRateSource')
+      ? input.exchangeRateSource
+      : existingLine.exchangeRateSource,
+  };
+  const issues = validateForeignCurrencyLineCoherence(mergedForeign);
+  if (issues.length > 0) {
+    throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Metadate valutare invalide.', {
+      issues,
+    });
+  }
+
+  const computedRonMinor = convertForeignMinorToRonMinor(
+    mergedForeign.originalAmountMinor!,
+    mergedForeign.exchangeRateMicros!
+  );
+
+  if (presentKeys.has('originalCurrency')) {
+    lineData.originalCurrency = nextCurrency;
+  }
+  if (presentKeys.has('originalAmountMinor')) {
+    lineData.originalAmountMinor = mergedForeign.originalAmountMinor!;
+  }
+  if (presentKeys.has('exchangeRateMicros')) {
+    lineData.exchangeRateMicros = mergedForeign.exchangeRateMicros!;
+  }
+  if (presentKeys.has('exchangeRateDate')) {
+    lineData.exchangeRateDate = parseIsoDateOnlyOrNull(mergedForeign.exchangeRateDate);
+  }
+  if (presentKeys.has('exchangeRateSource')) {
+    lineData.exchangeRateSource = mergedForeign.exchangeRateSource!;
+  }
+  lineData.amountMinor = computedRonMinor;
+
+  if (
+    touchesCurrency &&
+    (existingLine.exchangeRateVerifiedById !== null || existingLine.exchangeRateVerifiedAt !== null)
+  ) {
+    lineData.exchangeRateVerifiedById = null;
+    lineData.exchangeRateVerifiedAt = null;
+  }
+
+  return lineData;
 }
 
 export interface ExpenseServiceDeps {
@@ -133,8 +322,8 @@ export class ExpenseService {
   async create(viewer: AuthenticatedViewer, rawBody: unknown): Promise<ExpenseDto> {
     const input = parseDraftExpenseInput(rawBody);
     const branch = validateCreateBranch(viewer, input.branch);
-    const linesInput = input.lines ?? [];
-    const totalMinor = previewTotalMinor(linesInput.map((l) => l.amountMinor));
+    const resolvedLines = (input.lines ?? []).map(resolveNewLinePersistenceFields);
+    const totalMinor = previewTotalMinor(resolvedLines.map((l) => l.amountMinor));
 
     const created = await this.db.$transaction(async (tx) => {
       const expense = await tx.expense.create({
@@ -148,15 +337,9 @@ export class ExpenseService {
           version: 1,
           expenseContentVersion: 1,
           lines:
-            linesInput.length > 0
+            resolvedLines.length > 0
               ? {
-                  create: linesInput.map((line) => ({
-                    date: parseIsoDateOnlyOrNull(line.date),
-                    supplier: line.supplier ?? null,
-                    documentType: line.documentType ?? null,
-                    documentNumber: line.documentNumber ?? null,
-                    amountMinor: line.amountMinor ?? null,
-                  })),
+                  create: resolvedLines,
                 }
               : undefined,
         },
@@ -406,6 +589,7 @@ export class ExpenseService {
     rawBody: unknown
   ): Promise<ExpenseDto> {
     const input = parseAddLineInput(rawBody);
+    const resolvedLine = resolveNewLinePersistenceFields(input);
 
     const updated = await this.db.$transaction(async (tx) => {
       const existing = await tx.expense.findUnique({
@@ -455,11 +639,7 @@ export class ExpenseService {
       const createdLine = await tx.expenseLine.create({
         data: {
           expenseId,
-          date: parseIsoDateOnlyOrNull(input.date),
-          supplier: input.supplier ?? null,
-          documentType: input.documentType ?? null,
-          documentNumber: input.documentNumber ?? null,
-          amountMinor: input.amountMinor ?? null,
+          ...resolvedLine,
         },
       });
 
@@ -511,7 +691,21 @@ export class ExpenseService {
     const updated = await this.db.$transaction(async (tx) => {
       const existing = await tx.expense.findUnique({
         where: { id: expenseId },
-        include: { lines: { select: { id: true } } },
+        include: {
+          lines: {
+            select: {
+              id: true,
+              amountMinor: true,
+              originalCurrency: true,
+              originalAmountMinor: true,
+              exchangeRateMicros: true,
+              exchangeRateDate: true,
+              exchangeRateSource: true,
+              exchangeRateVerifiedById: true,
+              exchangeRateVerifiedAt: true,
+            },
+          },
+        },
       });
 
       if (!existing) {
@@ -520,7 +714,8 @@ export class ExpenseService {
 
       assertCanEditExpense(viewer, existing);
 
-      if (!existing.lines.some((l) => l.id === lineId)) {
+      const targetLine = existing.lines.find((l) => l.id === lineId);
+      if (!targetLine) {
         throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Linia nu a fost găsită.');
       }
 
@@ -531,6 +726,8 @@ export class ExpenseService {
           'Versiunea decontului nu mai este actuală. Reîncarcă datele.'
         );
       }
+
+      const lineData = resolveUpdatedLineFields(targetLine, input, presentKeys);
 
       const lock = await tx.expense.updateMany({
         where: {
@@ -547,23 +744,6 @@ export class ExpenseService {
           ERROR_CODES.CONFLICT,
           'Decontul a fost modificat concurent. Reîncarcă versiunea curentă.'
         );
-      }
-
-      const lineData: Prisma.ExpenseLineUpdateInput = {};
-      if (presentKeys.has('date')) {
-        lineData.date = parseIsoDateOnlyOrNull(input.date);
-      }
-      if (presentKeys.has('supplier')) {
-        lineData.supplier = input.supplier ?? null;
-      }
-      if (presentKeys.has('documentType')) {
-        lineData.documentType = input.documentType ?? null;
-      }
-      if (presentKeys.has('documentNumber')) {
-        lineData.documentNumber = input.documentNumber ?? null;
-      }
-      if (presentKeys.has('amountMinor')) {
-        lineData.amountMinor = input.amountMinor ?? null;
       }
 
       await tx.expenseLine.update({
@@ -698,6 +878,177 @@ export class ExpenseService {
           lineId,
           lineAction: 'deleted',
           totalMinor,
+        },
+      });
+
+      return tx.expense.findUniqueOrThrow({
+        where: { id: expenseId },
+        include: EXPENSE_DETAIL_INCLUDE,
+      });
+    });
+
+    return toExpenseDto(updated, viewer);
+  }
+
+  /**
+   * Authorized Finance verification of a foreign-currency line conversion (#72 / G1-12).
+   * Enforces scoped `FINANCIAR` (E15), `AC-3` anti-self-verification, optimistic locking (`version`),
+   * and atomic `AuditLog` (`decont.currency_conversion_verified`) without altering the historical amount.
+   */
+  async verifyLineCurrency(
+    viewer: AuthenticatedViewer,
+    expenseId: string,
+    lineId: string,
+    rawBody: unknown
+  ): Promise<ExpenseDto> {
+    const { version } = parseVerifyLineCurrencyInput(rawBody);
+
+    const updated = await this.db.$transaction(async (tx) => {
+      const existing = await tx.expense.findUnique({
+        where: { id: expenseId },
+        include: {
+          lines: {
+            select: {
+              id: true,
+              amountMinor: true,
+              originalCurrency: true,
+              originalAmountMinor: true,
+              exchangeRateMicros: true,
+              exchangeRateDate: true,
+              exchangeRateSource: true,
+              exchangeRateVerifiedById: true,
+              exchangeRateVerifiedAt: true,
+            },
+          },
+        },
+      });
+
+      if (!existing) {
+        throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
+      }
+
+      assertCanViewExpense(viewer, existing);
+
+      if (existing.authorId === viewer.id) {
+        throw new AppError(
+          403,
+          ERROR_CODES.SELF_APPROVAL_FORBIDDEN,
+          'Nu poți verifica conversia valutară pentru propriul tău decont.'
+        );
+      }
+
+      if (!canAccessBranchForRole(viewer, Role.FINANCIAR, existing.branch)) {
+        throw new AppError(
+          403,
+          ERROR_CODES.FORBIDDEN,
+          'Verificarea conversiei valutare este permisă exclusiv pentru rolul FINANCIAR în scope.'
+        );
+      }
+
+      const targetLine = existing.lines.find((l) => l.id === lineId);
+      if (!targetLine) {
+        throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Linia nu a fost găsită.');
+      }
+
+      if (
+        existing.status !== ExpenseStatus.SUBMITTED &&
+        existing.status !== ExpenseStatus.APPROVED &&
+        existing.status !== ExpenseStatus.VERIFIED
+      ) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Conversia valutară poate fi verificată doar după depunere și înainte de plată.'
+        );
+      }
+
+      if (
+        !targetLine.originalCurrency ||
+        targetLine.originalCurrency === 'RON' ||
+        targetLine.originalAmountMinor === null ||
+        targetLine.exchangeRateMicros === null ||
+        targetLine.exchangeRateDate === null ||
+        !targetLine.exchangeRateSource
+      ) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Linia nu conține o conversie valutară străină completă de verificat.'
+        );
+      }
+
+      if (
+        targetLine.exchangeRateVerifiedAt !== null ||
+        targetLine.exchangeRateVerifiedById !== null
+      ) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Conversia valutară a acestei linii a fost deja verificată.'
+        );
+      }
+
+      if (existing.version !== version) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Versiunea decontului nu mai este actuală. Reîncarcă datele.'
+        );
+      }
+
+      const lock = await tx.expense.updateMany({
+        where: {
+          id: expenseId,
+          version,
+          status: existing.status,
+        },
+        data: { version: { increment: 1 } },
+      });
+
+      if (lock.count !== 1) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Decontul a fost modificat concurent. Reîncarcă versiunea curentă.'
+        );
+      }
+
+      const verifiedAt = new Date();
+      const lineLock = await tx.expenseLine.updateMany({
+        where: {
+          id: lineId,
+          expenseId,
+          exchangeRateVerifiedById: null,
+          exchangeRateVerifiedAt: null,
+        },
+        data: {
+          exchangeRateVerifiedById: viewer.id,
+          exchangeRateVerifiedAt: verifiedAt,
+        },
+      });
+
+      if (lineLock.count !== 1) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Conversia valutară a fost deja verificată concurent.'
+        );
+      }
+
+      await this.audit.log(tx, {
+        actorId: viewer.id,
+        action: 'decont.currency_conversion_verified',
+        entity: 'Expense',
+        entityId: expenseId,
+        details: {
+          version: version + 1,
+          lineId,
+          originalCurrency: targetLine.originalCurrency,
+          originalAmountMinor: targetLine.originalAmountMinor,
+          exchangeRateMicros: targetLine.exchangeRateMicros,
+          exchangeRateDate: targetLine.exchangeRateDate.toISOString().slice(0, 10),
+          exchangeRateSource: targetLine.exchangeRateSource,
+          amountMinor: targetLine.amountMinor,
         },
       });
 

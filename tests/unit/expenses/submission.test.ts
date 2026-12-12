@@ -225,3 +225,102 @@ describe('G0-03 Persisted Submission Snapshot Validator (E09)', () => {
     );
   });
 });
+
+describe('G1-12 Foreign-Currency & Additive ROSPIN Fields Submission Validator', () => {
+  it('accepts coherent foreign-currency lines with matching BigInt RON amountMinor and additive metadata', () => {
+    const base = makeCompletePersistedExpense();
+    const result = validateExpenseForSubmission({
+      ...base,
+      project: 'ROSPIN_SAT_1',
+      lines: [
+        {
+          ...base.lines[0]!,
+          supplierCui: 'DE123456789',
+          description: 'Componente antenă ROSPIN-SAT-1',
+          originalCurrency: 'EUR',
+          originalAmountMinor: 10_000,
+          exchangeRateMicros: 4_975_000,
+          exchangeRateDate: new Date(Date.UTC(2026, 11, 10)),
+          exchangeRateSource: 'BNR_MANUAL',
+          amountMinor: 49_750,
+        },
+        base.lines[1]!,
+      ],
+    });
+
+    expect(result.totalMinor).toBe(49_750 + 10_450);
+  });
+
+  it('rejects foreign-currency submission with 422 EXPENSE_INCOMPLETE when rate, date, source, or amount mismatches', () => {
+    const base = makeCompletePersistedExpense();
+    const validForeignLine = {
+      ...base.lines[0]!,
+      originalCurrency: 'EUR',
+      originalAmountMinor: 10_000,
+      exchangeRateMicros: 4_975_000,
+      exchangeRateDate: new Date(Date.UTC(2026, 11, 10)),
+      exchangeRateSource: 'BNR_MANUAL',
+      amountMinor: 49_750,
+    };
+
+    // Missing exchangeRateMicros -> 422
+    expectIncomplete({
+      ...base,
+      lines: [{ ...validForeignLine, exchangeRateMicros: null }],
+    });
+
+    // Missing exchangeRateDate -> 422 (never silently assumes today's date)
+    expectIncomplete({
+      ...base,
+      lines: [{ ...validForeignLine, exchangeRateDate: null }],
+    });
+
+    // Missing / blank exchangeRateSource -> 422
+    expectIncomplete({
+      ...base,
+      lines: [{ ...validForeignLine, exchangeRateSource: null }],
+    });
+    expectIncomplete({
+      ...base,
+      lines: [{ ...validForeignLine, exchangeRateSource: '   ' }],
+    });
+
+    // Missing originalAmountMinor -> 422
+    expectIncomplete({
+      ...base,
+      lines: [{ ...validForeignLine, originalAmountMinor: null }],
+    });
+
+    // Tampered RON amountMinor not matching BigInt conversion -> 422
+    expectIncomplete({
+      ...base,
+      lines: [{ ...validForeignLine, amountMinor: 10_000 }],
+    });
+
+    // Stray foreign fields on RON line -> 422
+    expectIncomplete({
+      ...base,
+      lines: [{ ...base.lines[0]!, originalCurrency: 'RON', exchangeRateMicros: 4_975_000 }],
+    });
+  });
+
+  it('rejects IBAN inside persisted description with 400 SENSITIVE_DATA_FORBIDDEN_IN_TEXT (E06)', () => {
+    const base = makeCompletePersistedExpense();
+    try {
+      validateExpenseForSubmission({
+        ...base,
+        lines: [
+          {
+            ...base.lines[0]!,
+            description: 'Transfer către RO00TEST0000000000001234',
+          },
+        ],
+      });
+      expect.unreachable('Expected E06 IBAN rejection');
+    } catch (err) {
+      expect(err).toBeInstanceOf(AppError);
+      expect((err as AppError).status).toBe(400);
+      expect((err as AppError).code).toBe(ERROR_CODES.SENSITIVE_DATA_FORBIDDEN_IN_TEXT);
+    }
+  });
+});
