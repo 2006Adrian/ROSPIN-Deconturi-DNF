@@ -24,16 +24,16 @@ All optional extensions are strictly disabled by default (`false` in `.env.examp
 | `XLSX_EXPORT_ENABLED`      |    `false` | G2 (`#28` / `#29`)       | Scoped multi-sheet XLSX accounting export implemented behind flag; G0 uses formula-safe CSV export |
 | `NOTIFICATIONS_ENABLED`    |    `false` | G2 (`#26` / `#27` / `#29`) | Revisions (with retained attachments), checklist, inbox, dashboards & mobile steps behind flag     |
 
-## 3. Open ROSPIN Policy Clarifications (`BLOCKED_POLICY`)
+## 3. ROSPIN Policy Clarifications & Deferred Governance (`#33`–`#39`)
 
-G0 operates with safe, documented technical defaults where mentor confirmation is still pending:
+Following the December 12, 2026 mentor clarification session ([2026-12-12-mentor-feedback-product-direction.md](decisions/2026-12-12-mentor-feedback-product-direction.md), [ADR-0003](decisions/ADR-0003-roadmap-reconciliation-post-mentor-feedback.md)), the `G0 — Core MVP` milestone is closed (`16/16` closed), while current code on `main` still runs G0 baseline defaults until the reconciled `G1` follow-up PRs (`#69`–`#73`) land:
 
-- **`#33` (`BP-01`):** Official ROSPIN PDF layout, numbering format, IBAN inclusion on signed PDFs, and signature requirements — G0 generates provisional `DEC-YYYY-NNNNNN` PDFs (`PRE_PAYMENT` / `FINAL` / `VOIDED`) clearly marked provisional.
-- **`#34` (`BP-02`):** `ADMIN` access vs strict `FINANCIAR`-only full IBAN and no-self-approval rules — G0 enforces strict `FINANCIAR`-only full IBAN (`ADMIN` sees masked IBAN only) and strict no-self-approval across all roles.
-- **`#35` (`BP-03`):** Sensitive attachment classification, coordinator preview, and redaction policy — G0 enforces fail-closed E01 rules (`UNCLASSIFIED` and unverified `RESTRICTED_SENSITIVE` originals are denied to non-finance and block Coordinator approval).
-- **`#38` (`BP-06`):** Official ROSPIN CUI, exact invoice reminder wording, and minor demo expectations — G0 uses a clearly marked fictional placeholder reminder and enforces the E04 under-16 synthetic consent rule without storing real parent PII.
-- **`#39` (`BP-07`):** Accounting export reference date, columns, IBAN omission, and rejection matrix — G0 exports `PAID` expenses filtered by `paidAt` in `Europe/Bucharest`, omits IBAN, and applies formula-injection protection.
-- **`#36` (`BP-04`) & `#37` (`BP-05`):** Project budget and advance accounting rules — required before enabling G1 financial flags.
+- **`#33` (`BP-01`, Closed — `RESOLVED_FOR_HACKATHON`):** Mentors confirmed no official ROSPIN PDF template exists and a simple clean generated PDF is acceptable. Current `main` still renders the G0 provisional `DEC-YYYY-NNNNNN` PDF (`v0-provisional-bp01`) until `#71` / `#73` replace the provisional banner (`v1-rospin-hackathon`). Formal signature order and gapless accounting series remain deferred post-hackathon.
+- **`#34` (`BP-02`, Closed — `RESOLVED_FOR_HACKATHON`):** Proposed `ADMIN` oversight model accepted; conservative `AC-3` (universal no-self-approval) and `AC-4` (strict `FINANCIAR`-only full IBAN; `ADMIN` sees masked IBAN only) remain active unchanged.
+- **`#38` (`BP-06`, Closed — `RESOLVED_FOR_HACKATHON`):** Confirmed legal name **`Asociația Romanian Space Initiative`**, **`CIF/CUI 45667935`**, and equal minor reimbursement eligibility (keeping `<16` account-creation consent `E04` separate). Current `main` still shows the G0 placeholder CUI copy until `#71` / `#73` land.
+- **`#35` (`BP-03`, Open — `BLOCKED_POLICY — PRODUCTION`, `Deferred / Post-Hackathon` milestone):** Automatic sensitive-data masking for hackathon delivery is unblocked and tracked in `#69` / `#70` (`G1`). Production PII retention, full sensitive-data taxonomy, and production verification SLA remain open under `BLOCKED_POLICY`; G0 fail-closed `E01` rules remain active until `#70` passes QA (`#25`).
+- **`#39` (`BP-07`, Open — `DEFERRED_ASSUMPTIONS`, `Deferred / Post-Hackathon` milestone):** Reclassified as non-blocking team defaults (`PAID` filtered by `paidAt` in `Europe/Bucharest`, IBAN omitted, formula-safe CSV/XLSX, conservative rejection matrix) with additive export alignment tracked in `#71` (`G1`) and `#28` (`G2`); official external-accountant date/column/IBAN/matrix sign-off remains deferred.
+- **`#36` (`BP-04`) & `#37` (`BP-05`, Open — `BLOCKED_POLICY`, `G1` deferred `P2`):** Hard-cap overspend blocking and multi-tranche advances were eliminated, while budget administration/periods/reservation rules (`#36`) and gross-vs-net final-payment/return semantics (`#37`) remain required before enabling `PROJECT_BUDGETS_ENABLED` or `ADVANCES_ENABLED`.
 
 ## 4. Remaining Non-Blocking Technical Follow-Ups
 
