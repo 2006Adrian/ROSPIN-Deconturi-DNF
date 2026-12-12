@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { G0_DEMO_PROJECTS } from '@/shared/contracts/projects';
 import { runSeed } from '../../../prisma/seed';
 
 const describePg = process.env.DATABASE_URL?.trim() ? describe : describe.skip;
@@ -21,6 +22,7 @@ const G1_MIGRATION = '20261212120000_g1_additive_schema';
 const HASH_MIGRATION = '20261212130000_g1_attachment_perceptual_hash';
 const G2_MIGRATION = '20261212140000_g2_revisions_notifications';
 const G2_RETENTION_MIGRATION = '20261212143000_g2_revision_attachment_retention';
+const G1_09_MIGRATION = '20261212160000_g1_09_mentor_contracts';
 const V1_TABLES = [
   'Attachment',
   'AuditLog',
@@ -87,18 +89,38 @@ async function manualConstraints(db: PrismaClient, schema: string): Promise<stri
   return rows.map((row) => row.name);
 }
 
-async function v1Rows(db: PrismaClient, schema: string): Promise<Record<string, unknown[]>> {
-  const result: Record<string, unknown[]> = {};
+type JsonRow = { row: Record<string, unknown> };
+
+async function v1Rows(db: PrismaClient, schema: string): Promise<Record<string, JsonRow[]>> {
+  const result: Record<string, JsonRow[]> = {};
   for (const table of V1_TABLES) {
-    result[table] = await db.$queryRawUnsafe<unknown[]>(
+    result[table] = await db.$queryRawUnsafe<JsonRow[]>(
       `SELECT to_jsonb(t) AS row FROM "${schema}"."${table}" t ORDER BY t."id"`
     );
   }
   return result;
 }
 
+/** Verifies every V1 row and every V1 column value survived additive column upgrades intact. */
+function expectPreservedV1Rows(
+  after: Record<string, JsonRow[]>,
+  before: Record<string, JsonRow[]>,
+  options: { allowExtraRows?: boolean } = {}
+): void {
+  for (const table of V1_TABLES) {
+    const expected = before[table]!.map((entry) => ({
+      row: expect.objectContaining(entry.row),
+    }));
+    if (options.allowExtraRows) {
+      expect(after[table], table).toEqual(expect.arrayContaining(expected));
+    } else {
+      expect(after[table], table).toEqual(expected);
+    }
+  }
+}
+
 /** One coherent PAID expense touching every G0 table, with a project code outside the catalog. */
-async function populateV1(db: PrismaClient): Promise<void> {
+async function populateV1(db: PrismaClient, schema: string): Promise<void> {
   await db.user.create({
     data: {
       id: 'v1-author',
@@ -129,26 +151,6 @@ async function populateV1(db: PrismaClient): Promise<void> {
       version: 5,
       expenseContentVersion: 2,
       paidAt: new Date(Date.UTC(2026, 10, 30, 22, 30)),
-      lines: {
-        create: {
-          date: new Date(Date.UTC(2026, 10, 20)),
-          supplier: 'Furnizor Demo SRL',
-          documentType: 'INVOICE',
-          documentNumber: 'FAC-V1-1',
-          amountMinor: 15_000,
-          attachments: {
-            create: {
-              storageKey: 'v1/key-1',
-              originalName: 'factura-demo.pdf',
-              mimeType: 'application/pdf',
-              sizeBytes: 2048,
-              sha256: 'c'.repeat(64),
-              sensitivityStatus: 'STANDARD',
-              classifiedById: 'v1-finance',
-            },
-          },
-        },
-      },
       documents: {
         create: {
           documentNumber: 'DEMO-V1-0001',
@@ -171,6 +173,32 @@ async function populateV1(db: PrismaClient): Promise<void> {
       },
     },
   });
+  // Insert V1 ExpenseLine & Attachment using strictly V1 columns so populateV1 works before #69 runs
+  await db.$executeRawUnsafe(
+    `INSERT INTO "${schema}"."ExpenseLine" ("id", "expenseId", "date", "supplier", "documentType", "documentNumber", "amountMinor", "createdAt", "updatedAt")
+     VALUES ($1, $2, $3::date, $4, $5::"${schema}"."DocumentType", $6, $7, NOW(), NOW())`,
+    'v1-line-1',
+    'v1-paid',
+    '2026-11-20',
+    'Furnizor Demo SRL',
+    'INVOICE',
+    'FAC-V1-1',
+    15_000
+  );
+  await db.$executeRawUnsafe(
+    `INSERT INTO "${schema}"."Attachment" ("id", "expenseLineId", "storageKey", "originalName", "mimeType", "sizeBytes", "sha256", "sensitivityStatus", "classificationSource", "classifiedById", "createdAt")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::"${schema}"."AttachmentSensitivityStatus", $9::"${schema}"."AttachmentClassificationSource", $10, NOW())`,
+    'v1-att-1',
+    'v1-line-1',
+    'v1/key-1',
+    'factura-demo.pdf',
+    'application/pdf',
+    2048,
+    'c'.repeat(64),
+    'STANDARD',
+    'UPLOADER_ATTESTATION',
+    'v1-finance'
+  );
   await db.expense.create({
     data: { id: 'v1-draft', authorId: 'v1-author', branch: 'CLUJ_NAPOCA' },
   });
@@ -252,6 +280,9 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
         'ExpenseRevision_positive_expense_version',
         'ExpenseRevision_snapshot_object',
         'ExpenseRevisionAttachment_sizeBytes_positive',
+        'ExpenseLine_foreign_currency_coherent',
+        'ExpenseLine_exchange_rate_verification_coherent',
+        'Attachment_autoRedactionDetectedKinds_safe',
       ])
     );
     expect(await migrateDeploy(emptySchema, prismaDir)).toContain('No pending migrations to apply');
@@ -263,7 +294,7 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
 
     const db = new PrismaClient({ datasourceUrl: urlForSchema(upgradeSchema) });
     try {
-      await populateV1(db);
+      await populateV1(db, upgradeSchema);
       const before = await v1Rows(db, upgradeSchema);
       for (const table of V1_TABLES) {
         expect(before[table]!.length, table).toBeGreaterThan(0);
@@ -272,9 +303,10 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
       const output = await migrateDeploy(upgradeSchema, prismaDir);
       expect(output).toContain(`Applying migration \`${G1_MIGRATION}\``);
       expect(output).toContain(`Applying migration \`${HASH_MIGRATION}\``);
+      expect(output).toContain(`Applying migration \`${G1_09_MIGRATION}\``);
       expect(output).not.toContain(`Applying migration \`${V1_MIGRATION}\``);
       expect(await tableNames(admin, upgradeSchema)).toEqual(ALL_TABLES);
-      expect(await v1Rows(db, upgradeSchema)).toEqual(before);
+      expectPreservedV1Rows(await v1Rows(db, upgradeSchema), before);
 
       // The current seed also runs on the upgraded data and leaves the old rows alone.
       const seedStorageDir = mkdtempSync(join(tmpdir(), 'rospin-seed-storage-'));
@@ -288,11 +320,8 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
         if (prevStorageDir === undefined) delete process.env.ATTACHMENTS_STORAGE_DIR;
         else process.env.ATTACHMENTS_STORAGE_DIR = prevStorageDir;
       }
-      expect(await db.project.count()).toBe(3);
-      const afterSeed = await v1Rows(db, upgradeSchema);
-      for (const table of V1_TABLES) {
-        expect(afterSeed[table], table).toEqual(expect.arrayContaining(before[table]!));
-      }
+      expect(await db.project.count()).toBe(G0_DEMO_PROJECTS.length);
+      expectPreservedV1Rows(await v1Rows(db, upgradeSchema), before, { allowExtraRows: true });
     } finally {
       await db.$disconnect();
     }
@@ -304,8 +333,11 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
 
     const db = new PrismaClient({ datasourceUrl: urlForSchema(stagedSchema) });
     try {
-      await populateV1(db);
-      const { id: attachmentId } = await db.attachment.findFirstOrThrow();
+      await populateV1(db, stagedSchema);
+      const attRows = await db.$queryRawUnsafe<Array<{ id: string }>>(
+        `SELECT "id" FROM "${stagedSchema}"."Attachment" LIMIT 1`
+      );
+      const attachmentId = attRows[0]!.id;
       await db.receiptExtraction.create({
         data: {
           attachmentId,
@@ -321,7 +353,7 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
       expect(output).toContain(`Applying migration \`${HASH_MIGRATION}\``);
       expect(output).not.toContain(`Applying migration \`${G1_MIGRATION}\``);
       expect(await tableNames(admin, stagedSchema)).toEqual(G1_TABLES);
-      expect(await v1Rows(db, stagedSchema)).toEqual(v1Before);
+      expectPreservedV1Rows(await v1Rows(db, stagedSchema), v1Before);
       expect(await db.receiptExtraction.findMany()).toEqual(extractionsBefore);
 
       const hash = await db.attachmentPerceptualHash.create({
@@ -335,9 +367,10 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
       const g2Output = await migrateDeploy(stagedSchema, prismaDir);
       expect(g2Output).toContain(`Applying migration \`${G2_MIGRATION}\``);
       expect(g2Output).toContain(`Applying migration \`${G2_RETENTION_MIGRATION}\``);
+      expect(g2Output).toContain(`Applying migration \`${G1_09_MIGRATION}\``);
       expect(g2Output).not.toContain(`Applying migration \`${HASH_MIGRATION}\``);
       expect(await tableNames(admin, stagedSchema)).toEqual(ALL_TABLES);
-      expect(await v1Rows(db, stagedSchema)).toEqual(v1Before);
+      expectPreservedV1Rows(await v1Rows(db, stagedSchema), v1Before);
       expect(await db.receiptExtraction.findMany()).toEqual(extractionsBefore);
       expect(await db.attachmentPerceptualHash.findUnique({ where: { id: hash.id } })).toEqual(
         hash

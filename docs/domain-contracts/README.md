@@ -63,3 +63,17 @@ Models in `prisma/schema.prisma`; manual SQL in `prisma/migrations/2026121212000
 - A revision is identified uniquely by `(expenseId, expenseVersion)`. Revisions are recorded following submit or resubmit in the workflow transaction. Foreign keys restrict deletion of financial history. `ExpenseRevisionAttachment` retains private server-side storage keys (`storageKey`, `redactedStorageKey`) for submitted files across later edits/replacements; storage keys are never exposed in DTOs.
 - Notifications use a stable event key for the expense, version and transition, with a database uniqueness constraint per recipient. Only typed event metadata is stored. Current visibility and recipient checks apply to inbox and marking an item read.
 - `G2_WORKFLOW_HOOK_ORDER` fixes revision before notification. Both effects run inside the same transaction as the workflow transition (E11).
+
+## Post-Mentor Additive Contracts (`#69` / `G1-09`, ADR-0004)
+
+Migration: `prisma/migrations/20261212160000_g1_09_mentor_contracts/migration.sql`.
+
+- **`projects.ts`:** `G0_DEMO_PROJECTS` exposes all 8 official ROSPIN Google Form projects (`ROSPIN_SAT_1`, `FAST_EXPO`, `ROSDC`, `ADMIN_HQ`, `RIVER_ROVER`, `ROSPIN_SCHOOL`, `FILIALA_CLUJ_NAPOCA`, `OTHER`) while retaining G0 demo codes (`MASTERCLASS`, `ROSPIN_ACADEMY`).
+- **`feature-flags.ts`:** adds `AUTO_REDACTION_ENABLED` (default `false`). Minimal G0 profile keeps all flags `false`.
+- **`ExpenseLine` additive columns:** nullable `supplierCui`, `description`, `originalCurrency`, `originalAmountMinor`, integer `exchangeRateMicros` (scaled × `1,000,000`), `exchangeRateDate`, `exchangeRateSource`, `exchangeRateVerifiedById`, `exchangeRateVerifiedAt`.
+  - Shared `convertForeignAmountToRonMinor` (`src/shared/validation/expense-schemas.ts`) enforces deterministic `BigInt` half-up rounding `(BigInt(originalAmountMinor) * BigInt(exchangeRateMicros) + 500_000n) / 1_000_000n` bounded to `1..MAX_LINE_AMOUNT_MINOR`, mirrored by PostgreSQL `CHECK` `ExpenseLine_foreign_currency_coherent` (`BETWEEN 1 AND 1000000000`). `amountMinor` and `Expense.totalMinor` remain authoritative RON minor units.
+  - Downstream `.extend()` line parsers (`AddLineInputSchema`, `PatchLineInputSchema`) inherit base E06 IBAN checks on `description`/`supplierCui`/`exchangeRateSource` and should invoke exported `assertLineFreeTextSafe` + `validateForeignCurrencyLineCoherence` (merging existing DB row fields on `PATCH`).
+  - `PersistedSubmitExpenseSnapshotSchema` (`expense-schemas.ts`) and `ExpenseRevisionSnapshotSchema` (`g2-schemas.ts`) additively accept optional form and foreign-currency metadata for `#72`.
+  - `toExpenseDto` (`expense-dto.ts`) masks IBANs defensively across `description`, `supplierCui`, and `exchangeRateSource`.
+- **`Attachment` auto-redaction columns:** adds `AUTO_OCR_REDACTION` to `AttachmentClassificationSource`, `autoRedactionStatus` (`NONE | REDACTED | FAILED`), and `autoRedactionDetectedKinds` validated by `AutoRedactionDetectedKindsSchema` and strict PostgreSQL `jsonb_path_exists` allowlist `Attachment_autoRedactionDetectedKinds_safe` (deduplicated `'IBAN' | 'CNP'` category codes only). `isAttachmentReadyForCoordinatorReview` (`attachment-e01.ts`) fails closed on `autoRedactionStatus === 'FAILED'` unless a verified redacted copy exists.
+- **`ocr.ts` & `g1-schemas.ts`:** additively allow optional `supplierCui`, `detectedCurrency`, and `foreignAmountMinor` (requiring non-`RON` `detectedCurrency`) in `ReceiptExtractionResult` and `ReceiptExtraction.suggestions`.
