@@ -31,6 +31,7 @@ export function RejectModal({
   const [reason, setReason] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const reasonRef = useRef<HTMLTextAreaElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
   const submittingRef = useRef(submitting);
   const onCancelRef = useRef(onCancel);
@@ -53,10 +54,13 @@ export function RejectModal({
   // Focus restoration must depend ONLY on `open`. If it also depended on `submitting` or
   // `onCancel` (inline arrow in the parent), cleanup would fire while the modal is still open
   // and steal focus back to the trigger behind the dialog.
+  // The textarea is focused here instead of with the autofocus prop, which React applies before
+  // effects run: the textarea would then be remembered as the trigger and focus lost on close.
   useEffect(() => {
     if (!open) return;
     previouslyFocusedRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    reasonRef.current?.focus();
     return () => {
       previouslyFocusedRef.current?.focus();
     };
@@ -160,6 +164,7 @@ export function RejectModal({
             </label>
             <textarea
               id="reject-reason-textarea"
+              ref={reasonRef}
               className="staff-textarea"
               value={reason}
               onChange={(e) => {
@@ -171,7 +176,6 @@ export function RejectModal({
               minLength={5}
               maxLength={1000}
               disabled={submitting}
-              autoFocus
             />
             <span style={{ fontSize: '0.78rem', color: 'var(--staff-text-muted)' }}>
               {t.rejectModal.ibanWarning}
