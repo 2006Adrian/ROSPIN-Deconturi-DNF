@@ -38,7 +38,8 @@ COPY --from=builder /app/assets ./assets
 COPY --from=builder /app/scripts/smoke-pdf-fonts.mjs ./scripts/smoke-pdf-fonts.mjs
 COPY --from=builder /app/docker-entrypoint.sh ./docker-entrypoint.sh
 
-RUN chmod +x ./docker-entrypoint.sh
+# Strip CRLF in case the script came from a Windows checkout made before .gitattributes existed.
+RUN sed -i 's/\r$//' ./docker-entrypoint.sh && chmod +x ./docker-entrypoint.sh
 
 EXPOSE 3000
 

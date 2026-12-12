@@ -86,7 +86,13 @@ export function toStoredReceiptSuggestions(
   return ReceiptExtractionSuggestionsSchema.parse(suggestions);
 }
 
-const MetadataFieldsSchema = z.array(z.enum(DUPLICATE_METADATA_FIELDS)).min(1).max(5);
+const MetadataFieldsSchema = z
+  .array(z.enum(DUPLICATE_METADATA_FIELDS))
+  .min(1)
+  .max(5)
+  .refine((fields) => new Set(fields).size === fields.length, {
+    message: 'DUPLICATE_METADATA_FIELDS',
+  });
 
 export const DuplicateSignalsSchema: z.ZodType<DuplicateSignal[]> = z
   .array(
@@ -99,8 +105,8 @@ export const DuplicateSignalsSchema: z.ZodType<DuplicateSignal[]> = z
           algorithm: z.string().min(1).max(40),
           page: z.number().int().min(1),
           candidatePage: z.number().int().min(1),
-          distance: z.number().min(0),
-          threshold: z.number().min(0),
+          distance: z.number().finite().min(0),
+          threshold: z.number().finite().min(0),
         })
         .strict(),
       z

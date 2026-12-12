@@ -300,7 +300,7 @@ export class AttachmentService {
     });
 
     if (!attachment) {
-      throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Atașamentul nu a fost găsit.');
+      throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
     }
 
     const expense = attachment.expenseLine.expense;
@@ -458,7 +458,7 @@ export class AttachmentService {
       });
 
       if (!attachment) {
-        throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Atașamentul nu a fost găsit.');
+        throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
       }
 
       const expense = attachment.expenseLine.expense;
@@ -563,7 +563,7 @@ export class AttachmentService {
       });
 
       if (!attachment) {
-        throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Atașamentul nu a fost găsit.');
+        throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
       }
 
       const expense = attachment.expenseLine.expense;
@@ -762,7 +762,7 @@ export class AttachmentService {
     });
 
     if (!preflight) {
-      throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Atașamentul nu a fost găsit.');
+      throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
     }
 
     assertCanViewExpense(viewer, preflight.expenseLine.expense);
@@ -828,7 +828,7 @@ export class AttachmentService {
         });
 
         if (!attachment) {
-          throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Atașamentul nu a fost găsit.');
+          throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
         }
 
         const expense = attachment.expenseLine.expense;
