@@ -81,6 +81,12 @@ export function VolunteerDashboard({
           setBackendNotice(t.common.serverUnavailable);
           setExpenses([]);
         } else if (err instanceof ClientApiError) {
+          if (err.status === 401) {
+            setViewer(null);
+            setExpenses([]);
+          } else if (err.status === 403 || err.status === 404) {
+            setExpenses([]);
+          }
           setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
         } else {
           setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
@@ -88,6 +94,12 @@ export function VolunteerDashboard({
       }
     } catch (err) {
       if (err instanceof ClientApiError) {
+        if (err.status === 401) {
+          setViewer(null);
+          setExpenses([]);
+        } else if (err.status === 403 || err.status === 404) {
+          setExpenses([]);
+        }
         setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
       } else {
         setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));

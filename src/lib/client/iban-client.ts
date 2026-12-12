@@ -4,6 +4,7 @@
  */
 
 import { isValidG0ProjectCode } from '@/shared/contracts/projects';
+import { isAttachmentDtoReadyForCoordinatorReview } from '@/shared/privacy/attachment-e01';
 import {
   isMaskedIbanPlaceholder,
   isValidDemoIbanFormat,
@@ -279,17 +280,16 @@ export function mergeRefreshedLineDrafts(
 }
 
 /**
- * [DECISION] E01 & E09 — Checks whether a persisted attachment is safe for submission/coordinator review:
+ * [DECISION] E01 & E09 — Delegates to the single authoritative shared E01 DTO predicate
+ * (`src/shared/privacy/attachment-e01.ts`):
  * - `STANDARD`: acceptable directly.
- * - `UNCLASSIFIED` or `RESTRICTED_SENSITIVE`: requires `hasVerifiedRedaction === true`.
+ * - `UNCLASSIFIED` or `RESTRICTED_SENSITIVE`: requires `hasVerifiedRedaction === true`
+ *   (computed server-side from BOTH non-empty `redactedStorageKey` AND non-null `redactionVerifiedAt`).
  */
 export function isAttachmentReadyForSubmit(
   attachment: Pick<ClientAttachmentDto, 'sensitivityStatus' | 'hasVerifiedRedaction'>
 ): boolean {
-  if (attachment.sensitivityStatus === 'STANDARD') {
-    return true;
-  }
-  return attachment.hasVerifiedRedaction === true;
+  return isAttachmentDtoReadyForCoordinatorReview(attachment);
 }
 
 export interface SubmitReadinessChecklist {

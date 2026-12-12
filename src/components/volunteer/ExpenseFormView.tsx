@@ -153,10 +153,26 @@ export function ExpenseFormView({
     async (targetId: string) => {
       setErrorMessage(null);
       setSuccessMessage(null);
-      const loaded = await apiClient.getExpense(targetId);
-      syncFromExpense(loaded);
+      try {
+        const loaded = await apiClient.getExpense(targetId);
+        syncFromExpense(loaded);
+      } catch (err) {
+        if (err instanceof ClientApiError) {
+          if (err.status === 401) {
+            setViewer(null);
+            setExpense(null);
+            setLineDrafts([]);
+          } else if (err.status === 403 || err.status === 404) {
+            setExpense(null);
+            setLineDrafts([]);
+          }
+          setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
+        } else {
+          setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
+        }
+      }
     },
-    [apiClient, syncFromExpense]
+    [apiClient, locale, syncFromExpense]
   );
 
   useEffect(() => {
@@ -171,7 +187,11 @@ export function ExpenseFormView({
         if (!active) return;
         setViewer(sessionUser);
 
-        if (!sessionUser) return;
+        if (!sessionUser) {
+          setExpense(null);
+          setLineDrafts([]);
+          return;
+        }
 
         if (!expenseId) {
           if (sessionUser.volunteerBranches.autoAssignedBranch) {
@@ -186,6 +206,14 @@ export function ExpenseFormView({
       } catch (err) {
         if (!active) return;
         if (err instanceof ClientApiError) {
+          if (err.status === 401) {
+            setViewer(null);
+            setExpense(null);
+            setLineDrafts([]);
+          } else if (err.status === 403 || err.status === 404) {
+            setExpense(null);
+            setLineDrafts([]);
+          }
           setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
         } else {
           setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
