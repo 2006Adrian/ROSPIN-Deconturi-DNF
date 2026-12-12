@@ -80,8 +80,10 @@ in the form, and people make every decision after that. All people, IBANs and re
 
 - OCR runs inside the container, with no API key and no document sent to an external service.
 - Every transition and its audit entry are written together.
-- State what is not finished or still gated (including `AUTO_REDACTION_ENABLED` awaiting its `#25`
-  security gate addendum, plus deferred budgets/advances), from [limitations](limitations.md).
+- State what stays off by default or deferred (`AUTO_REDACTION_ENABLED` stays off in G0 and the
+  demo profile even after passing its `#25` Track 1 addendum in `#90`, budgets and advances
+  remain deferred pending `#36`/`#37`, and independent G2 sign-off is tracked in `#31`), from
+  [limitations](limitations.md).
 
 ## If something goes wrong
 
