@@ -17,6 +17,7 @@ import type {
 import { resolveVolunteerBranches } from '@/modules/auth/branch-scope';
 import { canViewFullIban } from '@/modules/auth/rbac';
 import type { AuthenticatedViewer, ViewerRoleGrant } from '@/modules/auth/types';
+import { hasVerifiedRedactedCopy } from '@/shared/privacy/attachment-e01';
 import { maskIban } from '@/shared/privacy/iban-mask';
 
 export interface AttachmentSource {
@@ -29,6 +30,7 @@ export interface AttachmentSource {
   readonly sensitivityStatus: AttachmentSensitivityStatus;
   readonly classificationSource: AttachmentClassificationSource;
   readonly classifiedAt: Date | null;
+  readonly redactedStorageKey?: string | null;
   readonly redactionVerifiedAt: Date | null;
   readonly createdAt: Date;
 }
@@ -139,7 +141,7 @@ function toAttachmentDto(att: AttachmentSource): AttachmentDto {
     sensitivityStatus: att.sensitivityStatus,
     classificationSource: att.classificationSource,
     classifiedAt: att.classifiedAt ? att.classifiedAt.toISOString() : null,
-    hasVerifiedRedaction: att.redactionVerifiedAt !== null,
+    hasVerifiedRedaction: hasVerifiedRedactedCopy(att),
     createdAt: att.createdAt.toISOString(),
     downloadUrl: `/api/attachments/${encodeURIComponent(att.id)}`,
   };

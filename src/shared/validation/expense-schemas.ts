@@ -14,6 +14,11 @@ import { AttachmentSensitivityStatus, Branch, DocumentType } from '@prisma/clien
 import { z } from 'zod';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
 import { isValidG0ProjectCode } from '@/shared/contracts/projects';
+import {
+  hasVerifiedRedactedCopy,
+  isAttachmentDtoReadyForCoordinatorReview,
+  isAttachmentReadyForCoordinatorReview,
+} from '@/shared/privacy/attachment-e01';
 import { assertNoForbiddenIbanInFreeText } from '@/shared/privacy/iban-detector';
 import {
   isMaskedIbanPlaceholder,
@@ -55,6 +60,40 @@ export const BranchSchema = z.nativeEnum(Branch);
 export const DocumentTypeSchema = z.nativeEnum(DocumentType);
 export const AttachmentSensitivityStatusSchema = z.nativeEnum(AttachmentSensitivityStatus);
 export const AllowedAttachmentMimeTypeSchema = z.enum(ALLOWED_ATTACHMENT_MIME_TYPES);
+
+/**
+ * Validates that a `YYYY-MM-DD` string is a real Gregorian calendar date
+ * (rejects e.g. `2026-99-99`, `2026-02-31`, `2026-02-29`; accepts `2024-02-29`).
+ */
+export function isValidIsoCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parts = value.split('-');
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) {
+    return false;
+  }
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+}
+
+export const IsoCalendarDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data trebuie să aibă formatul YYYY-MM-DD')
+  .refine(isValidIsoCalendarDate, 'Data trebuie să fie o dată calendaristică validă');
+
+/**
+ * Re-export the single authoritative E01 attachment predicates (`src/shared/privacy/attachment-e01.ts`).
+ */
+export {
+  hasVerifiedRedactedCopy,
+  isAttachmentDtoReadyForCoordinatorReview,
+  isAttachmentReadyForCoordinatorReview,
+};
 
 export const SessionLoginInputSchema = z
   .object({
@@ -121,11 +160,7 @@ function validateProvidedIbanString(raw: string): string {
  */
 export const DraftExpenseLineInputSchema = z
   .object({
-    date: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data trebuie să aibă formatul YYYY-MM-DD')
-      .nullable()
-      .optional(),
+    date: IsoCalendarDateSchema.nullable().optional(),
     supplier: z.string().trim().max(200).nullable().optional(),
     documentType: DocumentTypeSchema.nullable().optional(),
     documentNumber: z.string().trim().max(100).nullable().optional(),
@@ -281,13 +316,31 @@ export function buildPersistedSubmitExpenseSnapshotSchema(
         .positive('Fișierul atașat nu poate fi gol')
         .max(maxUploadSizeBytes, `Fișierul depășește limita de ${maxUploadSizeBytes} octeți`),
       sensitivityStatus: AttachmentSensitivityStatusSchema,
+      redactedStorageKey: z.string().nullable().optional().default(null),
+      redactionVerifiedAt: z
+        .union([z.date(), z.string().datetime()])
+        .nullable()
+        .optional()
+        .default(null),
     })
-    .strict();
+    .strict()
+    .superRefine((att, ctx) => {
+      if (!isAttachmentReadyForCoordinatorReview(att)) {
+        const missingKey =
+          typeof att.redactedStorageKey !== 'string' || att.redactedStorageKey.trim().length === 0;
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [missingKey ? 'redactedStorageKey' : 'redactionVerifiedAt'],
+          message:
+            'Atașamentele UNCLASSIFIED sau RESTRICTED_SENSITIVE necesită o copie redactată stocată și verificată (E01/E09).',
+        });
+      }
+    });
 
   const lineSchema = z
     .object({
       id: z.string().min(1),
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data documentului este obligatorie'),
+      date: IsoCalendarDateSchema,
       supplier: z.string().trim().min(1, 'Furnizorul este obligatoriu').max(200),
       documentType: DocumentTypeSchema,
       documentNumber: z.string().trim().min(1, 'Numărul documentului este obligatoriu').max(100),
