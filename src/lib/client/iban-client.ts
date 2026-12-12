@@ -1,0 +1,202 @@
+/**
+ * Client-side helpers for E07 PATCH IBAN semantics, E01 upload attestation FormData,
+ * and E09 client-side submit readiness checklist (UX mirror — never substitutes server validation).
+ */
+
+import { isValidG0ProjectCode } from '@/shared/contracts/projects';
+import {
+  isMaskedIbanPlaceholder,
+  isValidDemoIbanFormat,
+  normalizeIban,
+} from '@/shared/privacy/iban-mask';
+import { CLIENT_MAX_EXPENSE_TOTAL_MINOR, sumLineAmountsMinor } from './money';
+import type {
+  AttachmentSensitivityCode,
+  ClientExpenseLineDto,
+  PatchExpensePayload,
+  UploadAttachmentInput,
+  VolunteerExpenseDto,
+} from './types';
+
+export const ALLOWED_CLIENT_ATTACHMENT_MIMES: readonly string[] = [
+  'image/jpeg',
+  'image/png',
+  'application/pdf',
+];
+
+export const CLIENT_MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024; // 10 MiB
+
+export type IbanEditMode = 'keep' | 'replace' | 'clear';
+
+export interface IbanEditState {
+  readonly mode: IbanEditMode;
+  readonly newIban: string;
+}
+
+export type PatchPayloadBuildResult =
+  | { readonly ok: true; readonly payload: PatchExpensePayload }
+  | {
+      readonly ok: false;
+      readonly errorKey: 'ibanEmpty' | 'ibanMaskedRejected' | 'ibanRealRejected';
+    };
+
+/**
+ * [DECISION] E07 — Builds a safe `PATCH /api/expenses/:id` payload:
+ * - `keep`: OMITS the `iban` key completely so the existing DB IBAN is preserved and the masked
+ *   placeholder is NEVER sent back on non-IBAN saves.
+ * - `clear`: sends `iban: null`.
+ * - `replace`: validates non-empty, non-masked, synthetic `TEST` demo IBAN format and sends normalized value.
+ */
+export function buildSafeExpensePatchPayload(args: {
+  readonly version: number;
+  readonly project?: string | null;
+  readonly includeProject?: boolean;
+  readonly ibanState: IbanEditState;
+}): PatchPayloadBuildResult {
+  const base: { version: number; project?: string | null; iban?: string | null } = {
+    version: args.version,
+  };
+
+  if (args.includeProject) {
+    base.project = args.project ?? null;
+  }
+
+  if (args.ibanState.mode === 'keep') {
+    // Critical E07 invariant: `iban` key is absent (`!('iban' in base)`)
+    return { ok: true, payload: base };
+  }
+
+  if (args.ibanState.mode === 'clear') {
+    base.iban = null;
+    return { ok: true, payload: base };
+  }
+
+  const trimmed = args.ibanState.newIban.trim();
+  if (!trimmed) {
+    return { ok: false, errorKey: 'ibanEmpty' };
+  }
+  if (isMaskedIbanPlaceholder(trimmed)) {
+    return { ok: false, errorKey: 'ibanMaskedRejected' };
+  }
+  if (!isValidDemoIbanFormat(trimmed)) {
+    return { ok: false, errorKey: 'ibanRealRejected' };
+  }
+
+  base.iban = normalizeIban(trimmed);
+  return { ok: true, payload: base };
+}
+
+/**
+ * [DECISION] E01 — Derives the preview classification that the server will assign
+ * based strictly on the uploader's explicit checkboxes (never submitted as `sensitivityStatus`).
+ */
+export function derivePreviewAttachmentClassification(flags: {
+  readonly confirmedNoSensitiveData: boolean;
+  readonly containsSensitiveData: boolean;
+}): AttachmentSensitivityCode {
+  if (flags.containsSensitiveData) {
+    return 'RESTRICTED_SENSITIVE';
+  }
+  if (flags.confirmedNoSensitiveData) {
+    return 'STANDARD';
+  }
+  return 'UNCLASSIFIED';
+}
+
+export type FileValidationResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: 'EMPTY' | 'TOO_LARGE' | 'UNSUPPORTED_TYPE' };
+
+export function validateClientAttachmentFile(file: {
+  readonly type: string;
+  readonly size: number;
+}): FileValidationResult {
+  if (file.size <= 0) {
+    return { ok: false, reason: 'EMPTY' };
+  }
+  if (file.size > CLIENT_MAX_UPLOAD_SIZE_BYTES) {
+    return { ok: false, reason: 'TOO_LARGE' };
+  }
+  if (!ALLOWED_CLIENT_ATTACHMENT_MIMES.includes(file.type)) {
+    return { ok: false, reason: 'UNSUPPORTED_TYPE' };
+  }
+  return { ok: true };
+}
+
+/**
+ * [DECISION] E01 — Builds multipart FormData for `POST /api/expenses/:id/lines/:lineId/attachments`.
+ *
+ * Security invariant:
+ * - NEVER appends a raw `sensitivityStatus` field (server derives status authoritatively from flags).
+ * - Rejects contradictory flags (`confirmedNoSensitiveData && containsSensitiveData`).
+ */
+export function buildAttachmentUploadFormData(input: UploadAttachmentInput): FormData {
+  if (input.confirmedNoSensitiveData && input.containsSensitiveData) {
+    throw new Error('Contradictory E01 upload attestation flags');
+  }
+
+  const formData = new FormData();
+  formData.append('file', input.file);
+  formData.append('version', String(input.version));
+  formData.append('confirmedNoSensitiveData', String(input.confirmedNoSensitiveData));
+  formData.append('containsSensitiveData', String(input.containsSensitiveData));
+  return formData;
+}
+
+export interface SubmitReadinessChecklist {
+  readonly hasValidProject: boolean;
+  readonly hasIban: boolean;
+  readonly hasAtLeastOneLine: boolean;
+  readonly allLinesComplete: boolean;
+  readonly allLinesHaveAttachments: boolean;
+  readonly totalWithinLimit: boolean;
+  readonly canSubmit: boolean;
+}
+
+/**
+ * [DECISION] E09 — Client-side UX readiness mirror before calling `POST /api/expenses/:id/submit`.
+ * Server remains authoritative via `validatePersistedExpenseForSubmit()`.
+ */
+export function evaluateSubmitReadiness(
+  expense: Pick<VolunteerExpenseDto, 'project' | 'hasIban'>,
+  lines: readonly ClientExpenseLineDto[]
+): SubmitReadinessChecklist {
+  const hasValidProject = Boolean(expense.project && isValidG0ProjectCode(expense.project));
+  const hasIban = expense.hasIban;
+  const hasAtLeastOneLine = lines.length >= 1;
+
+  const allLinesComplete =
+    hasAtLeastOneLine &&
+    lines.every(
+      (line) =>
+        Boolean(line.date && /^\d{4}-\d{2}-\d{2}$/.test(line.date)) &&
+        Boolean(line.supplier && line.supplier.trim().length > 0) &&
+        Boolean(line.documentType) &&
+        Boolean(line.documentNumber && line.documentNumber.trim().length > 0) &&
+        typeof line.amountMinor === 'number' &&
+        Number.isInteger(line.amountMinor) &&
+        line.amountMinor > 0
+    );
+
+  const allLinesHaveAttachments =
+    hasAtLeastOneLine && lines.every((line) => (line.attachments?.length ?? 0) >= 1);
+
+  const { totalMinor, overflow } = sumLineAmountsMinor(lines.map((l) => l.amountMinor));
+  const totalWithinLimit = !overflow && totalMinor <= CLIENT_MAX_EXPENSE_TOTAL_MINOR;
+
+  return {
+    hasValidProject,
+    hasIban,
+    hasAtLeastOneLine,
+    allLinesComplete,
+    allLinesHaveAttachments,
+    totalWithinLimit,
+    canSubmit:
+      hasValidProject &&
+      hasIban &&
+      hasAtLeastOneLine &&
+      allLinesComplete &&
+      allLinesHaveAttachments &&
+      totalWithinLimit,
+  };
+}
