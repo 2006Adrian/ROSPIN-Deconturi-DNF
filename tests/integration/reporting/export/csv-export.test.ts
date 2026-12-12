@@ -170,6 +170,25 @@ describePg(
         expect(
           (await getReportsExport(new Request(url, { headers: { cookie: auth.cookie } }))).status
         ).toBe(403);
+        expect(
+          (
+            await getReportsExport(
+              new Request(
+                'http://localhost:3000/api/reports/export?month=2048-06&format=csv&format=xlsx',
+                { headers: { cookie: auth.cookie } }
+              )
+            )
+          ).status
+        ).toBe(400);
+        expect(
+          (
+            await getReportsExport(
+              new Request('http://localhost:3000/api/reports/export?month=2048-06&format=pdf', {
+                headers: { cookie: auth.cookie },
+              })
+            )
+          ).status
+        ).toBe(400);
       } finally {
         vi.unstubAllEnvs();
       }
