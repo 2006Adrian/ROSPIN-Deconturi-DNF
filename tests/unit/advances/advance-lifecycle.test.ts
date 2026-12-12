@@ -412,6 +412,160 @@ describe('AdvanceService unit guards, DTO projection & Wave 3 lifecycle hooks (#
     });
   });
 
+  it('supports runtime setLifecycleHooks, invokes onSubmit before AuditLog, and enforces ProjectBudget -> beforeAdvanceLock -> Advance lock order', async () => {
+    const events: string[] = [];
+    const onSubmit = vi.fn().mockImplementation(async () => {
+      events.push('hook:onSubmit');
+    });
+    const beforeAdvanceLock = vi.fn().mockImplementation(async () => {
+      events.push('hook:beforeAdvanceLock');
+    });
+    const onApprove = vi.fn().mockImplementation(async () => {
+      events.push('hook:onApprove');
+    });
+
+    const mockAudit: AuditService = {
+      log: vi.fn().mockImplementation(async (_tx, entry) => {
+        events.push(`audit:${entry.action}`);
+      }),
+    };
+
+    let currentRow = makeAdvanceRow({
+      status: AdvanceStatus.DRAFT,
+      version: 1,
+      budgetId: 'budget-123',
+    });
+
+    const mockTx = {
+      $queryRaw: vi
+        .fn()
+        .mockImplementation(async (strings: TemplateStringsArray, ...vals: unknown[]) => {
+          const sql = strings.join('?');
+          if (sql.includes('"ProjectBudget"')) {
+            events.push(`lock:ProjectBudget:${String(vals[0])}`);
+            return [{ id: String(vals[0]) }];
+          }
+          if (sql.includes('"Advance"')) {
+            events.push(`lock:Advance:${String(vals[0])}`);
+            return [{ id: String(vals[0]) }];
+          }
+          return [];
+        }),
+      advance: {
+        findUnique: vi.fn().mockImplementation(async () => currentRow),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: vi.fn().mockImplementation(async () => currentRow),
+      },
+      financialMovement: {
+        create: vi.fn().mockResolvedValue({ id: 'fm-1' }),
+      },
+    } as unknown as Prisma.TransactionClient;
+
+    const mockDb = {
+      $transaction: vi
+        .fn()
+        .mockImplementation(async (fn: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+          fn(mockTx)
+        ),
+    } as unknown as PrismaClient;
+
+    const service = new AdvanceService({
+      db: mockDb,
+      auditService: mockAudit,
+      now: () => new Date('2026-12-12T10:00:00.000Z'),
+      env: { ADVANCES_ENABLED: 'true' },
+    });
+
+    // Attach hooks at runtime via setLifecycleHooks
+    service.setLifecycleHooks({
+      onSubmit,
+      beforeAdvanceLock,
+      onApprove,
+    });
+
+    // 1. submitAdvance calls onSubmit BEFORE audit.log
+    await service.submitAdvance(VOLUNTEER_CLUJ, 'adv-1', { version: 1 });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toBe(mockTx);
+    expect(onSubmit.mock.calls[0]?.[1]).toMatchObject({
+      id: 'adv-1',
+      status: AdvanceStatus.SUBMITTED,
+      version: 2,
+    });
+    expect(onSubmit.mock.calls[0]?.[2]).toMatchObject({
+      fromStatus: AdvanceStatus.DRAFT,
+      toStatus: AdvanceStatus.SUBMITTED,
+      nextVersion: 2,
+    });
+    expect(events).toEqual(['lock:Advance:adv-1', 'hook:onSubmit', 'audit:advance.submitted']);
+
+    // 2. approveAdvance locks ProjectBudget -> calls beforeAdvanceLock -> locks Advance -> calls onApprove -> audit.log
+    events.length = 0;
+    currentRow = makeAdvanceRow({
+      status: AdvanceStatus.SUBMITTED,
+      version: 2,
+      budgetId: 'budget-123',
+    });
+    await service.approveAdvance(COORDINATOR_CLUJ, 'adv-1', { version: 2 });
+    expect(beforeAdvanceLock).toHaveBeenCalledTimes(1);
+    expect(beforeAdvanceLock).toHaveBeenCalledWith(
+      mockTx,
+      expect.objectContaining({
+        id: 'adv-1',
+        project: 'ROSDC',
+        branch: Branch.CLUJ_NAPOCA,
+        budgetId: 'budget-123',
+        status: AdvanceStatus.SUBMITTED,
+        requestedMinor: 50_000,
+      })
+    );
+    expect(events).toEqual([
+      'lock:ProjectBudget:budget-123',
+      'hook:beforeAdvanceLock',
+      'lock:Advance:adv-1',
+      'hook:onApprove',
+      'audit:advance.approved',
+    ]);
+
+    // 3. issueAdvance also locks ProjectBudget -> beforeAdvanceLock -> Advance
+    events.length = 0;
+    currentRow = makeAdvanceRow({
+      status: AdvanceStatus.APPROVED,
+      version: 3,
+      budgetId: 'budget-123',
+    });
+    await service.issueAdvance(FINANCIAR_GLOBAL, 'adv-1', {
+      version: 3,
+      transactionDate: '2026-12-12',
+      reference: 'OP-LOCK-001',
+    });
+    expect(events).toEqual([
+      'lock:ProjectBudget:budget-123',
+      'hook:beforeAdvanceLock',
+      'lock:Advance:adv-1',
+      'audit:advance.issued',
+    ]);
+
+    // 4. rejectAdvance also locks ProjectBudget -> beforeAdvanceLock -> Advance
+    events.length = 0;
+    currentRow = makeAdvanceRow({
+      status: AdvanceStatus.APPROVED,
+      version: 3,
+      budgetId: 'budget-123',
+    });
+    await service.rejectAdvance(FINANCIAR_GLOBAL, 'adv-1', {
+      version: 3,
+      reason: 'Verificare ordin blocare',
+    });
+    expect(events).toEqual([
+      'lock:ProjectBudget:budget-123',
+      'hook:beforeAdvanceLock',
+      'lock:Advance:adv-1',
+      'audit:advance.rejected',
+    ]);
+  });
+
   it('derives isOverdue against Europe/Bucharest calendar day using injected clock', async () => {
     const issuedRow = makeAdvanceRow({
       status: AdvanceStatus.ISSUED,

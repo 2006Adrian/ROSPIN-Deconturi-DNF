@@ -190,6 +190,20 @@ export interface AdvanceLifecycleHookContext {
   readonly settlementDueDate?: string;
 }
 
+export interface AdvancePreLockSnapshot {
+  readonly id: string;
+  readonly project: string;
+  readonly branch: Branch;
+  readonly budgetId: string | null;
+  readonly status: AdvanceStatus;
+  readonly requestedMinor: number;
+}
+
+export type AdvanceBeforeLockHookHandler = (
+  tx: Prisma.TransactionClient,
+  preAdvance: AdvancePreLockSnapshot
+) => Promise<void>;
+
 export type AdvanceLifecycleHookHandler = (
   tx: Prisma.TransactionClient,
   advance: AdvanceLifecycleHookAdvance,
@@ -198,9 +212,11 @@ export type AdvanceLifecycleHookHandler = (
 
 /**
  * Optional transactional hooks invoked inside the same `prisma.$transaction` on lifecycle transitions.
- * Default no-op in Wave 2 (#20); Wave 3 (#98) plugs in budget ledger transitions cleanly.
+ * Default no-op in Wave 2 (#20); Wave 3 (#98) plugs in budget ledger & P2 notification hooks cleanly.
  */
 export interface AdvanceLifecycleHooks {
+  readonly beforeAdvanceLock?: AdvanceBeforeLockHookHandler;
+  readonly onSubmit?: AdvanceLifecycleHookHandler;
   readonly onApprove?: AdvanceLifecycleHookHandler;
   readonly onIssue?: AdvanceLifecycleHookHandler;
   readonly onReject?: AdvanceLifecycleHookHandler;
@@ -227,6 +243,12 @@ function parseWorkflowVersionInput(raw: unknown): number {
     );
   }
   return parsed.data.version;
+}
+
+async function lockBudgetRow(tx: Prisma.TransactionClient, budgetId: string): Promise<void> {
+  await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "ProjectBudget" WHERE "id" = ${budgetId} FOR UPDATE
+  `;
 }
 
 async function lockAdvanceRow(tx: Prisma.TransactionClient, advanceId: string): Promise<void> {
@@ -284,7 +306,7 @@ export class AdvanceService {
   private readonly audit: AuditService;
   private readonly now: () => Date;
   private readonly envOverride?: Record<string, string | undefined>;
-  private readonly lifecycleHooks: AdvanceLifecycleHooks;
+  private lifecycleHooks: AdvanceLifecycleHooks;
 
   constructor(deps: AdvanceServiceDeps = {}) {
     this.db = deps.db ?? prisma;
@@ -292,6 +314,48 @@ export class AdvanceService {
     this.now = deps.now ?? (() => new Date());
     this.envOverride = deps.env;
     this.lifecycleHooks = deps.lifecycleHooks ?? NOOP_LIFECYCLE_HOOKS;
+  }
+
+  /**
+   * Attaches or replaces transactional lifecycle hooks at runtime bootstrap
+   * (enables Wave 3 #98 budget ledger & notification wiring on the exported singleton).
+   */
+  setLifecycleHooks(hooks: AdvanceLifecycleHooks): void {
+    this.lifecycleHooks = hooks;
+  }
+
+  /**
+   * Acquires locks in canonical ADR-0005 §5.2 order (`Project -> ProjectBudget -> Advance`):
+   * reads a lightweight snapshot, locks any already-bound `ProjectBudget` and invokes optional
+   * `beforeAdvanceLock` BEFORE locking the `Advance` row. Callers MUST still re-read the full
+   * `Advance` row and verify optimistic `version` after locking.
+   */
+  private async lockAdvanceInCanonicalOrder(
+    tx: Prisma.TransactionClient,
+    advanceId: string
+  ): Promise<void> {
+    const preAdvance = await tx.advance.findUnique({
+      where: { id: advanceId },
+      select: {
+        id: true,
+        project: true,
+        branch: true,
+        budgetId: true,
+        status: true,
+        requestedMinor: true,
+      },
+    });
+
+    if (preAdvance) {
+      if (preAdvance.budgetId) {
+        await lockBudgetRow(tx, preAdvance.budgetId);
+      }
+      if (this.lifecycleHooks.beforeAdvanceLock) {
+        await this.lifecycleHooks.beforeAdvanceLock(tx, preAdvance);
+      }
+    }
+
+    await lockAdvanceRow(tx, advanceId);
   }
 
   private getEnv(): Record<string, string | undefined> {
@@ -599,6 +663,31 @@ export class AdvanceService {
           );
         }
 
+        if (this.lifecycleHooks.onSubmit) {
+          const hookAdvance: AdvanceLifecycleHookAdvance = {
+            id: existing.id,
+            authorId: existing.authorId,
+            project: existing.project,
+            branch: existing.branch,
+            budgetId: existing.budgetId,
+            requestedMinor: existing.requestedMinor,
+            issuedMinor: existing.issuedMinor,
+            status: toStatus,
+            version: nextVersion,
+            approvedAt: null,
+            issuedAt: existing.issuedAt,
+            issuedTransactionDate: existing.issuedTransactionDate,
+            settlementDueDate: existing.settlementDueDate,
+          };
+          await this.lifecycleHooks.onSubmit(tx, hookAdvance, {
+            viewer,
+            fromStatus,
+            toStatus,
+            nextVersion,
+            now,
+          });
+        }
+
         await this.audit.log(tx, {
           actorId: viewer.id,
           action:
@@ -651,7 +740,7 @@ export class AdvanceService {
 
     try {
       return await this.db.$transaction(async (tx) => {
-        await lockAdvanceRow(tx, advanceId);
+        await this.lockAdvanceInCanonicalOrder(tx, advanceId);
 
         const existing = await tx.advance.findUnique({
           where: { id: advanceId },
@@ -769,7 +858,7 @@ export class AdvanceService {
 
     try {
       return await this.db.$transaction(async (tx) => {
-        await lockAdvanceRow(tx, advanceId);
+        await this.lockAdvanceInCanonicalOrder(tx, advanceId);
 
         const existing = await tx.advance.findUnique({
           where: { id: advanceId },
@@ -890,7 +979,7 @@ export class AdvanceService {
 
     try {
       return await this.db.$transaction(async (tx) => {
-        await lockAdvanceRow(tx, advanceId);
+        await this.lockAdvanceInCanonicalOrder(tx, advanceId);
 
         const existing = await tx.advance.findUnique({
           where: { id: advanceId },

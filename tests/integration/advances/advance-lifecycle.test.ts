@@ -1153,4 +1153,119 @@ describePg('P2-05 Advance Lifecycle Service & API Routes (#20, ADR-0005)', () =>
       P2_ERROR_CODES.ADVANCE_ALREADY_SETTLED
     );
   });
+
+  it('executes runtime setLifecycleHooks (onSubmit, beforeAdvanceLock, onApprove, onIssue) with real ProjectBudget -> Advance lock order in PostgreSQL', async () => {
+    const project = await prisma.project.findUniqueOrThrow({ where: { code: 'ROSDC' } });
+    const budget = await prisma.projectBudget.create({
+      data: {
+        projectId: project.id,
+        branch: Branch.CLUJ_NAPOCA,
+        periodStart: new Date('2026-01-01T00:00:00.000Z'),
+        periodEnd: new Date('2026-12-31T00:00:00.000Z'),
+        limitMinor: 500_000,
+        authorizationRef: `AUTH-${runTag}`,
+        createdById: SEED_IDS.users.financiarGlobal,
+      },
+    });
+
+    try {
+      const hookLog: string[] = [];
+      const hookedService = new AdvanceService({
+        db: prisma,
+        env: { ADVANCES_ENABLED: 'true' },
+      });
+
+      hookedService.setLifecycleHooks({
+        async beforeAdvanceLock(tx, preAdvance) {
+          hookLog.push(`beforeLock:${preAdvance.status}:${preAdvance.budgetId ?? 'none'}`);
+          // Lock the matching ProjectBudget before Advance when not yet bound (Wave 3 #98 pattern)
+          if (!preAdvance.budgetId) {
+            await tx.$queryRaw`
+              SELECT "id" FROM "ProjectBudget" WHERE "id" = ${budget.id} FOR UPDATE
+            `;
+          }
+        },
+        async onSubmit(_tx, adv, ctx) {
+          hookLog.push(`onSubmit:${ctx.fromStatus}->${ctx.toStatus}:v${adv.version}`);
+        },
+        async onApprove(tx, adv, ctx) {
+          hookLog.push(`onApprove:${ctx.fromStatus}->${ctx.toStatus}:v${adv.version}`);
+          // Bind Advance.budgetId inside the same transaction so returned DTO reflects it
+          await tx.advance.update({
+            where: { id: adv.id },
+            data: { budgetId: budget.id },
+          });
+        },
+        async onIssue(_tx, adv, ctx) {
+          hookLog.push(
+            `onIssue:${ctx.fromStatus}->${ctx.toStatus}:budget=${adv.budgetId ?? 'none'}`
+          );
+        },
+      });
+
+      const volViewer: AuthenticatedViewer = {
+        id: SEED_IDS.users.voluntarCluj,
+        email: 'voluntar.cluj@example.com',
+        name: 'Demo Voluntar Cluj',
+        birthDate: null,
+        syntheticParentalConsentRecorded: false,
+        branch: Branch.CLUJ_NAPOCA,
+        roles: [{ role: Role.VOLUNTAR, branch: Branch.CLUJ_NAPOCA }],
+      };
+      const coordViewer: AuthenticatedViewer = {
+        id: SEED_IDS.users.coordinatorCluj,
+        email: 'coordonator.cluj@example.com',
+        name: 'Demo Coordonator Cluj',
+        birthDate: null,
+        syntheticParentalConsentRecorded: false,
+        branch: Branch.CLUJ_NAPOCA,
+        roles: [{ role: Role.COORDONATOR_FILIALA, branch: Branch.CLUJ_NAPOCA }],
+      };
+      const finViewer: AuthenticatedViewer = {
+        id: SEED_IDS.users.financiarGlobal,
+        email: 'financiar.global@example.com',
+        name: 'Demo Financiar Global',
+        birthDate: null,
+        syntheticParentalConsentRecorded: false,
+        branch: null,
+        roles: [{ role: Role.FINANCIAR, branch: null }],
+      };
+
+      const { advance: created } = await hookedService.createAdvance(volViewer, {
+        project: 'ROSDC',
+        requestedMinor: 15_000,
+        purpose: 'Test hook-uri runtime și ordine blocare buget',
+      });
+      createdAdvanceIds.push(created.id);
+
+      await hookedService.submitAdvance(volViewer, created.id, { version: 1 });
+      const approved = await hookedService.approveAdvance(coordViewer, created.id, { version: 2 });
+      expect(approved.budgetId).toBe(budget.id);
+
+      const issued = await hookedService.issueAdvance(finViewer, created.id, {
+        version: 3,
+        transactionDate: '2026-12-10',
+        reference: 'OP-HOOK-LOCK-001',
+      });
+      expect(issued.status).toBe(AdvanceStatus.ISSUED);
+      expect(issued.budgetId).toBe(budget.id);
+
+      expect(hookLog).toEqual([
+        'onSubmit:DRAFT->SUBMITTED:v2',
+        'beforeLock:SUBMITTED:none',
+        'onApprove:SUBMITTED->APPROVED:v3',
+        `beforeLock:APPROVED:${budget.id}`,
+        `onIssue:APPROVED->ISSUED:budget=${budget.id}`,
+      ]);
+    } finally {
+      // Unbind and clean up budget row created for this test
+      if (createdAdvanceIds.length > 0) {
+        await prisma.advance.updateMany({
+          where: { id: { in: createdAdvanceIds }, budgetId: budget.id },
+          data: { budgetId: null },
+        });
+      }
+      await prisma.projectBudget.deleteMany({ where: { id: budget.id } });
+    }
+  });
 });
