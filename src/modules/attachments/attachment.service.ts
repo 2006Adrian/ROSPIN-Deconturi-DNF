@@ -513,10 +513,12 @@ export class AttachmentService {
         include: EXPENSE_DETAIL_INCLUDE,
       });
 
-      const keys: string[] = [attachment.storageKey];
+      const candidateKeys: string[] = [attachment.storageKey];
       if (attachment.redactedStorageKey) {
-        keys.push(attachment.redactedStorageKey);
+        candidateKeys.push(attachment.redactedStorageKey);
       }
+      const retainedKeys = await this.findRetainedRevisionStorageKeys(tx, candidateKeys);
+      const keys = candidateKeys.filter((key) => !retainedKeys.has(key));
 
       return { keysToDelete: keys, updatedExpense: refreshed };
     });
@@ -913,8 +915,18 @@ export class AttachmentService {
           include: EXPENSE_DETAIL_INCLUDE,
         });
 
+        let deletableOldRedactedKey = attachment.redactedStorageKey;
+        if (deletableOldRedactedKey && deletableOldRedactedKey !== staged.storageKey) {
+          const retainedKeys = await this.findRetainedRevisionStorageKeys(tx, [
+            deletableOldRedactedKey,
+          ]);
+          if (retainedKeys.has(deletableOldRedactedKey)) {
+            deletableOldRedactedKey = null;
+          }
+        }
+
         return {
-          oldRedactedStorageKey: attachment.redactedStorageKey,
+          oldRedactedStorageKey: deletableOldRedactedKey,
           updatedExpense,
         };
       });
@@ -936,19 +948,58 @@ export class AttachmentService {
   }
 
   /**
-   * Reconciles private disk storage against authoritative PostgreSQL `Attachment` keys
-   * and deletes orphaned files (E10).
+   * Returns storage keys that are still referenced by at least one immutable `ExpenseRevisionAttachment`
+   * so post-commit disk cleanup never deletes historically submitted originals or redacted copies (ADR-0002).
    */
-  async reconcileOrphanedStorageFiles(options: CleanupOrphansOptions = {}): Promise<string[]> {
-    const rows = await this.db.attachment.findMany({
+  private async findRetainedRevisionStorageKeys(
+    client: PrismaClient | Prisma.TransactionClient,
+    candidateKeys: readonly string[]
+  ): Promise<Set<string>> {
+    if (candidateKeys.length === 0) return new Set();
+    const rows = await client.expenseRevisionAttachment.findMany({
+      where: {
+        OR: [
+          { storageKey: { in: [...candidateKeys] } },
+          { redactedStorageKey: { in: [...candidateKeys] } },
+        ],
+      },
       select: {
         storageKey: true,
         redactedStorageKey: true,
       },
     });
+    const retained = new Set<string>();
+    for (const row of rows) {
+      retained.add(row.storageKey);
+      if (row.redactedStorageKey) {
+        retained.add(row.redactedStorageKey);
+      }
+    }
+    return retained;
+  }
+
+  /**
+   * Reconciles private disk storage against authoritative PostgreSQL `Attachment` and
+   * `ExpenseRevisionAttachment` keys and deletes orphaned files (E10, ADR-0002).
+   */
+  async reconcileOrphanedStorageFiles(options: CleanupOrphansOptions = {}): Promise<string[]> {
+    const [rows, revisionRows] = await Promise.all([
+      this.db.attachment.findMany({
+        select: {
+          storageKey: true,
+          redactedStorageKey: true,
+        },
+      }),
+      this.db.expenseRevisionAttachment.findMany({
+        select: {
+          storageKey: true,
+          redactedStorageKey: true,
+        },
+      }),
+    ]);
 
     const validKeys = new Set<string>();
-    for (const row of rows) {
+    for (const row of [...rows, ...revisionRows]) {
       validKeys.add(row.storageKey);
       if (row.redactedStorageKey) {
         validKeys.add(row.redactedStorageKey);
