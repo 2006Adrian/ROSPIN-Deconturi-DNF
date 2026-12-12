@@ -660,5 +660,10 @@ describePg('G2-06 acceptance gate: history, notifications, reporting and readine
     const compose = readFileSync(resolve(process.cwd(), 'docker-compose.yml'), 'utf8');
     expect(compose).toMatch(/PROJECT_BUDGETS_ENABLED:\s*"false"/);
     expect(compose).toMatch(/ADVANCES_ENABLED:\s*"false"/);
+
+    // #85 OCR-first demo overlay must never enable deferred P2 budgets or advances (#36, #37).
+    const demoCompose = readFileSync(resolve(process.cwd(), 'docker-compose.demo.yml'), 'utf8');
+    expect(demoCompose).not.toMatch(/^\s*PROJECT_BUDGETS_ENABLED\s*:\s*(?!"false"\s*$)/im);
+    expect(demoCompose).not.toMatch(/^\s*ADVANCES_ENABLED\s*:\s*(?!"false"\s*$)/im);
   });
 });

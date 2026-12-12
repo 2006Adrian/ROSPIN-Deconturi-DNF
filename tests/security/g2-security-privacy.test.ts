@@ -7,6 +7,7 @@ import { GET as getAttachment } from '@/app/api/attachments/[id]/route';
 import { GET as getDocument } from '@/app/api/documents/[id]/route';
 import { POST as postGenerateDocument } from '@/app/api/expenses/[id]/documents/route';
 import { POST as postAttachment } from '@/app/api/expenses/[id]/lines/[lineId]/attachments/route';
+import { POST as postVerifyExchangeRate } from '@/app/api/expenses/[id]/lines/[lineId]/verify-exchange-rate/route';
 import { POST as postLine } from '@/app/api/expenses/[id]/lines/route';
 import { GET as getRevisions } from '@/app/api/expenses/[id]/revisions/route';
 import { GET as getExpense } from '@/app/api/expenses/[id]/route';
@@ -77,17 +78,24 @@ const errorCode = async (response: Response) =>
 
 async function extractPdfText(pdfBytes: Uint8Array): Promise<string> {
   const lib = await PDFiumLibrary.init();
-  const doc = await lib.loadDocument(pdfBytes);
   try {
-    const pages: string[] = [];
-    for (let i = 0; i < doc.getPageCount(); i += 1) {
-      const page = doc.getPage(i);
-      pages.push(page.getText());
-      page.close();
+    const doc = await lib.loadDocument(pdfBytes);
+    try {
+      const pages: string[] = [];
+      for (let i = 0; i < doc.getPageCount(); i += 1) {
+        const page = doc.getPage(i);
+        try {
+          pages.push(page.getText());
+        } finally {
+          page.close();
+        }
+      }
+      return pages.join('\n');
+    } finally {
+      doc.destroy();
     }
-    return pages.join('\n');
   } finally {
-    doc.destroy();
+    lib.destroy();
   }
 }
 
@@ -210,7 +218,12 @@ describePg('G2-06 security gate: scope, privacy and fault isolation (#31)', () =
     );
     expect(finInbox.status).toBe(200);
     expect(await finInbox.text()).not.toContain(bucurestiDraft.id);
-    expect((await markRead(bucurestiNotif.id, financeCluj)).status).toBe(404);
+    const finExistingRead = await markRead(bucurestiNotif.id, financeCluj);
+    const finMissingRead = await markRead(randomUUID(), financeCluj);
+    expect(finExistingRead.status).toBe(404);
+    expect(finMissingRead.status).toBe(404);
+    expect(await finExistingRead.json()).toEqual(await finMissingRead.json());
+    expect(await readAt(bucurestiNotif.id)).toBeNull();
     const finSummary = await getSummary(
       request('/api/reports/summary?branch=BUCURESTI', financeCluj)
     );
@@ -364,6 +377,39 @@ describePg('G2-06 security gate: scope, privacy and fault isolation (#31)', () =
     const adminRevsText = await adminRevs.text();
     expect(adminRevsText).not.toContain(iban);
     expect((JSON.parse(adminRevsText) as { total: number }).total).toBe(1);
+
+    const adminCsv = await getReportsExport(request('/api/reports/export?month=2026-12', admin));
+    expect(adminCsv.status).toBe(403);
+    expect(await errorCode(adminCsv)).toBe(ERROR_CODES.FORBIDDEN);
+
+    const adminPdf = await postGenerateDocument(
+      new Request(`${QA_ORIGIN}/api/expenses/${id}/documents`, {
+        method: 'POST',
+        headers: admin.jsonHeaders(),
+        body: JSON.stringify({ version }),
+      }),
+      { params: Promise.resolve({ id }) }
+    );
+    expect(adminPdf.status).toBe(403);
+    expect(await errorCode(adminPdf)).toBe(ERROR_CODES.FORBIDDEN);
+
+    const submittedLine = await db.expenseLine.findFirstOrThrow({
+      where: { expenseId: id },
+      select: { id: true },
+    });
+    const adminVerifyFx = await postVerifyExchangeRate(
+      new Request(
+        `${QA_ORIGIN}/api/expenses/${id}/lines/${submittedLine.id}/verify-exchange-rate`,
+        {
+          method: 'POST',
+          headers: admin.jsonHeaders(),
+          body: JSON.stringify({ version }),
+        }
+      ),
+      { params: Promise.resolve({ id, lineId: submittedLine.id }) }
+    );
+    expect(adminVerifyFx.status).toBe(403);
+    expect(await errorCode(adminVerifyFx)).toBe(ERROR_CODES.FORBIDDEN);
 
     for (const action of ['approve', 'reject', 'verify', 'pay'] as const) {
       const res = await transition(admin, id, action, {
@@ -583,8 +629,10 @@ describePg('G2-06 security gate: scope, privacy and fault isolation (#31)', () =
     expect(metaDump).not.toContain(iban);
     expect(metaDump).not.toContain(SYNTHETIC_CNP);
 
-    // Non-finance roles get the irreversibly flattened redacted copy and are forbidden from original.
-    for (const viewer of [coordinator, admin]) {
+    // Non-finance roles (author, coordinator, admin) get the irreversibly flattened redacted copy
+    // and are forbidden from `?variant=original`.
+    let verifiedRedactedBytes: Buffer | null = null;
+    for (const viewer of [volunteer, coordinator, admin]) {
       const origRes = await getAttachment(
         request(`/api/attachments/${att.id}?variant=original`, viewer),
         { params: Promise.resolve({ id: att.id }) }
@@ -607,24 +655,29 @@ describePg('G2-06 security gate: scope, privacy and fault isolation (#31)', () =
       const extractedText = (await extractPdfText(redactedBytes)).trim();
       expect(extractedText).toBe('');
 
-      const reInspected = await inspectForRedaction(redactedBytes, 'application/pdf');
-      const reDetected = detectPiiOnPages(
-        reInspected.map((p) => ({
-          page: p.page,
-          pdfWords: p.pdfWords,
-          ocrWords: p.ocrWords,
-          ocrRotationDegrees: p.ocrRotationDegrees,
-        }))
-      );
-      expect(reDetected.detectedKinds).toEqual([]);
-      const ocrDump = reInspected
-        .flatMap((p) => [...p.pdfWords, ...p.ocrWords])
-        .map((w) => w.text)
-        .join('')
-        .toUpperCase()
-        .replace(/[\s.-]+/g, '');
-      expect(ocrDump).not.toContain(iban);
-      expect(ocrDump).not.toContain(SYNTHETIC_CNP);
+      if (verifiedRedactedBytes === null) {
+        const reInspected = await inspectForRedaction(redactedBytes, 'application/pdf');
+        const reDetected = detectPiiOnPages(
+          reInspected.map((p) => ({
+            page: p.page,
+            pdfWords: p.pdfWords,
+            ocrWords: p.ocrWords,
+            ocrRotationDegrees: p.ocrRotationDegrees,
+          }))
+        );
+        expect(reDetected.detectedKinds).toEqual([]);
+        const ocrDump = reInspected
+          .flatMap((p) => [...p.pdfWords, ...p.ocrWords])
+          .map((w) => w.text)
+          .join('')
+          .toUpperCase()
+          .replace(/[\s.-]+/g, '');
+        expect(ocrDump).not.toContain(iban);
+        expect(ocrDump).not.toContain(SYNTHETIC_CNP);
+        verifiedRedactedBytes = redactedBytes;
+      } else {
+        expect(redactedBytes.equals(verifiedRedactedBytes)).toBe(true);
+      }
     }
 
     // Scoped FINANCIAR can still access the original when needed, while non-finance cannot.
