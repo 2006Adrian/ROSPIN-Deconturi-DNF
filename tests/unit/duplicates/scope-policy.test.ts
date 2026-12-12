@@ -1,4 +1,4 @@
-import { Branch, DocumentType, ExpenseStatus, Role } from '@prisma/client';
+import { Branch, ExpenseStatus, Role } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 import { ALL_BRANCHES } from '@/modules/auth/branch-scope';
 import type { ExpenseAuthTarget } from '@/modules/auth/rbac';
@@ -6,10 +6,8 @@ import type { AuthenticatedViewer, ViewerRoleGrant } from '@/modules/auth/types'
 import {
   assertCanResolveDuplicatePair,
   canViewDuplicatePair,
-  findVisibleDuplicates,
   getDuplicateCandidateScope,
   requireDuplicateCandidateScope,
-  type ScopedDocument,
 } from '@/modules/duplicates';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
 
@@ -210,43 +208,5 @@ describe('multiple roles', () => {
         }
       }
     }
-  });
-});
-
-describe('findVisibleDuplicates', () => {
-  function document(id: string, owner: ExpenseAuthTarget, sha = 'a'): ScopedDocument {
-    return {
-      attachmentId: id,
-      expenseLineId: `line-${id}`,
-      sha256: sha.repeat(64),
-      pageHashes: [],
-      metadata: {
-        supplier: 'Papetărie Demo SRL',
-        date: '2026-03-14',
-        documentType: DocumentType.INVOICE,
-        documentNumber: id,
-        amountMinor: 100,
-      },
-      expense: owner,
-    };
-  }
-  const subject = document('m', anaCluj);
-  const own = document('z', anaBucuresti);
-  const foreign = [document('c', danCluj), document('d', danBucuresti)];
-
-  it('gives a volunteer exactly the same result whether or not foreign copies exist', () => {
-    const ana = viewer('ana', [Role.VOLUNTAR, CLUJ_NAPOCA]);
-    const withForeign = findVisibleDuplicates(ana, subject, [...foreign, own]);
-    expect(withForeign).toEqual(findVisibleDuplicates(ana, subject, [own]));
-    expect(withForeign.map((w) => w.candidate.attachmentId)).toEqual(['z']);
-    expect(findVisibleDuplicates(ana, subject, foreign)).toEqual([]);
-  });
-
-  it('returns in-scope warnings in a stable order and omits pairs without a warning', () => {
-    const finance = viewer('fin', [Role.FINANCIAR, null]);
-    const unrelated = document('e', danCluj, 'b');
-    const result = findVisibleDuplicates(finance, subject, [own, unrelated, subject, ...foreign]);
-    expect(result.map((w) => w.candidate.attachmentId)).toEqual(['c', 'd', 'z']);
-    expect(result.every((w) => w.evaluation.signals[0]?.code === 'IDENTICAL_FILE')).toBe(true);
   });
 });

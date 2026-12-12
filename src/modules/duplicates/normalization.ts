@@ -10,6 +10,10 @@
  */
 
 import type { DocumentType } from '@prisma/client';
+import {
+  DUPLICATE_METADATA_FIELDS,
+  type DuplicateMetadataField,
+} from '@/shared/contracts/duplicates';
 import { isValidIsoCalendarDate } from '@/shared/validation/expense-schemas';
 
 export interface DocumentMetadataInput {
@@ -37,15 +41,7 @@ export interface NormalizedMetadata {
   readonly amountMinor: number | null;
 }
 
-export type MetadataField = keyof NormalizedMetadata;
-
-export const METADATA_FIELDS: readonly MetadataField[] = [
-  'supplier',
-  'date',
-  'documentType',
-  'documentNumber',
-  'amountMinor',
-] as const;
+export const METADATA_FIELDS: readonly DuplicateMetadataField[] = DUPLICATE_METADATA_FIELDS;
 
 /**
  * Trailing legal forms, longest first. "II" and "IF" are deliberately absent: they cannot be told apart
@@ -162,7 +158,7 @@ export function normalizeMetadata(input: DocumentMetadataInput): NormalizedMetad
   };
 }
 
-export function missingMetadataFields(metadata: NormalizedMetadata): MetadataField[] {
+export function missingMetadataFields(metadata: NormalizedMetadata): DuplicateMetadataField[] {
   return METADATA_FIELDS.filter((field) => metadata[field] === null);
 }
 
@@ -170,7 +166,7 @@ export function missingMetadataFields(metadata: NormalizedMetadata): MetadataFie
 export function differingMetadataFields(
   a: NormalizedMetadata,
   b: NormalizedMetadata
-): MetadataField[] {
+): DuplicateMetadataField[] {
   return METADATA_FIELDS.filter((field) => {
     if (a[field] === null || b[field] === null) return false;
     if (field === 'supplier') return !suppliersMatch(a.supplier!, b.supplier!);

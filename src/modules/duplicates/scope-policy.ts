@@ -9,6 +9,10 @@
  * coordinator in Cluj who is also FINANCIAR in București sees no Cluj-București pair. `ADMIN` is not
  * listed by the issue, so it gets no duplicate signals (conservative default, like the IBAN, ref #34).
  *
+ * TO BE CONFIRMED BY THE TEAM - three conservative defaults that the specification does not settle:
+ * 1. one basis must cover both expenses (above); 2. `ADMIN` alone gets 403; 3. files on the same expense
+ * line are never compared (`SAME_LINE` in rule-engine.ts).
+ *
  * An inaccessible pair must be indistinguishable from a missing one, including by timing and counts.
  * Filtering results after the search is therefore not enough: build the candidate query from
  * `getDuplicateCandidateScope`, apply LIMITs after it, and never return or log what was excluded.
@@ -19,11 +23,6 @@ import { canAccessBranchForRole, resolveRoleScope } from '@/modules/auth/branch-
 import { assertCanViewExpense, type ExpenseAuthTarget } from '@/modules/auth/rbac';
 import type { AuthenticatedViewer } from '@/modules/auth/types';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
-import {
-  evaluateDuplicatePair,
-  type ComparableEvaluation,
-  type DuplicateDocumentInput,
-} from './rule-engine';
 
 const DUPLICATE_REVIEW_ROLES = [Role.COORDONATOR_FILIALA, Role.FINANCIAR] as const;
 
@@ -101,38 +100,4 @@ export function assertCanResolveDuplicatePair(
     );
   }
   // Visible and not an author: the basis is necessarily COORDONATOR_FILIALA or FINANCIAR over both.
-}
-
-export interface ScopedDocument extends DuplicateDocumentInput {
-  readonly expense: ExpenseAuthTarget;
-}
-
-export interface DuplicateWarning<T extends ScopedDocument = ScopedDocument> {
-  readonly candidate: T;
-  readonly evaluation: ComparableEvaluation;
-}
-
-/**
- * Warnings the viewer may see for `subject`, ordered by candidate attachment id. Re-checks the scope per
- * candidate as defence in depth; the candidates must already come from a query limited by
- * `getDuplicateCandidateScope`. Pairs without a warning are omitted.
- */
-export function findVisibleDuplicates<T extends ScopedDocument>(
-  viewer: AuthenticatedViewer,
-  subject: ScopedDocument,
-  candidates: readonly T[]
-): Array<DuplicateWarning<T>> {
-  const warnings: Array<DuplicateWarning<T>> = [];
-  for (const candidate of candidates) {
-    if (!canViewDuplicatePair(viewer, subject.expense, candidate.expense)) continue;
-    const evaluation = evaluateDuplicatePair(subject, candidate);
-    if (evaluation.comparable && evaluation.hasWarning) warnings.push({ candidate, evaluation });
-  }
-  return warnings.sort((x, y) =>
-    x.candidate.attachmentId < y.candidate.attachmentId
-      ? -1
-      : x.candidate.attachmentId > y.candidate.attachmentId
-        ? 1
-        : 0
-  );
 }

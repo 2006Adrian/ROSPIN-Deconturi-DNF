@@ -3,28 +3,36 @@
  *
  * - Advisory only: the result never changes `Expense.status` and is not a fraud probability.
  * - No signal never means "unique document": unavailable and insufficient inputs are reported as such.
- * - Signals carry codes, field names and page numbers only, never the compared values, hashes or ids of
- *   the other document, so they are safe to store in `DuplicateReview.signals` and to show.
+ * - Signals use the shared #18 contract: codes, field names, pages and distances, never document values.
  * - Evaluation depends only on the current inputs. After an attachment or line changes, evaluate again
  *   instead of reusing the old result.
  */
 
+import { createHash } from 'node:crypto';
+import type {
+  DuplicateMetadataField,
+  DuplicateSignal,
+  PerceptualSignal,
+} from '@/shared/contracts/duplicates';
 import {
   differingMetadataFields,
   missingMetadataFields,
   normalizeMetadata,
+  METADATA_FIELDS,
   type DocumentMetadataInput,
-  type MetadataField,
 } from './normalization';
 import {
   MAX_HASHED_PAGES,
-  PERCEPTUAL_HASH_BITS,
+  PERCEPTUAL_HASH_VERSION,
   PERCEPTUAL_THRESHOLD_BITS,
   perceptualDistance,
 } from './perceptual-hash';
 
 /** Bump when a rule, the normalisation, the hash or its threshold changes. */
 export const DUPLICATE_RULES_VERSION = 'dup-rules-v1';
+
+/** Closest page pairs reported per document pair; keeps `signals` small for repetitive PDFs. */
+const MAX_REPORTED_PAGE_PAIRS = 10;
 
 export interface DuplicateDocumentInput {
   readonly attachmentId: string;
@@ -35,37 +43,15 @@ export interface DuplicateDocumentInput {
   readonly metadata: DocumentMetadataInput;
 }
 
-export type DuplicateSignal =
-  | { readonly code: 'IDENTICAL_FILE' }
-  | { readonly code: 'POSSIBLE_SAME_DOCUMENT'; readonly matchedFields: readonly MetadataField[] }
-  | {
-      readonly code: 'VISUALLY_SIMILAR';
-      /** Matching page pairs, closest first; page numbers start at 1 and follow the pair order. */
-      readonly pages: ReadonlyArray<{
-        readonly firstPage: number;
-        readonly secondPage: number;
-        readonly differingBits: number;
-      }>;
-      readonly thresholdBits: number;
-      readonly totalBits: number;
-    }
-  | {
-      readonly code: 'INSUFFICIENT_SIGNAL';
-      readonly missingFirst: readonly MetadataField[];
-      readonly missingSecond: readonly MetadataField[];
-    };
-
-export type DuplicateSignalCode = DuplicateSignal['code'];
-
 /** UI labels fixed by V2 §5. */
 export const DUPLICATE_SIGNAL_LABELS: Record<
-  DuplicateSignalCode,
+  DuplicateSignal['type'],
   { readonly ro: string; readonly en: string }
 > = {
-  IDENTICAL_FILE: { ro: 'Fișier identic', en: 'Identical file' },
-  POSSIBLE_SAME_DOCUMENT: { ro: 'Posibil același document', en: 'Possible same document' },
-  VISUALLY_SIMILAR: { ro: 'Document vizual similar', en: 'Visually similar document' },
-  INSUFFICIENT_SIGNAL: { ro: 'Semnal insuficient', en: 'Insufficient signal' },
+  EXACT_SHA256: { ro: 'Fișier identic', en: 'Identical file' },
+  METADATA_MATCH: { ro: 'Posibil același document', en: 'Possible same document' },
+  PERCEPTUAL_SIMILARITY: { ro: 'Document vizual similar', en: 'Visually similar document' },
+  INSUFFICIENT_METADATA: { ro: 'Semnal insuficient', en: 'Insufficient signal' },
 };
 
 export interface AttachmentPair {
@@ -86,11 +72,12 @@ export type DuplicateEvaluation =
       readonly comparable: true;
       readonly rulesVersion: string;
       readonly pair: AttachmentPair;
-      /** True when at least one signal other than INSUFFICIENT_SIGNAL is present. */
+      /** True when at least one signal other than INSUFFICIENT_METADATA is present. */
       readonly hasWarning: boolean;
+      /** `page` belongs to the first attachment of `pair`, `candidatePage` to the second. */
       readonly signals: readonly DuplicateSignal[];
       /** Context for the reviewer: fields filled in on both sides that disagree. */
-      readonly differingFields: readonly MetadataField[];
+      readonly differingFields: readonly DuplicateMetadataField[];
       readonly visualComparison: 'SIMILAR' | 'DIFFERENT' | 'NOT_AVAILABLE' | 'NOT_NEEDED';
     };
 
@@ -114,24 +101,52 @@ function normalizeSha256(value: string | null): string | null {
 function comparePages(
   first: DuplicateDocumentInput,
   second: DuplicateDocumentInput
-): { compared: boolean; matches: Extract<DuplicateSignal, { code: 'VISUALLY_SIMILAR' }>['pages'] } {
+): { compared: boolean; matches: PerceptualSignal[] } {
   let compared = false;
-  const matches: Array<{ firstPage: number; secondPage: number; differingBits: number }> = [];
+  const matches: PerceptualSignal[] = [];
   first.pageHashes.slice(0, MAX_HASHED_PAGES).forEach((a, i) => {
     second.pageHashes.slice(0, MAX_HASHED_PAGES).forEach((b, j) => {
-      const differingBits = a === null || b === null ? null : perceptualDistance(a, b);
-      if (differingBits === null) return;
+      const distance = a === null || b === null ? null : perceptualDistance(a, b);
+      if (distance === null) return;
       compared = true;
-      if (differingBits <= PERCEPTUAL_THRESHOLD_BITS) {
-        matches.push({ firstPage: i + 1, secondPage: j + 1, differingBits });
+      if (distance <= PERCEPTUAL_THRESHOLD_BITS) {
+        matches.push({
+          type: 'PERCEPTUAL_SIMILARITY',
+          algorithm: PERCEPTUAL_HASH_VERSION,
+          page: i + 1,
+          candidatePage: j + 1,
+          distance,
+          threshold: PERCEPTUAL_THRESHOLD_BITS,
+        });
       }
     });
   });
   matches.sort(
-    (a, b) =>
-      a.differingBits - b.differingBits || a.firstPage - b.firstPage || a.secondPage - b.secondPage
+    (a, b) => a.distance - b.distance || a.page - b.page || a.candidatePage - b.candidatePage
   );
-  return { compared, matches };
+  return { compared, matches: matches.slice(0, MAX_REPORTED_PAGE_PAIRS) };
+}
+
+/**
+ * SHA-256 of everything the rules read from both documents, in canonical order. Together with
+ * `DUPLICATE_RULES_VERSION` it tells whether a stored result is still valid. Never expose it: the inputs
+ * are guessable, so it could confirm the content of a document.
+ */
+export function computeInputFingerprint(
+  a: DuplicateDocumentInput,
+  b: DuplicateDocumentInput
+): string {
+  const { firstAttachmentId } = canonicalPair(a.attachmentId, b.attachmentId);
+  const inputs = (firstAttachmentId === a.attachmentId ? [a, b] : [b, a]).map((document) => {
+    const metadata = normalizeMetadata(document.metadata);
+    return [
+      document.attachmentId,
+      normalizeSha256(document.sha256),
+      METADATA_FIELDS.map((field) => metadata[field]),
+      document.pageHashes,
+    ];
+  });
+  return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
 }
 
 /** Symmetric: swapping the arguments gives a deeply equal result. */
@@ -148,19 +163,19 @@ export function evaluateDuplicatePair(
 
   const firstHash = normalizeSha256(first.sha256);
   const identical = firstHash !== null && firstHash === normalizeSha256(second.sha256);
-  if (identical) signals.push({ code: 'IDENTICAL_FILE' });
+  if (identical) signals.push({ type: 'EXACT_SHA256' });
 
   const firstMetadata = normalizeMetadata(first.metadata);
   const secondMetadata = normalizeMetadata(second.metadata);
-  const missingFirst = missingMetadataFields(firstMetadata);
-  const missingSecond = missingMetadataFields(secondMetadata);
+  const missingOnEitherSide = new Set([
+    ...missingMetadataFields(firstMetadata),
+    ...missingMetadataFields(secondMetadata),
+  ]);
+  const missingFields = METADATA_FIELDS.filter((field) => missingOnEitherSide.has(field));
   const differingFields = differingMetadataFields(firstMetadata, secondMetadata);
-  const complete = missingFirst.length === 0 && missingSecond.length === 0;
+  const complete = missingFields.length === 0;
   if (complete && differingFields.length === 0) {
-    signals.push({
-      code: 'POSSIBLE_SAME_DOCUMENT',
-      matchedFields: ['supplier', 'date', 'documentType', 'documentNumber', 'amountMinor'],
-    });
+    signals.push({ type: 'METADATA_MATCH', matchedFields: METADATA_FIELDS });
   }
 
   // Identical bytes are trivially similar: a second warning would add nothing.
@@ -168,18 +183,11 @@ export function evaluateDuplicatePair(
   if (!identical) {
     const { compared, matches } = comparePages(first, second);
     visualComparison = matches.length > 0 ? 'SIMILAR' : compared ? 'DIFFERENT' : 'NOT_AVAILABLE';
-    if (matches.length > 0) {
-      signals.push({
-        code: 'VISUALLY_SIMILAR',
-        pages: matches,
-        thresholdBits: PERCEPTUAL_THRESHOLD_BITS,
-        totalBits: PERCEPTUAL_HASH_BITS,
-      });
-    }
+    signals.push(...matches);
   }
 
   const hasWarning = signals.length > 0;
-  if (!complete) signals.push({ code: 'INSUFFICIENT_SIGNAL', missingFirst, missingSecond });
+  if (!complete) signals.push({ type: 'INSUFFICIENT_METADATA', missingFields });
 
   return {
     comparable: true,

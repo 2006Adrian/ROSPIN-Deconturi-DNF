@@ -2,6 +2,7 @@ import { DocumentType } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 import {
   canonicalPair,
+  computeInputFingerprint,
   computePerceptualHash,
   DUPLICATE_RULES_VERSION,
   DUPLICATE_SIGNAL_LABELS,
@@ -11,6 +12,7 @@ import {
   type DocumentMetadataInput,
   type DuplicateDocumentInput,
 } from '@/modules/duplicates';
+import { DuplicateSignalsSchema } from '@/shared/validation/g1-schemas';
 import { createRandom, randomSpec, reencode, renderReceipt } from './synthetic-receipts';
 
 const SHA_A = 'a'.repeat(64);
@@ -47,10 +49,11 @@ function evaluate(a: DuplicateDocumentInput, b: DuplicateDocumentInput): Compara
   // Every evaluated pair also checks that A-B and B-A are the same pair with the same explanation.
   expect(evaluateDuplicatePair(b, a)).toEqual(result);
   if (!result.comparable) throw new Error(`Unexpected ${result.reason}`);
+  if (result.signals.length > 0) DuplicateSignalsSchema.parse(result.signals);
   return result;
 }
 
-const codes = (evaluation: ComparableEvaluation): string[] => evaluation.signals.map((s) => s.code);
+const codes = (evaluation: ComparableEvaluation): string[] => evaluation.signals.map((s) => s.type);
 
 describe('exact SHA-256', () => {
   it('reports an identical file, ignoring hex case, without a redundant visual signal', () => {
@@ -58,7 +61,7 @@ describe('exact SHA-256', () => {
       doc('a'),
       doc('b', { sha256: SHA_A.toUpperCase(), pageHashes: [HASH] })
     );
-    expect(codes(result)).toEqual(['IDENTICAL_FILE']);
+    expect(codes(result)).toEqual(['EXACT_SHA256']);
     expect(result.visualComparison).toBe('NOT_NEEDED');
     expect(result.hasWarning).toBe(true);
     expect(result.rulesVersion).toBe(DUPLICATE_RULES_VERSION);
@@ -85,7 +88,7 @@ describe('metadata', () => {
     );
     expect(result.signals).toEqual([
       {
-        code: 'POSSIBLE_SAME_DOCUMENT',
+        type: 'METADATA_MATCH',
         matchedFields: ['supplier', 'date', 'documentType', 'documentNumber', 'amountMinor'],
       },
     ]);
@@ -124,16 +127,15 @@ describe('metadata', () => {
     expect(result.differingFields).toEqual(Object.keys(change));
   });
 
-  it('reports incomplete metadata as insufficient, on the right side, and not as a warning', () => {
+  it('reports incomplete metadata as insufficient and not as a warning', () => {
     const result = evaluate(
       doc('b', { metadata: { ...METADATA, documentNumber: 'fără număr', amountMinor: null } }),
       doc('a', { metadata: METADATA })
     );
     expect(result.signals).toEqual([
       {
-        code: 'INSUFFICIENT_SIGNAL',
-        missingFirst: [],
-        missingSecond: ['documentNumber', 'amountMinor'],
+        type: 'INSUFFICIENT_METADATA',
+        missingFields: ['documentNumber', 'amountMinor'],
       },
     ]);
     expect(result.hasWarning).toBe(false);
@@ -151,7 +153,7 @@ describe('metadata', () => {
       doc('a', { metadata: empty }),
       doc('b', { sha256: SHA_A, metadata: empty })
     );
-    expect(codes(result)).toEqual(['IDENTICAL_FILE', 'INSUFFICIENT_SIGNAL']);
+    expect(codes(result)).toEqual(['EXACT_SHA256', 'INSUFFICIENT_METADATA']);
     expect(result.hasWarning).toBe(true);
   });
 });
@@ -159,7 +161,7 @@ describe('metadata', () => {
 describe('perceptual similarity', () => {
   it('reports a re-encoded photo and keeps the disagreeing metadata visible', () => {
     const result = evaluate(doc('a'), doc('b', { pageHashes: [HASH_REENCODED] }));
-    expect(codes(result)).toEqual(['VISUALLY_SIMILAR']);
+    expect(codes(result)).toEqual(['PERCEPTUAL_SIMILARITY']);
     expect(result.visualComparison).toBe('SIMILAR');
     expect(result.differingFields).toEqual(['documentNumber']);
   });
@@ -170,13 +172,19 @@ describe('perceptual similarity', () => {
       doc('b', { pageHashes: [null, HASH_REENCODED, HASH] }),
       doc('a', { pageHashes: [HASH] })
     );
-    const signal = result.signals.find((s) => s.code === 'VISUALLY_SIMILAR')!;
-    expect(signal.pages.map((p) => [p.firstPage, p.secondPage])).toEqual([
+    const pages = result.signals.filter((s) => s.type === 'PERCEPTUAL_SIMILARITY');
+    expect(pages.map((p) => [p.page, p.candidatePage])).toEqual([
       [1, 3],
       [1, 2],
     ]);
-    expect(signal.pages[0]!.differingBits).toBe(0);
-    expect(signal.pages[1]!.differingBits).toBeLessThanOrEqual(PERCEPTUAL_THRESHOLD_BITS);
+    expect(pages[0]!.distance).toBe(0);
+    expect(pages[1]!.distance).toBeLessThanOrEqual(PERCEPTUAL_THRESHOLD_BITS);
+  });
+
+  it('reports at most 10 page pairs, so the stored signals stay within the contract', () => {
+    const pageHashes = Array.from({ length: 10 }, () => HASH);
+    const result = evaluate(doc('a', { pageHashes }), doc('b', { pageHashes }));
+    expect(result.signals).toHaveLength(10);
   });
 
   it('distinguishes "different" from "could not compare"', () => {
@@ -186,6 +194,27 @@ describe('perceptual similarity', () => {
       expect(result.visualComparison).toBe('NOT_AVAILABLE');
       expect(result.hasWarning).toBe(false);
     }
+  });
+});
+
+describe('input fingerprint', () => {
+  const a = doc('a', { metadata: METADATA });
+  const b = doc('b', { metadata: METADATA });
+  const fingerprint = computeInputFingerprint(a, b);
+
+  it('is symmetric and ignores changes that normalisation removes', () => {
+    expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(computeInputFingerprint(b, a)).toBe(fingerprint);
+    const retyped = { ...METADATA, supplier: 'PAPETARIE DEMO S.R.L.', documentNumber: 'bf-42' };
+    expect(computeInputFingerprint({ ...a, metadata: retyped }, b)).toBe(fingerprint);
+  });
+
+  it.each<Partial<DuplicateDocumentInput>>([
+    { sha256: SHA_B },
+    { pageHashes: [] },
+    { metadata: { ...METADATA, amountMinor: 1 } },
+  ])('changes when a compared input changes: %#', (change) => {
+    expect(computeInputFingerprint({ ...a, ...change }, b)).not.toBe(fingerprint);
   });
 });
 
@@ -221,7 +250,7 @@ describe('pairs', () => {
       doc('a', { metadata: METADATA }),
       doc('b', { metadata: METADATA, pageHashes: [HASH_REENCODED] })
     );
-    expect(codes(result)).toEqual(['POSSIBLE_SAME_DOCUMENT', 'VISUALLY_SIMILAR']);
+    expect(codes(result)).toEqual(['METADATA_MATCH', 'PERCEPTUAL_SIMILARITY']);
     const json = JSON.stringify(result.signals);
     for (const secret of ['Papet', '12345', '0042', SHA_A, SHA_B, HASH, HASH_REENCODED, 'line-']) {
       expect(json).not.toContain(secret);
