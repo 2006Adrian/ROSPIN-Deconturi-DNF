@@ -21,8 +21,17 @@ import {
 
 export const QA_ORIGIN = 'http://localhost:3000';
 
-/** The G2 profile under test. Budgets and advances stay off (#36, #37). */
+/**
+ * The G2 profile under test.
+ * Explicitly pins G1/auto-redaction flags off by default so host `.env` overrides cannot leak into
+ * G2 suites (individual tests such as SEC-02 `#70` enable them explicitly via `vi.stubEnv`).
+ * Budgets and advances stay off (`#36`, `#37`).
+ */
 export const G2_PROFILE = {
+  OCR_ENABLED: 'false',
+  PDF_EXTRACTION_ENABLED: 'false',
+  DUPLICATE_REVIEW_ENABLED: 'false',
+  AUTO_REDACTION_ENABLED: 'false',
   XLSX_EXPORT_ENABLED: 'true',
   NOTIFICATIONS_ENABLED: 'true',
   PROJECT_BUDGETS_ENABLED: 'false',
