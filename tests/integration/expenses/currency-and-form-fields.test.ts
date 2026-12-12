@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { POST as postApprove } from '@/app/api/expenses/[id]/approve/route';
 import { POST as postLine } from '@/app/api/expenses/[id]/lines/route';
 import { PATCH as patchLine } from '@/app/api/expenses/[id]/lines/[lineId]/route';
-import { POST as postVerifyCurrency } from '@/app/api/expenses/[id]/lines/[lineId]/verify-currency/route';
+import { POST as postVerifyCurrency } from '@/app/api/expenses/[id]/lines/[lineId]/verify-exchange-rate/route';
 import { POST as postPay } from '@/app/api/expenses/[id]/pay/route';
 import { GET as getRevisions } from '@/app/api/expenses/[id]/revisions/route';
 import { GET as getExpense } from '@/app/api/expenses/[id]/route';
@@ -99,7 +99,39 @@ describePg(
         ERROR_CODES.SENSITIVE_DATA_FORBIDDEN_IN_TEXT
       );
 
-      // Create draft with official ROSPIN project, supplierCui, description, and EUR line (tampered client amountMinor=1 ignored)
+      // Tampered client amountMinor=1 alongside EUR conversion fails closed with 400 VALIDATION_ERROR
+      const tamperedCreateRes = await createExpense(
+        new Request('http://localhost:3000/api/expenses', {
+          method: 'POST',
+          headers: vol.jsonHeaders(),
+          body: JSON.stringify({
+            project: 'ROSPIN_SAT_1',
+            iban: TEST_IBAN,
+            lines: [
+              {
+                date: '2026-12-10',
+                supplier: 'ESA Store GmbH',
+                supplierCui: 'DE123456789',
+                description: 'Componente antenă satelit',
+                documentType: DocumentType.INVOICE,
+                documentNumber: 'INV-EUR-1',
+                amountMinor: 1,
+                originalCurrency: 'eur',
+                originalAmountMinor: 10_000,
+                exchangeRateMicros: 4_975_000,
+                exchangeRateDate: '2026-12-10',
+                exchangeRateSource: 'BNR_MANUAL',
+              },
+            ],
+          }),
+        })
+      );
+      expect(tamperedCreateRes.status).toBe(400);
+      expect(((await tamperedCreateRes.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.VALIDATION_ERROR
+      );
+
+      // Create draft with official ROSPIN project, supplierCui, description, and EUR line (server computes exact 49750 RON minor units)
       const createRes = await createExpense(
         new Request('http://localhost:3000/api/expenses', {
           method: 'POST',
@@ -115,7 +147,6 @@ describePg(
                 description: 'Componente antenă satelit',
                 documentType: DocumentType.INVOICE,
                 documentNumber: 'INV-EUR-1',
-                amountMinor: 1, // tampered client value must be ignored for foreign currency
                 originalCurrency: 'eur',
                 originalAmountMinor: 10_000,
                 exchangeRateMicros: 4_975_000,
@@ -353,7 +384,7 @@ describePg(
       // Cannot verify currency while DRAFT -> 409 CONFLICT
       const draftVerifyRes = await postVerifyCurrency(
         new Request(
-          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-currency`,
+          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-exchange-rate`,
           {
             method: 'POST',
             headers: finCluj.jsonHeaders(),
@@ -422,7 +453,7 @@ describePg(
       // Missing CSRF -> 403 CSRF_INVALID
       const noCsrfRes = await postVerifyCurrency(
         new Request(
-          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-currency`,
+          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-exchange-rate`,
           {
             method: 'POST',
             headers: finCluj.jsonHeaders(false),
@@ -439,7 +470,7 @@ describePg(
       // AC-3: Dual-role author with FINANCIAR role attempting self-verification -> 403 SELF_APPROVAL_FORBIDDEN
       const selfVerifyRes = await postVerifyCurrency(
         new Request(
-          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-currency`,
+          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-exchange-rate`,
           {
             method: 'POST',
             headers: dualAuth.jsonHeaders(),
@@ -456,7 +487,7 @@ describePg(
       // Cross-branch FINANCIAR -> 404 RESOURCE_NOT_FOUND
       const crossBranchRes = await postVerifyCurrency(
         new Request(
-          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-currency`,
+          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-exchange-rate`,
           {
             method: 'POST',
             headers: bucFinAuth.jsonHeaders(),
@@ -470,7 +501,7 @@ describePg(
       // Coordinator (non-FINANCIAR) -> 403 FORBIDDEN
       const coordRes = await postVerifyCurrency(
         new Request(
-          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-currency`,
+          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-exchange-rate`,
           {
             method: 'POST',
             headers: coordCluj.jsonHeaders(),
@@ -487,7 +518,7 @@ describePg(
       // Verifying a RON-only line -> 409 CONFLICT
       const ronVerifyRes = await postVerifyCurrency(
         new Request(
-          `http://localhost:3000/api/expenses/${expId}/lines/${ronLineId}/verify-currency`,
+          `http://localhost:3000/api/expenses/${expId}/lines/${ronLineId}/verify-exchange-rate`,
           {
             method: 'POST',
             headers: finCluj.jsonHeaders(),
@@ -520,7 +551,7 @@ describePg(
       const [verA, verB] = await Promise.all([
         postVerifyCurrency(
           new Request(
-            `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-currency`,
+            `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-exchange-rate`,
             {
               method: 'POST',
               headers: finCluj.jsonHeaders(),
@@ -531,7 +562,7 @@ describePg(
         ),
         postVerifyCurrency(
           new Request(
-            `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-currency`,
+            `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-exchange-rate`,
             {
               method: 'POST',
               headers: finCluj.jsonHeaders(),
@@ -617,7 +648,7 @@ describePg(
       // PAID is terminal: verify-currency returns 409 CONFLICT
       const paidVerifyRes = await postVerifyCurrency(
         new Request(
-          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-currency`,
+          `http://localhost:3000/api/expenses/${expId}/lines/${eurLineId}/verify-exchange-rate`,
           {
             method: 'POST',
             headers: finCluj.jsonHeaders(),
@@ -716,7 +747,7 @@ describePg(
 
       const verRes = await postVerifyCurrency(
         new Request(
-          `http://localhost:3000/api/expenses/${expId}/lines/${staleLineId}/verify-currency`,
+          `http://localhost:3000/api/expenses/${expId}/lines/${staleLineId}/verify-exchange-rate`,
           {
             method: 'POST',
             headers: fin.jsonHeaders(),
@@ -895,6 +926,91 @@ describePg(
           )
         ).status
       ).toBe(200);
+
+      // E01 privacy guard: restricted original extraction MUST NOT leak BENEFICIARY_CUI to non-Finance viewers
+      await client.attachment.update({
+        where: { id: attId },
+        data: {
+          sha256: 'a'.repeat(64),
+          sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+          redactedStorageKey: null,
+          redactedSha256: null,
+          redactionVerifiedAt: null,
+        },
+      });
+      const coordRestrictedRes = await getRevisions(
+        new Request(`http://localhost:3000/api/expenses/${expId}/revisions`, {
+          headers: { cookie: coord.cookie },
+        }),
+        { params: Promise.resolve({ id: expId }) }
+      );
+      const coordRestrictedBody = (await coordRestrictedRes.json()) as {
+        checklist: Array<{ code: string; level: string; passed: boolean }>;
+      };
+      expect(coordRestrictedBody.checklist.some((item) => item.code === 'BENEFICIARY_CUI')).toBe(
+        false
+      );
+    });
+
+    it('enforces E08 CSRF-before-auth on verify-exchange-rate and rejects tampered amountMinor on foreign PATCH', async () => {
+      // Unauthenticated POST without CSRF must fail with 403 CSRF_INVALID (E08)
+      const noCsrfRes = await postVerifyCurrency(
+        new Request('http://localhost:3000/api/expenses/exp-x/lines/line-x/verify-exchange-rate', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
+          body: JSON.stringify({ version: 1 }),
+        }),
+        { params: Promise.resolve({ id: 'exp-x', lineId: 'line-x' }) }
+      );
+      expect(noCsrfRes.status).toBe(403);
+      expect(((await noCsrfRes.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.CSRF_INVALID
+      );
+
+      const vol = await loginAs(SEED_IDS.users.voluntarCluj);
+      const createRes = await createExpense(
+        new Request('http://localhost:3000/api/expenses', {
+          method: 'POST',
+          headers: vol.jsonHeaders(),
+          body: JSON.stringify({
+            project: 'ROSPIN_SAT_1',
+            lines: [
+              {
+                date: '2026-12-10',
+                supplier: 'Cloud EUR SRL',
+                documentType: 'INVOICE',
+                documentNumber: 'EUR-TAMPER-1',
+                originalCurrency: 'EUR',
+                originalAmountMinor: 10_000,
+                exchangeRateMicros: 4_975_000,
+                exchangeRateDate: '2026-12-10',
+                exchangeRateSource: 'BNR_MANUAL',
+              },
+            ],
+          }),
+        })
+      );
+      expect(createRes.status).toBe(201);
+      const created = ((await createRes.json()) as { expense: ExpenseDto }).expense;
+      createdExpenseIds.push(created.id);
+      const lineId = created.lines![0]!.id;
+
+      // Tampering with mismatched amountMinor on a foreign-currency line PATCH must fail 400
+      const tamperRes = await patchLine(
+        new Request(`http://localhost:3000/api/expenses/${created.id}/lines/${lineId}`, {
+          method: 'PATCH',
+          headers: vol.jsonHeaders(),
+          body: JSON.stringify({
+            version: created.version,
+            amountMinor: 12_345,
+          }),
+        }),
+        { params: Promise.resolve({ id: created.id, lineId }) }
+      );
+      expect(tamperRes.status).toBe(400);
+      expect(((await tamperRes.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.VALIDATION_ERROR
+      );
     });
   }
 );

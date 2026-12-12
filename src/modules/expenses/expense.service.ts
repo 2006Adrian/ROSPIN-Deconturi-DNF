@@ -198,6 +198,11 @@ function resolveUpdatedLineFields(
   }
 
   const mergedForeign: DraftExpenseLineInput = {
+    ...(presentKeys.has('amountMinor') &&
+    input.amountMinor !== undefined &&
+    input.amountMinor !== null
+      ? { amountMinor: input.amountMinor }
+      : {}),
     originalCurrency: nextCurrency,
     originalAmountMinor: presentKeys.has('originalAmountMinor')
       ? input.originalAmountMinor
@@ -974,6 +979,27 @@ export class ExpenseService {
           409,
           ERROR_CODES.CONFLICT,
           'Linia nu conține o conversie valutară străină completă de verificat.'
+        );
+      }
+
+      let expectedRonMinor: number;
+      try {
+        expectedRonMinor = convertForeignMinorToRonMinor(
+          targetLine.originalAmountMinor,
+          targetLine.exchangeRateMicros
+        );
+      } catch {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Conversia valutară persistată este inconsistentă și necesită corectare înainte de verificare.'
+        );
+      }
+      if (targetLine.amountMinor !== expectedRonMinor) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Suma în RON a liniei nu corespunde conversiei deterministe și nu poate fi verificată.'
         );
       }
 

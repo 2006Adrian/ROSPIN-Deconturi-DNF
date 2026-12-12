@@ -10,7 +10,12 @@
  * using the same shared E01 predicate as defense-in-depth (e.g., seeded fixtures or Finance escalations).
  */
 
-import type { AttachmentSensitivityStatus, Branch, DocumentType } from '@prisma/client';
+import type {
+  AttachmentAutoRedactionStatus,
+  AttachmentSensitivityStatus,
+  Branch,
+  DocumentType,
+} from '@prisma/client';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
 import { assertNoForbiddenIbanInFreeText } from '@/shared/privacy/iban-detector';
 import {
@@ -30,6 +35,7 @@ export interface PersistedAttachmentForSubmit {
   readonly sensitivityStatus: AttachmentSensitivityStatus;
   readonly redactedStorageKey?: string | null;
   readonly redactionVerifiedAt?: Date | null;
+  readonly autoRedactionStatus?: AttachmentAutoRedactionStatus;
 }
 
 export interface PersistedLineForSubmit {
@@ -198,9 +204,28 @@ export function buildSubmitSnapshot(expense: PersistedExpenseForSubmit) {
       id: line.id,
       date: line.date ? line.date.toISOString().slice(0, 10) : null,
       supplier: line.supplier,
+      ...(line.supplierCui !== undefined ? { supplierCui: line.supplierCui } : {}),
+      ...(line.description !== undefined ? { description: line.description } : {}),
       documentType: line.documentType,
       documentNumber: line.documentNumber,
       amountMinor: line.amountMinor,
+      ...(line.originalCurrency !== undefined ? { originalCurrency: line.originalCurrency } : {}),
+      ...(line.originalAmountMinor !== undefined
+        ? { originalAmountMinor: line.originalAmountMinor }
+        : {}),
+      ...(line.exchangeRateMicros !== undefined
+        ? { exchangeRateMicros: line.exchangeRateMicros }
+        : {}),
+      ...(line.exchangeRateDate !== undefined
+        ? {
+            exchangeRateDate: line.exchangeRateDate
+              ? line.exchangeRateDate.toISOString().slice(0, 10)
+              : null,
+          }
+        : {}),
+      ...(line.exchangeRateSource !== undefined
+        ? { exchangeRateSource: line.exchangeRateSource }
+        : {}),
       attachments: line.attachments.map((att) => ({
         id: att.id,
         mimeType: att.mimeType,
@@ -208,6 +233,9 @@ export function buildSubmitSnapshot(expense: PersistedExpenseForSubmit) {
         sensitivityStatus: att.sensitivityStatus,
         redactedStorageKey: att.redactedStorageKey ?? null,
         redactionVerifiedAt: att.redactionVerifiedAt ?? null,
+        ...(att.autoRedactionStatus !== undefined
+          ? { autoRedactionStatus: att.autoRedactionStatus }
+          : {}),
       })),
     })),
   };

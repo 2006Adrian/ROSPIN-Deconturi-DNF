@@ -1,6 +1,14 @@
-import { ExpenseStatus, ReceiptExtractionStatus, type Prisma } from '@prisma/client';
+import {
+  AttachmentAutoRedactionStatus,
+  AttachmentSensitivityStatus,
+  ExpenseStatus,
+  ReceiptExtractionStatus,
+  Role,
+  type Prisma,
+} from '@prisma/client';
 import type { z } from 'zod';
 import { prisma } from '@/infrastructure/db/prisma';
+import { canAccessBranchForRole } from '@/modules/auth/branch-scope';
 import { assertCanViewExpense, getVisibleExpenseBranches } from '@/modules/auth/rbac';
 import type { AuthenticatedViewer } from '@/modules/auth/types';
 import {
@@ -13,7 +21,10 @@ import { getBucharestMonthBounds } from '@/modules/reporting/export/bucharest-ti
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
 import { getFeatureFlags } from '@/shared/contracts/feature-flags';
 import { toExpenseDto } from '@/shared/dto/expense-dto';
-import { isAttachmentReadyForCoordinatorReview } from '@/shared/privacy/attachment-e01';
+import {
+  hasVerifiedRedactedCopy,
+  isAttachmentReadyForCoordinatorReview,
+} from '@/shared/privacy/attachment-e01';
 import { ReceiptExtractionSuggestionsSchema } from '@/shared/validation/g1-schemas';
 import {
   type ExpenseQueueQuerySchema,
@@ -186,6 +197,7 @@ export async function listExpenseRevisions(
     lines.reduce((sum, line) => sum + (line.amountMinor ?? 0), 0) === expense.totalMinor;
   const uniqueHashes = new Set(hashes).size === hashes.length;
 
+  const isScopedFinance = canAccessBranchForRole(viewer, Role.FINANCIAR, expense.branch);
   const extractedBeneficiaryCuis: string[] = [];
   if (extractions.length > 0) {
     const byAttachment = new Map<string, typeof extractions>();
@@ -197,10 +209,32 @@ export async function listExpenseRevisions(
     for (const att of attachments) {
       const rows = byAttachment.get(att.id);
       if (!rows || rows.length === 0) continue;
+
+      // E01 privacy gate: non-FINANCIAR viewers MUST NEVER derive checklist signals from
+      // restricted/unclassified original OCR extractions — only from STANDARD or verified redacted copies.
+      const allowedHashes = new Set<string>();
+      const hasVerifiedRedaction = hasVerifiedRedactedCopy(att);
+      const isSafeStandard =
+        att.sensitivityStatus === AttachmentSensitivityStatus.STANDARD &&
+        att.autoRedactionStatus !== AttachmentAutoRedactionStatus.FAILED;
+
+      if (isScopedFinance) {
+        if (att.sha256) allowedHashes.add(att.sha256);
+        if (att.redactedSha256) allowedHashes.add(att.redactedSha256);
+      } else if (isSafeStandard) {
+        if (att.sha256) allowedHashes.add(att.sha256);
+      } else if (hasVerifiedRedaction && att.redactedSha256) {
+        allowedHashes.add(att.redactedSha256);
+      } else {
+        continue;
+      }
+
       const matched =
-        att.sha256 || att.redactedSha256
-          ? rows.find((r) => r.contentHash === att.sha256 || r.contentHash === att.redactedSha256)
-          : rows[0];
+        allowedHashes.size > 0
+          ? rows.find((r) => allowedHashes.has(r.contentHash))
+          : isScopedFinance || isSafeStandard
+            ? rows[0]
+            : undefined;
       if (!matched) continue;
       const parsed = ReceiptExtractionSuggestionsSchema.safeParse(matched.suggestions);
       if (parsed.success && parsed.data.beneficiaryCui) {

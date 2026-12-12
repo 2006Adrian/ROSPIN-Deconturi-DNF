@@ -323,4 +323,27 @@ describe('G1-12 Foreign-Currency & Additive ROSPIN Fields Submission Validator',
       expect((err as AppError).code).toBe(ERROR_CODES.SENSITIVE_DATA_FORBIDDEN_IN_TEXT);
     }
   });
+
+  it('rejects submission (422 EXPENSE_INCOMPLETE) when an attachment has autoRedactionStatus FAILED without verified redaction', () => {
+    const base = makeCompletePersistedExpense();
+    expect(() =>
+      validateExpenseForSubmission({
+        ...base,
+        lines: [
+          {
+            ...base.lines[0]!,
+            attachments: [
+              {
+                ...base.lines[0]!.attachments[0]!,
+                sensitivityStatus: 'STANDARD',
+                autoRedactionStatus: 'FAILED',
+                redactedStorageKey: null,
+                redactionVerifiedAt: null,
+              },
+            ],
+          },
+        ],
+      })
+    ).toThrowError(AppError);
+  });
 });

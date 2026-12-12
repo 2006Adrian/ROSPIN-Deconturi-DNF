@@ -11,16 +11,15 @@ import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
 import {
   MAX_EXCHANGE_RATE_MICROS,
   MAX_LINE_AMOUNT_MINOR,
+  convertForeignAmountToRonMinor,
   sumExpenseLinesMinor,
 } from '@/shared/validation/expense-schemas';
 
 const DECIMAL_MONEY_RE = /^\d+(?:[.,]\d{1,2})?$/;
-const MICROS_SCALE = 1_000_000n;
-const HALF_UP_OFFSET = 500_000n;
 
 /**
  * Converts an integer foreign-currency minor amount into integer RON minor units (bani)
- * using exact `BigInt` half-up rounding (`(amount * rateMicros + 500_000n) / 1_000_000n`).
+ * using the single shared `BigInt` half-up rounding helper from `@/shared/validation/expense-schemas`.
  * Never uses floating-point arithmetic and enforces PostgreSQL INT4-safe line bounds.
  */
 export function convertForeignMinorToRonMinor(
@@ -53,10 +52,8 @@ export function convertForeignMinorToRonMinor(
     );
   }
 
-  const converted =
-    (BigInt(originalAmountMinor) * BigInt(exchangeRateMicros) + HALF_UP_OFFSET) / MICROS_SCALE;
-
-  if (converted <= 0n || converted > BigInt(MAX_LINE_AMOUNT_MINOR)) {
+  const converted = convertForeignAmountToRonMinor(originalAmountMinor, exchangeRateMicros);
+  if (converted === null || converted <= 0 || converted > MAX_LINE_AMOUNT_MINOR) {
     throw new AppError(
       400,
       ERROR_CODES.VALIDATION_ERROR,
@@ -64,7 +61,7 @@ export function convertForeignMinorToRonMinor(
     );
   }
 
-  return Number(converted);
+  return converted;
 }
 
 /**

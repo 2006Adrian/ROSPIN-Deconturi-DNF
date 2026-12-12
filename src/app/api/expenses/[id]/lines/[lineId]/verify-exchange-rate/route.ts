@@ -9,13 +9,14 @@ type RouteContext = {
 };
 
 /**
- * POST /api/expenses/:id/lines/:lineId/verify-currency
+ * POST /api/expenses/:id/lines/:lineId/verify-exchange-rate
  * Verifies a foreign-currency line conversion (`FINANCIAR` in branch scope, AC-3 no self-verification).
+ * Enforces E08 CSRF validation before session auth.
  */
 export async function POST(request: Request, context: RouteContext): Promise<NextResponse> {
   try {
-    const { viewer } = await requireAuth(request);
     requireCsrf(request);
+    const { viewer } = await requireAuth(request);
     const { id, lineId } = await context.params;
     const rawBody = await readJsonBody(request);
     const expense = await expenseService.verifyLineCurrency(viewer, id, lineId, rawBody);
