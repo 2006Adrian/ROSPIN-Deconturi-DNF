@@ -1,0 +1,2 @@
+# Shell scripts run inside Linux containers: CRLF breaks the shebang, so always check out LF.
+*.sh text eol=lf
