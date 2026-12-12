@@ -6,7 +6,7 @@ Post-freeze modifications require a `CONTRACT_CHANGE` issue + ADR in `docs/decis
 ## Frozen TypeScript Contracts (`src/shared/contracts/`)
 
 1. **`errors.ts`** — `ERROR_CODES`, `AppError`, `toErrorResponse` (`E08`).
-2. **`projects.ts`** — `G0_DEMO_PROJECTS` static fictional catalog (`ROSDC`, `MASTERCLASS`, `ROSPIN_ACADEMY`), `isValidG0ProjectCode`. G0 uses string/code values in `Expense.project`; persistent `Project` table is additive in G1 (`#18`).
+2. **`projects.ts`** — `G0_DEMO_PROJECTS` static fictional catalog (`ROSDC`, `MASTERCLASS`, `ROSPIN_ACADEMY`), `isValidG0ProjectCode`. G0 uses string/code values in `Expense.project`; the persistent G1 `Project` table (`#18`) is seeded from this catalog.
 3. **`feature-flags.ts`** — `getFeatureFlags()`; all G1/G2 flags default `false` in G0.
 4. **`storage.ts`** — `StorageProvider` interface (`stage`, `finalize`, `read`, `delete`, `exists`, `cleanupOrphans`) implemented by DEV3 (`#10`) on private local storage outside `public/`. Generated PDFs stay in PostgreSQL `bytea` (`E10`).
 5. **`ocr.ts`** — `ReceiptExtractor`, `ReceiptExtractionResult`, `ReceiptExtractionV2`, `ExtractionEvidence` (advisory only; G1 `#21`).
@@ -29,3 +29,28 @@ Post-freeze modifications require a `CONTRACT_CHANGE` issue + ADR in `docs/decis
 - **`#8` (`dev2`)** owns `src/modules/expenses/**` AND the shared transactional `AuditService` (`src/modules/audit/**`).
 - **`#9` (`dev2`)** owns `src/modules/workflow/**` and consumes `#8` (`ExpenseService`, `validateExpenseForSubmission`, `AuditService`).
 - **`#10`, `#11`, `#12` (`dev3`)** consume `#8`'s `AuditService` directly (no dependency on `#9`).
+
+## G1 Additive Contracts (`#18` / `G1-01`, ADR-0001)
+
+Models in `prisma/schema.prisma`; manual SQL in `prisma/migrations/20261212120000_g1_additive_schema`. All flags stay `false` by default.
+
+| Model | Used by | Rule to respect |
+|---|---|---|
+| `Project` | `#19`, `#20` | `code` equals the `Expense.project` string. Deactivate, never delete. |
+| `ProjectBudget` | `#19` | Inclusive `DATE` periods; no overlap per project and branch (`E02`, database). Lock the `Project` row before insert or period change (ADR-0001). |
+| `BudgetEntry` | `#19`, `#20` | Append-only; corrections are new rows; `idempotencyKey` = operation + entity + version. |
+| `Advance` | `#20` | Own `AdvanceStatus`; `issuedMinor` and `issuedAt` are set together at `ISSUED`. |
+| `AdvanceSettlement` | `#20` | Unlink sets `unlinkedAt`, relink inserts a row (`E03`, database). Settled rows are never changed. |
+| `ReceiptExtraction` | `#21` | Write `suggestions` only through `toStoredReceiptSuggestions`; `errorCode` is a code, not a message. |
+| `DuplicateReview` | `#22` | Validate `signals` with `DuplicateSignalsSchema`; insert with `createMany({ skipDuplicates: true })`; read both sides of the pair. |
+
+- **`feature-flags.ts`** — `assertFeatureEnabled(flags)`: `403 FEATURE_DISABLED` unless every listed flag is `true`.
+- **`errors.ts`** — `G1_ERROR_CODES`, `ApiErrorCode`.
+- **`ocr.ts`** — `ReceiptExtractionSuggestions`. `engineVersion` must also identify the OCR model and the configuration, because it is part of the cache key. An abandoned `PENDING` row is recognised by an old `updatedAt` and is retried in place.
+- **`duplicates.ts`** — `DuplicateSignal`: codes, field names and distances, never values of a document.
+- **`src/shared/validation/g1-schemas.ts`** — `ReceiptExtractionSuggestionsSchema`, `DuplicateSignalsSchema`, `ResolveDuplicateReviewInputSchema`.
+- **`src/infrastructure/db/constraint-errors.ts`** — `mapG1ConstraintError`.
+
+**Duplicate re-evaluation.** `inputFingerprint` is the SHA-256 of the normalized inputs of both attachments. If it or `ruleVersion` differs from the fresh value, set `supersededAt` on the current row and insert a new one in the same transaction.
+
+**Privacy of pairs.** A row may connect two authors or branches. A viewer may learn of it (including through a count) only when they may read both attachments' expenses; a `VOLUNTAR` only when they own both.
