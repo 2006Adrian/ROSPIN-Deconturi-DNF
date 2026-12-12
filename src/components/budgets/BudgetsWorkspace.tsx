@@ -1,12 +1,7 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
-import {
-  defaultVolunteerApiClient,
-  getVolunteerMessages,
-  type SupportedLocale,
-  type ViewerSessionDto,
-} from '@/lib/client';
+import { useId, useState } from 'react';
+import { getVolunteerMessages, type SupportedLocale, type ViewerSessionDto } from '@/lib/client';
 import {
   budgetListUrl,
   defaultBudgetsApiClient,
@@ -17,12 +12,12 @@ import {
 import { budgetMessages } from '@/lib/client/budgets-i18n';
 import { LoadState } from '@/components/operations/ExpenseReadPanels';
 import { useOperationsRead } from '@/components/operations/useOperationsRead';
-import { AppShell } from '@/components/shared/AppShell';
 import { AllocationDialog } from './AllocationDialog';
 import { formatDay, manageableBudgetBranches, viewableBudgetBranches } from './budget-domain';
 import { BudgetFigures } from './BudgetFigures';
 import { BudgetLedger } from './BudgetLedger';
 import { ProjectRollup } from './ProjectRollup';
+import { ViewerPage } from './ViewerPage';
 import styles from './Budgets.module.css';
 
 const NO_FILTERS = { project: '', branch: '', from: '', to: '' };
@@ -279,52 +274,13 @@ export function BudgetDashboard({
   );
 }
 
+const clearCache = () => defaultBudgetsApiClient.clearClientCache();
+
 export function BudgetsWorkspace({ locale }: { readonly locale: SupportedLocale }) {
-  const t = budgetMessages(locale);
-  const [viewer, setViewer] = useState<ViewerSessionDto | null | undefined>();
-  const [error, setError] = useState<true>();
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let active = true;
-    void defaultVolunteerApiClient.getSession().then(
-      (value) => {
-        if (!active) return;
-        setViewer(value);
-        setError(undefined);
-      },
-      () => {
-        if (active) setError(true);
-      }
-    );
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
+  const { title, subtitle, noSession } = budgetMessages(locale);
   return (
-    <AppShell
-      locale={locale}
-      activePath="expense-detail"
-      currentPathSuffix="/budgets"
-      viewer={viewer ?? null}
-      onSignedOut={() => defaultBudgetsApiClient.clearClientCache()}
-    >
-      <div className="rospin-page-header">
-        <div>
-          <h1 className="rospin-h1">{t.title}</h1>
-          <p className="rospin-subtitle">{t.subtitle}</p>
-        </div>
-      </div>
-      {viewer ? (
-        <BudgetDashboard key={viewer.id} viewer={viewer} locale={locale} />
-      ) : viewer === null ? (
-        <p>{t.noSession}</p>
-      ) : (
-        <LoadState
-          locale={locale}
-          error={error}
-          retry={() => setAttempt((previous) => previous + 1)}
-        />
-      )}
-    </AppShell>
+    <ViewerPage {...{ locale, title, subtitle, noSession, clearCache }} path="/budgets">
+      {(viewer) => <BudgetDashboard viewer={viewer} locale={locale} />}
+    </ViewerPage>
   );
 }
