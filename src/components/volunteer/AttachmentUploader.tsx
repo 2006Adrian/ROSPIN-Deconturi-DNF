@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { RospinCuiReminder } from '@/components/shared/RospinCuiReminder';
 import {
   ClientApiError,
@@ -24,6 +24,7 @@ export interface AttachmentUploaderProps {
   readonly attachments: readonly ClientAttachmentDto[];
   readonly editable: boolean;
   readonly disabled?: boolean;
+  readonly receiptReview?: ReactNode;
   readonly onChanged: () => Promise<void> | void;
   readonly onConflict?: () => Promise<void> | void;
   readonly apiClient?: VolunteerApiClient;
@@ -46,6 +47,7 @@ export function AttachmentUploader({
   attachments,
   editable,
   disabled = false,
+  receiptReview,
   onChanged,
   onConflict,
   apiClient = defaultVolunteerApiClient,
@@ -292,6 +294,7 @@ export function AttachmentUploader({
           </div>
         </div>
       ) : null}
+      {!isBusy ? receiptReview : null}
     </div>
   );
 }

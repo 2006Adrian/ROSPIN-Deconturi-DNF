@@ -1,0 +1,47 @@
+.panel {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.dialog {
+  box-sizing: border-box;
+  width: min(36rem, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  border: 1px solid var(--rospin-line, #64748b);
+  border-radius: 0.75rem;
+  background: var(--rospin-surface, #171b22);
+  color: var(--rospin-text, #fff);
+  padding: clamp(0.75rem, 3vw, 1.5rem);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+
+.field {
+  display: grid;
+  min-width: 0;
+  gap: 0.3rem;
+}
+
+.field input,
+.field select,
+.field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.list {
+  list-style: disc;
+  padding-inline-start: 1.4rem;
+}

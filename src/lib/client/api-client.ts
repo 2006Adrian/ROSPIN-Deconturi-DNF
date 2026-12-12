@@ -10,6 +10,11 @@
  */
 
 import { ERROR_CODES } from '@/shared/contracts/errors';
+import type { ReceiptExtractionV2 } from '@/shared/contracts/ocr';
+import type {
+  DuplicateReviewDto,
+  DuplicateReviewListDto,
+} from '@/modules/duplicates/duplicate-review.service';
 import { buildAttachmentUploadFormData } from './iban-client';
 import type {
   ApiErrorEnvelope,
@@ -72,6 +77,12 @@ export interface VolunteerApiClient {
     input: UploadAttachmentInput
   ): Promise<{ attachment?: ClientAttachmentDto; expense?: VolunteerExpenseDto }>;
   deleteAttachment(attachmentId: string, version: number): Promise<void>;
+  extractReceipt(attachmentId: string): Promise<ReceiptExtractionV2>;
+  listDuplicateReviews(expenseId: string): Promise<DuplicateReviewListDto>;
+  resolveDuplicateReview(
+    reviewId: string,
+    decision: Pick<DuplicateReviewDto, 'version' | 'resolution'> & { reason: string }
+  ): Promise<{ review: DuplicateReviewDto }>;
   submitExpense(expenseId: string, version: number): Promise<VolunteerExpenseDto>;
 }
 
@@ -306,6 +317,27 @@ export function createVolunteerApiClient(
         return data;
       }
       return data?.expenses ?? [];
+    },
+
+    extractReceipt(attachmentId) {
+      return requestJson(`/api/attachments/${encodeURIComponent(attachmentId)}/extract`, {
+        method: 'POST',
+        requiresCsrf: true,
+      });
+    },
+
+    listDuplicateReviews(expenseId) {
+      return requestJson(`/api/expenses/${encodeURIComponent(expenseId)}/duplicate-reviews`, {
+        method: 'GET',
+      });
+    },
+
+    resolveDuplicateReview(reviewId, decision) {
+      return requestJson(`/api/duplicate-reviews/${encodeURIComponent(reviewId)}/resolve`, {
+        method: 'POST',
+        requiresCsrf: true,
+        body: decision,
+      });
     },
 
     async getExpense(id: string): Promise<VolunteerExpenseDto> {
