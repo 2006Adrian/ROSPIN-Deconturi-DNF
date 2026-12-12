@@ -686,5 +686,142 @@ describePg(
       });
       expect(audits).toHaveLength(0);
     });
+
+    it('exports additive Google Form and foreign-currency columns on XLSX ExpenseLines while preserving G0 CSV AC-2 headers and IBAN/formula safety', async () => {
+      vi.stubEnv('XLSX_EXPORT_ENABLED', 'true');
+      vi.stubEnv('ADVANCES_ENABLED', 'false');
+      vi.stubEnv('PROJECT_BUDGETS_ENABLED', 'false');
+      try {
+        const paidAt = new Date('2049-07-15T10:00:00Z');
+        const expenseId = await createPaidOrScopedExpense({
+          authorId: volClujUserId,
+          project: 'ROSPIN_SAT_1',
+          branch: Branch.CLUJ_NAPOCA,
+          status: ExpenseStatus.PAID,
+          totalMinor: 59750,
+          paidAt,
+        });
+
+        await client.expenseLine.createMany({
+          data: [
+            {
+              id: `test-xlsx-line-${randomUUID()}`,
+              expenseId,
+              date: new Date('2049-07-01T00:00:00Z'),
+              supplier: 'ESA Store GmbH',
+              supplierCui: '+DE123456789',
+              description: '=HYPERLINK("http://evil.example")',
+              documentType: DocumentType.INVOICE,
+              documentNumber: 'INV-49-1',
+              amountMinor: 49750,
+              originalCurrency: 'EUR',
+              originalAmountMinor: 10000,
+              exchangeRateMicros: 4_975_000,
+              exchangeRateDate: new Date('2049-07-01T00:00:00Z'),
+              exchangeRateSource: 'BNR',
+              createdAt: new Date('2049-07-01T00:00:00Z'),
+            },
+            {
+              id: `test-xlsx-line-${randomUUID()}`,
+              expenseId,
+              date: new Date('2049-07-02T00:00:00Z'),
+              supplier: 'Papetărie Științifică SRL',
+              supplierCui: null,
+              description: `Notă cu IBAN accidental ${TEST_IBAN}`,
+              documentType: DocumentType.FISCAL_RECEIPT,
+              documentNumber: 'BF-49-2',
+              amountMinor: 10000,
+              createdAt: new Date('2049-07-01T00:01:00Z'),
+            },
+          ],
+        });
+
+        const finCluj = await loginAs(finClujUserId);
+        const xlsxRes = await getReportsExport(
+          new Request(
+            'http://localhost:3000/api/reports/export?month=2049-07&project=ROSPIN_SAT_1&format=xlsx',
+            { headers: { cookie: finCluj.cookie } }
+          )
+        );
+        expect(xlsxRes.status).toBe(200);
+        expect(xlsxRes.headers.get('cache-control')).toContain('no-store');
+
+        const workbook = read(await xlsxRes.arrayBuffer(), { cellNF: true });
+        expect(workbook.SheetNames).toEqual(['Expenses', 'ExpenseLines', 'Definitions']);
+
+        const lineSheet = workbook.Sheets.ExpenseLines!;
+        const lineRows = utils.sheet_to_json(lineSheet, { header: 1 }) as unknown[][];
+        expect(lineRows[0]).toEqual([
+          'expenseId',
+          'documentDate',
+          'supplier',
+          'documentType',
+          'documentNumber',
+          'amountRon',
+          'supplierCui',
+          'description',
+          'originalCurrency',
+          'originalAmount',
+          'exchangeRate',
+          'exchangeRateDate',
+        ]);
+
+        // Row 1 (foreign currency + formula neutralization)
+        expect(lineRows[1]).toEqual([
+          expenseId,
+          '2049-07-01',
+          'ESA Store GmbH',
+          'INVOICE',
+          'INV-49-1',
+          497.5,
+          "'+DE123456789",
+          '\'=HYPERLINK("http://evil.example")',
+          'EUR',
+          100,
+          4.975,
+          '2049-07-01',
+        ]);
+        expect(lineSheet.G2).toMatchObject({ t: 's', v: "'+DE123456789" });
+        expect(lineSheet.G2!.f).toBeUndefined();
+        expect(lineSheet.H2).toMatchObject({ t: 's', v: '\'=HYPERLINK("http://evil.example")' });
+        expect(lineSheet.H2!.f).toBeUndefined();
+        expect(lineSheet.J2).toMatchObject({ t: 'n', v: 100, w: '100.00', z: '0.00' });
+        expect(lineSheet.K2).toMatchObject({ t: 'n', v: 4.975, w: '4.9750', z: '0.0000' });
+
+        // Row 2 (RON-only + IBAN scrubbed from description)
+        expect(lineRows[2]).toEqual([
+          expenseId,
+          '2049-07-02',
+          'Papetărie Științifică SRL',
+          'FISCAL_RECEIPT',
+          'BF-49-2',
+          100,
+          '',
+          '',
+          '',
+          undefined,
+          undefined,
+          '',
+        ]);
+        expect(JSON.stringify(lineRows)).not.toContain(TEST_IBAN);
+
+        // Default G0 CSV format keeps exact AC-2 summary columns and Europe/Bucharest paidAt
+        const csvRes = await getReportsExport(
+          new Request(
+            'http://localhost:3000/api/reports/export?month=2049-07&project=ROSPIN_SAT_1',
+            { headers: { cookie: finCluj.cookie } }
+          )
+        );
+        expect(csvRes.status).toBe(200);
+        const csvText = await csvRes.text();
+        const csvLines = csvText.trimEnd().split('\r\n');
+        expect(csvLines[0]).toBe('expenseId,project,branch,authorName,paidAt,totalRon,status');
+        expect(csvLines[1]).toContain(`${expenseId},ROSPIN_SAT_1,CLUJ_NAPOCA,`);
+        expect(csvLines[1]).toContain('2049-07-15T13:00:00+03:00,597.50,PAID');
+        expect(csvText).not.toContain(TEST_IBAN);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
   }
 );

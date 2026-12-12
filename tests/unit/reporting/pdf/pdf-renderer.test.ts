@@ -9,9 +9,12 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   BUNDLED_FONT_FILES,
+  ROSPIN_LEGAL_IDENTITY,
   ROMANIAN_REQUIRED_CHARS,
+  TEMPLATE_VERSION,
   findMissingFontGlyphs,
   formatDocumentNumber,
+  formatExchangeRateMicros,
   loadBundledPdfFonts,
   parseDownloadDocumentQuery,
   parseGenerateDocumentInput,
@@ -102,9 +105,11 @@ describe('G0-06 PDF Fonts, Numbering, Renderer, Redaction & Watermark (E05, E07,
     expect(() => formatDocumentNumber(-5, ts)).toThrow();
   });
 
-  it('renders full & redacted PDFs with extracted Romanian diacritics, AC-1 amounts, provisional label, and strict IBAN isolation', async () => {
+  it('renders full & redacted PDFs with extracted Romanian diacritics, AC-1 amounts, ROSPIN legal identity, v1 template, and strict IBAN isolation', async () => {
     const rendered = await renderExpensePdfPair(buildSampleRenderInput());
 
+    expect(rendered.templateVersion).toBe(TEMPLATE_VERSION);
+    expect(rendered.templateVersion).toBe('v1-rospin-hackathon');
     expect(rendered.fullPdfBytes.byteLength).toBeGreaterThan(1000);
     expect(rendered.redactedPdfBytes.byteLength).toBeGreaterThan(1000);
     expect(rendered.fullSha256).toMatch(/^[a-f0-9]{64}$/);
@@ -120,15 +125,24 @@ describe('G0-06 PDF Fonts, Numbering, Renderer, Redaction & Watermark (E05, E07,
       expect(redactedExtracted.text).toContain(ch);
     }
 
-    // Provisional notice (#33 / BP-01), numbering, and integer-derived RON amounts
+    // Official ROSPIN legal identity (BP-01 / BP-06), clean v1 template, numbering, signatures, and integer RON amounts
     for (const text of [fullExtracted.text, redactedExtracted.text]) {
-      expect(text).toContain('ȘABLON PROVIZORIU');
+      expect(text).toContain(ROSPIN_LEGAL_IDENTITY);
+      expect(text).toContain('Asociația Romanian Space Initiative');
+      expect(text).toContain('CIF/CUI 45667935');
+      expect(text).toContain('v1-rospin-hackathon');
+      expect(text).not.toContain('ȘABLON PROVIZORIU');
+      expect(text).not.toContain('v0-provisional-bp01');
+      expect(text).not.toContain('BP-01');
       expect(text).toContain('DEC-2026-000001');
       expect(text).toContain('PRE_PAYMENT');
       expect(text).toContain('45.50 RON');
       expect(text).toContain('104.50 RON');
       expect(text).toContain('150.00 RON');
       expect(text).toContain('Papetărie Românească SRL — Iași');
+      expect(text).toContain('Solicitant (Voluntar)');
+      expect(text).toContain('Aprobat (Coordonator Filială)');
+      expect(text).toContain('Verificat / Plată (Financiar)');
     }
 
     // Full variant contains full IBAN; Redacted variant contains ONLY masked IBAN and ZERO raw IBAN
@@ -139,10 +153,76 @@ describe('G0-06 PDF Fonts, Numbering, Renderer, Redaction & Watermark (E05, E07,
     expect(Buffer.from(rendered.redactedPdfBytes).toString('latin1')).not.toContain(DEMO_IBAN);
   });
 
+  it('formats exchangeRateMicros deterministically and renders additive Google Form & foreign-currency fields cleanly', async () => {
+    expect(formatExchangeRateMicros(4_975_000)).toBe('4.9750');
+    expect(formatExchangeRateMicros(4_975_321)).toBe('4.975321');
+    expect(formatExchangeRateMicros(5_000_000)).toBe('5.0000');
+    expect(() => formatExchangeRateMicros(0)).toThrow();
+    expect(() => formatExchangeRateMicros(-100)).toThrow();
+    expect(() => formatExchangeRateMicros(4.975)).toThrow();
+
+    const rendered = await renderExpensePdfPair(
+      buildSampleRenderInput({
+        project: 'ROSPIN_SAT_1',
+        totalMinor: 59750,
+        lines: [
+          {
+            date: new Date('2026-12-10T00:00:00.000Z'),
+            supplier: 'ESA Store GmbH',
+            supplierCui: 'DE123456789',
+            description: 'Componente telemetrie ROSPIN-SAT-1 — șuruburi și cabluri',
+            documentType: DocumentType.INVOICE,
+            documentNumber: 'INV-2026-42',
+            amountMinor: 49750,
+            originalCurrency: 'EUR',
+            originalAmountMinor: 10000,
+            exchangeRateMicros: 4_975_000,
+            exchangeRateDate: new Date('2026-12-10T00:00:00.000Z'),
+            exchangeRateSource: 'BNR',
+          },
+          {
+            date: new Date('2026-12-11T00:00:00.000Z'),
+            supplier: 'Papetărie Românească SRL',
+            supplierCui: 'RO12345678',
+            description: `Detaliu cu IBAN accidental ${DEMO_IBAN} în text`,
+            documentType: DocumentType.FISCAL_RECEIPT,
+            documentNumber: 'BF-999',
+            amountMinor: 10000,
+          },
+        ],
+      })
+    );
+
+    const fullCompact = (await extractPdfText(rendered.fullPdfBytes)).text.replace(/\s+/g, ' ');
+    const redactedExtracted = await extractPdfText(rendered.redactedPdfBytes);
+    const redactedCompact = redactedExtracted.text.replace(/\s+/g, ' ');
+
+    for (const compact of [fullCompact, redactedCompact]) {
+      expect(compact).toContain('ROSPIN-SAT-1 (ROSPIN_SAT_1)');
+      expect(compact).toContain('CUI/CIF: DE123456789');
+      expect(compact).toContain('CUI/CIF: RO12345678');
+      expect(compact).toContain(
+        'Descriere: Componente telemetrie ROSPIN-SAT-1 — șuruburi și cabluri'
+      );
+      expect(compact).toContain('Sumă valută: 100.00 EUR');
+      expect(compact).toContain('Curs: 4.9750 RON/EUR');
+      expect(compact).toContain('Data curs: 2026-12-10');
+      expect(compact).toContain('Sursă: BNR');
+      expect(compact).toContain('497.50 RON');
+      expect(compact).toContain('597.50 RON');
+    }
+
+    expect(redactedCompact).not.toContain(DEMO_IBAN);
+    expect(redactedExtracted.decodedStreams).not.toContain(DEMO_IBAN);
+  });
+
   it('handles multi-page pagination cleanly for expenses with many lines', async () => {
     const manyLines = Array.from({ length: 42 }, (_, idx) => ({
       date: new Date('2026-12-10T00:00:00.000Z'),
       supplier: `Furnizor Lung cu Diacritice ${idx + 1} — Ștefan cel Mare și Împăratul Țării`,
+      supplierCui: idx % 2 === 0 ? `RO10000${idx}` : null,
+      description:
+        idx % 3 === 0 ? `Descriere detaliată linie ${idx + 1} pentru proiect ROSPIN-SAT-1` : null,
       documentType: DocumentType.RECEIPT,
       documentNumber: `CH-${idx + 1}`,
       amountMinor: 1000,
