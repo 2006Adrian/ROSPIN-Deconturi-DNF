@@ -47,7 +47,7 @@ export class Findings {
   ): void {
     const list = (this.evidence[field] ??= []);
     const snippet = toSnippet(text);
-    if (list.length < 10 && !list.some((e) => e.page === row.page && e.snippet === snippet)) {
+    if (list.length < 5 && !list.some((e) => e.page === row.page && e.snippet === snippet)) {
       list.push({ page: row.page, snippet, ruleId, confidence });
     }
   }

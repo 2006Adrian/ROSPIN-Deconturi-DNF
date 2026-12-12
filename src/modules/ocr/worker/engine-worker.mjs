@@ -15,6 +15,9 @@ import { decodeToGray, looksSideways, prepareForOcr, rotateGray, toPgm } from '.
 import { wordsToLines } from './layout.mjs';
 import { extractPageText, openPdf, rasterizePage } from './pdf.mjs';
 
+/** Nothing readable fits in fewer pixels. */
+const MIN_DIMENSION = 40;
+
 const { bytes, mimeType, ocrEnabled, tessdataDir, limits } = workerData;
 
 // Everything needed is on disk. Any attempt to download something is a bug.
@@ -100,6 +103,7 @@ async function ocrPage(gray) {
 async function readImage() {
   if (!ocrEnabled) throw new EngineError('OCR_DISABLED');
   const gray = decodeToGray(bytes, mimeType, limits.maxDecodedPixels);
+  if (Math.min(gray.width, gray.height) < MIN_DIMENSION) throw new EngineError('CORRUPT_FILE');
   return [{ page: 1, source: 'OCR', lines: await ocrPage(gray) }];
 }
 

@@ -46,7 +46,7 @@ const evidenceListSchema = z
       })
       .strict()
   )
-  .max(10)
+  .max(5)
   .optional();
 
 /** Validates extraction results, both fresh from the parser and read back from storage. */

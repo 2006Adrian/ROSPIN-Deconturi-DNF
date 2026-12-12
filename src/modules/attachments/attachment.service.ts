@@ -13,10 +13,12 @@
  */
 
 import {
+  type Attachment,
   AttachmentClassificationSource,
   AttachmentSensitivityStatus,
   ExpenseStatus,
   Role,
+  type Prisma,
   type PrismaClient,
 } from '@prisma/client';
 import { prisma } from '@/infrastructure/db/prisma';
@@ -65,6 +67,21 @@ export interface DownloadAttachmentResult {
   readonly mimeType: AllowedAttachmentMimeType;
   readonly originalName: string;
   readonly isRedacted: boolean;
+  /** Internal: identifies the exact stored file that was read. Never serialize it. */
+  readonly storageKey: string;
+  readonly expenseId: string;
+}
+
+export interface ReadableAttachmentFile {
+  readonly attachment: Pick<
+    Attachment,
+    'id' | 'expenseLineId' | 'mimeType' | 'originalName' | 'sensitivityStatus'
+  >;
+  readonly expenseId: string;
+  /** Immutable and unique per stored file, so the same key means the same content. */
+  readonly storageKey: string;
+  readonly isRedacted: boolean;
+  readonly isRestrictedOriginal: boolean;
 }
 
 function findAttachmentDtoOrThrow(expenseDto: ExpenseDto, attachmentId: string): AttachmentDto {
@@ -255,15 +272,16 @@ export class AttachmentService {
   }
 
   /**
-   * Downloads an attachment or its Finance-verified redacted copy while enforcing
-   * session + RBAC + E15 branch scope + E01 sensitivity access rules.
+   * Decides which stored file `viewer` may read, enforcing RBAC + E15 branch scope + E01
+   * sensitivity rules. Reads no file and writes no audit: use `download` to obtain the bytes.
    */
-  async download(
+  async resolveReadableFile(
     viewer: AuthenticatedViewer,
     attachmentId: string,
-    variant: AttachmentDownloadVariant
-  ): Promise<DownloadAttachmentResult> {
-    const attachment = await this.db.attachment.findUnique({
+    variant: AttachmentDownloadVariant,
+    client: PrismaClient | Prisma.TransactionClient = this.db
+  ): Promise<ReadableAttachmentFile> {
+    const attachment = await client.attachment.findUnique({
       where: { id: attachmentId },
       include: {
         expenseLine: {
@@ -293,7 +311,7 @@ export class AttachmentService {
 
     let targetStorageKey: string;
     let isRedacted = false;
-    let shouldAuditRestrictedAccess = false;
+    let isRestrictedOriginal = false;
 
     if (variant === 'redacted') {
       if (hasVerifiedRedaction && attachment.redactedStorageKey) {
@@ -316,7 +334,7 @@ export class AttachmentService {
         targetStorageKey = attachment.storageKey;
       } else if (isScopedFinance) {
         targetStorageKey = attachment.storageKey;
-        shouldAuditRestrictedAccess = true;
+        isRestrictedOriginal = true;
       } else {
         throw new AppError(
           403,
@@ -329,7 +347,7 @@ export class AttachmentService {
         targetStorageKey = attachment.storageKey;
       } else if (isScopedFinance) {
         targetStorageKey = attachment.storageKey;
-        shouldAuditRestrictedAccess = true;
+        isRestrictedOriginal = true;
       } else if (hasVerifiedRedaction && attachment.redactedStorageKey) {
         targetStorageKey = attachment.redactedStorageKey;
         isRedacted = true;
@@ -342,9 +360,30 @@ export class AttachmentService {
       }
     }
 
+    return {
+      attachment,
+      expenseId: expense.id,
+      storageKey: targetStorageKey,
+      isRedacted,
+      isRestrictedOriginal,
+    };
+  }
+
+  /**
+   * Downloads an attachment or its Finance-verified redacted copy while enforcing
+   * session + RBAC + E15 branch scope + E01 sensitivity access rules.
+   */
+  async download(
+    viewer: AuthenticatedViewer,
+    attachmentId: string,
+    variant: AttachmentDownloadVariant
+  ): Promise<DownloadAttachmentResult> {
+    const { attachment, expenseId, storageKey, isRedacted, isRestrictedOriginal } =
+      await this.resolveReadableFile(viewer, attachmentId, variant);
+
     let bytes: Buffer;
     try {
-      bytes = await this.storage.read(targetStorageKey);
+      bytes = await this.storage.read(storageKey);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
         throw new AppError(
@@ -356,7 +395,7 @@ export class AttachmentService {
       throw err;
     }
 
-    if (shouldAuditRestrictedAccess) {
+    if (isRestrictedOriginal) {
       await this.db.$transaction(async (tx) => {
         await this.audit.log(tx, {
           actorId: viewer.id,
@@ -364,7 +403,7 @@ export class AttachmentService {
           entity: 'Attachment',
           entityId: attachment.id,
           details: {
-            expenseId: expense.id,
+            expenseId,
             expenseLineId: attachment.expenseLineId,
             sensitivityStatus: attachment.sensitivityStatus,
             accessMode: 'ORIGINAL_FINANCE',
@@ -383,6 +422,8 @@ export class AttachmentService {
       mimeType: effectiveMimeType,
       originalName: attachment.originalName,
       isRedacted,
+      storageKey,
+      expenseId,
     };
   }
 

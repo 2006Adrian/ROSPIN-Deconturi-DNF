@@ -2,8 +2,8 @@
  * Failures of the OCR engine. All of them leave manual entry available, and none carries document
  * text or library messages.
  *
- * These codes are internal to the module: the API error contract (`src/shared/contracts/errors.ts`)
- * is frozen and has no OCR codes yet. `httpStatus` is the status the issue (#21) asks the route for.
+ * These codes are stored in `ReceiptExtraction.errorCode` and returned as `details.reason`. The API
+ * error code itself comes from the shared contract: see `toAppError` in `extraction.service.ts`.
  */
 
 const OCR_ERROR_STATUS = {

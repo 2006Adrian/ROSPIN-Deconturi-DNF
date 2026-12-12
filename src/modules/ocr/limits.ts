@@ -21,9 +21,23 @@ export const OCR_LIMITS = {
   rasterDpi: 250,
 } as const;
 
+/** Limits of the decoder used for visual comparison (#22); file size and worker count are shared. */
+export const DECODER_LIMITS = {
+  /** Later pages of a longer PDF are not decoded. */
+  maxPages: 10,
+  /** Pages are shrunk to this size, which is plenty for comparing them and cheap to hand over. */
+  maxOutputPixels: 1024 * 1024,
+  rasterDpi: 100,
+  /** Shorter than for OCR: one request may decode several documents. */
+  timeoutMs: 15_000,
+} as const;
+
 /** Bump the `pre` suffix whenever image preparation or layout reconstruction changes. */
 export const OCR_ENGINE_VERSION =
   'tesseract.js@7.0.0;tessdata_fast@87416418:ron+eng;pdfium@3.0.1;pre@1';
+
+/** Bump the `v` number whenever decoded pixels change: stored hashes are keyed by it. */
+export const RECEIPT_IMAGE_DECODER_VERSION = 'v1-jpegjs0.4.4-pngjs7.0.0-pdfium3.0.1';
 
 /** Bump whenever a parser rule changes: cached results are keyed by it. */
 export const RECEIPT_PARSER_VERSION = 'ro-receipt-parser@1.0.0';

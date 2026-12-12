@@ -2,8 +2,6 @@ import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import { EngineError } from './engine-error.mjs';
 
-const MIN_DIMENSION = 40;
-
 /** Reads the dimensions from the header, so oversized images are refused before any decoding. */
 export function readImageSize(bytes, mimeType) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -60,7 +58,7 @@ export function readJpegOrientation(bytes) {
 export function decodeToGray(bytes, mimeType, maxPixels) {
   const { width, height } = readImageSize(bytes, mimeType);
   if (width * height > maxPixels) throw new EngineError('IMAGE_TOO_LARGE');
-  if (width < MIN_DIMENSION || height < MIN_DIMENSION) throw new EngineError('CORRUPT_FILE');
+  if (width === 0 || height === 0) throw new EngineError('CORRUPT_FILE');
 
   let decoded;
   try {
@@ -167,6 +165,12 @@ function resizeGray(image, scale) {
     }
   }
   return { width, height, data: out };
+}
+
+/** Shrinks an image to a pixel budget; smaller images stay as they are. */
+export function shrinkGray(image, maxPixels) {
+  const pixels = image.width * image.height;
+  return pixels <= maxPixels ? image : resizeGray(image, Math.sqrt(maxPixels / pixels));
 }
 
 /** Divides by the local background so shadows and dim lighting do not hide text. */
