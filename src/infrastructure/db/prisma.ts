@@ -6,9 +6,8 @@ const globalForPrisma = globalThis as unknown as {
 
 export const prisma: PrismaClient =
   globalForPrisma.prisma ??
-  new PrismaClient({
-    log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
-  });
+  // Prisma's raw errors can contain entire PostgreSQL rows. Route handlers log safe error codes.
+  new PrismaClient();
 
 if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = prisma;

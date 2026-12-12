@@ -33,6 +33,8 @@ COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/src/shared/contracts ./src/shared/contracts
 COPY --from=builder /app/assets ./assets
 COPY --from=builder /app/scripts/smoke-pdf-fonts.mjs ./scripts/smoke-pdf-fonts.mjs
+COPY --from=builder /app/scripts/backup-reconcile-storage.ts ./scripts/backup-reconcile-storage.ts
+COPY --from=builder /app/src/infrastructure/storage/local-disk-storage.provider.ts ./src/infrastructure/storage/local-disk-storage.provider.ts
 COPY --from=builder /app/docker-entrypoint.sh ./docker-entrypoint.sh
 
 # Strip CRLF in case the script came from a Windows checkout made before .gitattributes existed.
