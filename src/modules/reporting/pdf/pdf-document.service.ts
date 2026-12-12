@@ -29,6 +29,7 @@ import {
   formatDocumentNumber,
   renderExpensePdfPair,
   stampVoidedWatermark,
+  type RenderExpenseAdvanceReconciliationInput,
   type RenderExpensePdfInput,
   type RenderedPdfPair,
   type VoidedWatermarkOptions,
@@ -317,6 +318,65 @@ export class PdfDocumentService {
       documentNumber = formatDocumentNumber(seqVal, generatedAt);
     }
 
+    // Load optional active/settled linked advance for P2 reconciliation breakdown (ADR-0005 §6).
+    // Remains undefined for ordinary G0/G2 expenses with no linked advance.
+    const activeSettlement = await this.db.advanceSettlement.findFirst({
+      where: {
+        expenseId: expense.id,
+        unlinkedAt: null,
+      },
+      select: {
+        advanceId: true,
+        issuedMinor: true,
+        justifiedMinor: true,
+        dueToVolunteerMinor: true,
+        dueToOrganizationMinor: true,
+        settledAt: true,
+        reconciliationTransactionDate: true,
+        reconciliationReference: true,
+        advance: {
+          select: {
+            issuedMinor: true,
+            issuedTransactionDate: true,
+            issuedReference: true,
+          },
+        },
+      },
+    });
+
+    let advanceReconciliation: RenderExpenseAdvanceReconciliationInput | undefined;
+    const resolvedIssuedMinor =
+      activeSettlement?.issuedMinor ?? activeSettlement?.advance.issuedMinor ?? null;
+    if (activeSettlement && resolvedIssuedMinor !== null) {
+      const isSettled = activeSettlement.settledAt !== null;
+      const grossExpenseMinor =
+        isSettled && activeSettlement.justifiedMinor !== null
+          ? activeSettlement.justifiedMinor
+          : expense.totalMinor;
+      const dueToVolunteerMinor =
+        isSettled && activeSettlement.dueToVolunteerMinor !== null
+          ? activeSettlement.dueToVolunteerMinor
+          : Math.max(grossExpenseMinor - resolvedIssuedMinor, 0);
+      const dueToOrganizationMinor =
+        isSettled && activeSettlement.dueToOrganizationMinor !== null
+          ? activeSettlement.dueToOrganizationMinor
+          : Math.max(resolvedIssuedMinor - grossExpenseMinor, 0);
+
+      advanceReconciliation = {
+        advanceId: activeSettlement.advanceId,
+        issuedMinor: resolvedIssuedMinor,
+        issuedTransactionDate: activeSettlement.advance.issuedTransactionDate,
+        issuedReference: activeSettlement.advance.issuedReference,
+        grossExpenseMinor,
+        dueToVolunteerMinor,
+        dueToOrganizationMinor,
+        isSettled,
+        settledAt: activeSettlement.settledAt,
+        reconciliationTransactionDate: activeSettlement.reconciliationTransactionDate,
+        reconciliationReference: activeSettlement.reconciliationReference,
+      };
+    }
+
     // 2. Render both full and redacted PDFs in memory BEFORE opening the DB transaction (E05 §6.4)
     const rendered = await this.renderPair({
       expenseId: expense.id,
@@ -352,6 +412,7 @@ export class PdfDocumentService {
         exchangeRateDate: line.exchangeRateDate,
         exchangeRateSource: line.exchangeRateSource,
       })),
+      ...(advanceReconciliation ? { advanceReconciliation } : {}),
     });
 
     // 3. Atomic DB persistence + AuditLog with row lock & re-verification (E05 §6.4, E14)

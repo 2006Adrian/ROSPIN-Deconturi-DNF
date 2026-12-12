@@ -1,7 +1,9 @@
 import {
+  AdvanceSettlementMode,
   AttachmentAutoRedactionStatus,
   AttachmentSensitivityStatus,
   ExpenseStatus,
+  FinancialMovementType,
   ReceiptExtractionStatus,
   Role,
   type Prisma,
@@ -9,7 +11,11 @@ import {
 import type { z } from 'zod';
 import { prisma } from '@/infrastructure/db/prisma';
 import { canAccessBranchForRole } from '@/modules/auth/branch-scope';
-import { assertCanViewExpense, getVisibleExpenseBranches } from '@/modules/auth/rbac';
+import {
+  assertCanViewExpense,
+  getVisibleAdvanceBranches,
+  getVisibleExpenseBranches,
+} from '@/modules/auth/rbac';
 import type { AuthenticatedViewer } from '@/modules/auth/types';
 import {
   EXPENSE_DETAIL_INCLUDE,
@@ -18,6 +24,7 @@ import {
 import { convertForeignMinorToRonMinor } from '@/modules/expenses/money';
 import { ExpenseRevisionSnapshotWithCurrencySchema } from '@/modules/expenses/schemas';
 import { getBucharestMonthBounds } from '@/modules/reporting/export/bucharest-time';
+import { getMonthCalendarBounds } from '@/modules/reporting/export/p2-reporting.service';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
 import { getFeatureFlags } from '@/shared/contracts/feature-flags';
 import { toExpenseDto } from '@/shared/dto/expense-dto';
@@ -289,12 +296,155 @@ export async function listExpenseRevisions(
   };
 }
 
+function advanceScope(viewer: AuthenticatedViewer): Prisma.AdvanceWhereInput {
+  const { ownOnly, scopedBranches } = getVisibleAdvanceBranches(viewer);
+  return ownOnly
+    ? { authorId: viewer.id }
+    : {
+        OR: [{ authorId: viewer.id }, { branch: { in: [...scopedBranches] } }],
+      };
+}
+
+function toSafeMinor(value: bigint, label: string): number {
+  if (value < BigInt(Number.MIN_SAFE_INTEGER) || value > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new RangeError(`Summary minor overflow in ${label}`);
+  }
+  return Number(value);
+}
+
+export interface ExpenseSummaryAdvanceMathInput {
+  readonly grossPaidMinor: number;
+  readonly expenseSettlements: ReadonlyArray<{
+    readonly justifiedMinor: number | null;
+    readonly dueToVolunteerMinor: number | null;
+    readonly dueToOrganizationMinor: number | null;
+  }>;
+  readonly fullReturnSettlements: ReadonlyArray<{
+    readonly issuedMinor: number | null;
+    readonly dueToOrganizationMinor: number | null;
+  }>;
+  readonly movements: ReadonlyArray<{
+    readonly movementType: FinancialMovementType;
+    readonly amountMinor: number;
+  }>;
+}
+
+export interface ExpenseSummaryAdvanceCashFlow {
+  readonly ordinaryPaidMinor: number;
+  readonly settledJustifiedMinor: number;
+  readonly paidToVolunteerAtSettlementMinor: number;
+  readonly returnedToOrganizationMinor: number;
+  readonly advanceIssuedMinor: number;
+  readonly additionalReimbursedMinor: number;
+  readonly surplusReturnedMinor: number;
+  readonly fullReturnedMinor: number;
+  readonly zeroDifferenceSettlementCount: number;
+  readonly fullReturnSettlementCount: number;
+  readonly netCashOutflowMinor: number;
+}
+
+export interface ExpenseSummaryAdvanceMathResult {
+  readonly grossPaidMinor: number;
+  readonly netReimbursedMinor: number;
+  readonly advanceCashFlow: ExpenseSummaryAdvanceCashFlow;
+}
+
+/**
+ * Computes exact integer cash-flow & reconciliation summary across Scenarios 1–4 without
+ * double counting advance issuance with gross justified expenditure (`ADR-0005` §4.4, §6).
+ */
+export function computeExpenseSummaryAdvanceMath(
+  input: ExpenseSummaryAdvanceMathInput
+): ExpenseSummaryAdvanceMathResult {
+  const grossPaid = BigInt(input.grossPaidMinor);
+  let settledJustified = 0n;
+  let settledDueToVolunteer = 0n;
+  let settledDueToOrganization = 0n;
+  let zeroDifferenceSettlementCount = 0;
+
+  for (const s of input.expenseSettlements) {
+    const justified = BigInt(s.justifiedMinor ?? 0);
+    const toVol = BigInt(s.dueToVolunteerMinor ?? 0);
+    const toOrg = BigInt(s.dueToOrganizationMinor ?? 0);
+    settledJustified += justified;
+    settledDueToVolunteer += toVol;
+    settledDueToOrganization += toOrg;
+    if (toVol === 0n && toOrg === 0n) {
+      zeroDifferenceSettlementCount += 1;
+    }
+  }
+
+  let fullReturnSettlement = 0n;
+  for (const s of input.fullReturnSettlements) {
+    fullReturnSettlement += BigInt(s.dueToOrganizationMinor ?? s.issuedMinor ?? 0);
+  }
+  const fullReturnSettlementCount = input.fullReturnSettlements.length;
+
+  const ordinaryPaid = grossPaid - settledJustified;
+  const paidToVolunteerAtSettlement = ordinaryPaid + settledDueToVolunteer;
+  const returnedToOrganization = settledDueToOrganization + fullReturnSettlement;
+  const netReimbursed = paidToVolunteerAtSettlement - returnedToOrganization;
+
+  let advanceIssued = 0n;
+  let additionalReimbursed = 0n;
+  let surplusReturned = 0n;
+  let fullReturned = 0n;
+  for (const m of input.movements) {
+    const amount = BigInt(m.amountMinor);
+    switch (m.movementType) {
+      case FinancialMovementType.ADVANCE_ISSUED:
+        advanceIssued += amount;
+        break;
+      case FinancialMovementType.ADVANCE_ADDITIONAL_REIMBURSEMENT:
+        additionalReimbursed += amount;
+        break;
+      case FinancialMovementType.ADVANCE_SURPLUS_RETURN:
+        surplusReturned += amount;
+        break;
+      case FinancialMovementType.ADVANCE_FULL_RETURN:
+        fullReturned += amount;
+        break;
+    }
+  }
+
+  const netCashOutflow =
+    ordinaryPaid + advanceIssued + additionalReimbursed - surplusReturned - fullReturned;
+
+  return {
+    grossPaidMinor: input.grossPaidMinor,
+    netReimbursedMinor: toSafeMinor(netReimbursed, 'netReimbursedMinor'),
+    advanceCashFlow: {
+      ordinaryPaidMinor: toSafeMinor(ordinaryPaid, 'ordinaryPaidMinor'),
+      settledJustifiedMinor: toSafeMinor(settledJustified, 'settledJustifiedMinor'),
+      paidToVolunteerAtSettlementMinor: toSafeMinor(
+        paidToVolunteerAtSettlement,
+        'paidToVolunteerAtSettlementMinor'
+      ),
+      returnedToOrganizationMinor: toSafeMinor(
+        returnedToOrganization,
+        'returnedToOrganizationMinor'
+      ),
+      advanceIssuedMinor: toSafeMinor(advanceIssued, 'advanceIssuedMinor'),
+      additionalReimbursedMinor: toSafeMinor(additionalReimbursed, 'additionalReimbursedMinor'),
+      surplusReturnedMinor: toSafeMinor(surplusReturned, 'surplusReturnedMinor'),
+      fullReturnedMinor: toSafeMinor(fullReturned, 'fullReturnedMinor'),
+      zeroDifferenceSettlementCount,
+      fullReturnSettlementCount,
+      netCashOutflowMinor: toSafeMinor(netCashOutflow, 'netCashOutflowMinor'),
+    },
+  };
+}
+
 export async function expenseSummary(
   viewer: AuthenticatedViewer,
   query: z.output<typeof ReportSummaryQuerySchema>
 ) {
   const period = query.month ? getBucharestMonthBounds(query.month) : null;
   const bounds = period ? { gte: period.startUtc, lt: period.endExclusiveUtc } : null;
+  const dateBounds = query.month ? getMonthCalendarBounds(query.month) : null;
+  const datePeriod = dateBounds
+    ? { gte: dateBounds.monthStartDate, lt: dateBounds.nextMonthDate }
+    : null;
   const where: Prisma.ExpenseWhereInput = {
     AND: [
       scope(viewer),
@@ -311,6 +461,8 @@ export async function expenseSummary(
         : []),
     ],
   };
+  const advancesEnabled = getFeatureFlags().ADVANCES_ENABLED;
+
   return prisma.$transaction(
     async (tx) => {
       const groups = await tx.expense.groupBy({
@@ -321,27 +473,85 @@ export async function expenseSummary(
       });
       const grossPaidMinor =
         groups.find((group) => group.status === ExpenseStatus.PAID)?._sum.totalMinor ?? 0;
-      let netReimbursedMinor = grossPaidMinor;
-      if (getFeatureFlags().ADVANCES_ENABLED) {
-        const adjustments = await tx.advanceSettlement.aggregate({
+
+      if (!advancesEnabled) {
+        return {
+          statuses: groups.map((group) => ({
+            status: group.status,
+            count: group._count._all,
+            totalMinor: group._sum.totalMinor ?? 0,
+          })),
+          grossPaidMinor,
+          netReimbursedMinor: grossPaidMinor,
+        };
+      }
+
+      const scopedAdvanceWhere: Prisma.AdvanceWhereInput = {
+        AND: [advanceScope(viewer), { branch: query.branch, project: query.project }],
+      };
+
+      const [expenseSettlements, fullReturnSettlements, movements] = await Promise.all([
+        tx.advanceSettlement.findMany({
           where: {
             unlinkedAt: null,
             settledAt: { not: null },
+            mode: AdvanceSettlementMode.EXPENSE_RECONCILIATION,
             expense: { AND: [where, { status: ExpenseStatus.PAID }] },
           },
-          _sum: { justifiedMinor: true, dueToVolunteerMinor: true },
-        });
-        netReimbursedMinor +=
-          (adjustments._sum.dueToVolunteerMinor ?? 0) - (adjustments._sum.justifiedMinor ?? 0);
-      }
+          select: {
+            justifiedMinor: true,
+            dueToVolunteerMinor: true,
+            dueToOrganizationMinor: true,
+          },
+        }),
+        tx.advanceSettlement.findMany({
+          where: {
+            unlinkedAt: null,
+            settledAt: { not: null },
+            mode: AdvanceSettlementMode.FULL_RETURN_WITHOUT_EXPENSE,
+            advance: scopedAdvanceWhere,
+            ...(datePeriod && bounds
+              ? {
+                  OR: [
+                    { reconciliationTransactionDate: datePeriod },
+                    { reconciliationTransactionDate: null, settledAt: bounds },
+                  ],
+                }
+              : {}),
+          },
+          select: {
+            issuedMinor: true,
+            dueToOrganizationMinor: true,
+          },
+        }),
+        tx.financialMovement.findMany({
+          where: {
+            advance: scopedAdvanceWhere,
+            ...(datePeriod ? { transactionDate: datePeriod } : {}),
+          },
+          select: {
+            movementType: true,
+            amountMinor: true,
+          },
+        }),
+      ]);
+
+      const math = computeExpenseSummaryAdvanceMath({
+        grossPaidMinor,
+        expenseSettlements,
+        fullReturnSettlements,
+        movements,
+      });
+
       return {
         statuses: groups.map((group) => ({
           status: group.status,
           count: group._count._all,
           totalMinor: group._sum.totalMinor ?? 0,
         })),
-        grossPaidMinor,
-        netReimbursedMinor,
+        grossPaidMinor: math.grossPaidMinor,
+        netReimbursedMinor: math.netReimbursedMinor,
+        advanceCashFlow: math.advanceCashFlow,
       };
     },
     { isolationLevel: 'RepeatableRead' }
