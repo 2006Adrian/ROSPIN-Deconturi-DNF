@@ -61,8 +61,8 @@
     "submit": "Trimite spre aprobare",
     "overdueWarning": "Ai avansuri cu termenul de decontare depășit. Poți cere unul nou, dar decontează-le cât mai repede.",
     "projectRequired": "Alege proiectul și filiala.",
-    "invalidAmount": "Introdu o sumă mai mare ca 0, cu cel mult 2 zecimale și maximum 10.000.000 RON.",
-    "purposeRequired": "Scrie pentru ce ai nevoie de avans."
+    "invalidAmount": "Introdu o sumă mai mare ca 0, cu cel mult 2 zecimale și maximum 20.000.000 RON.",
+    "purposeRequired": "Scrie pentru ce ai nevoie de avans, cu cel puțin 5 caractere."
   },
   "actions": {
     "approve": "Aprobă",
@@ -85,8 +85,8 @@
     "currentDueDate": "Termenul actual",
     "reference": "Referința transferului (obligatoriu)",
     "note": "Observații (opțional)",
-    "reasonRequired": "Scrie motivul.",
-    "referenceRequired": "Scrie referința transferului.",
+    "reasonRequired": "Scrie motivul, cu cel puțin 5 caractere.",
+    "referenceRequired": "Scrie referința transferului, cu cel puțin 2 caractere.",
     "transactionDateRequired": "Alege data transferului. Nu poate fi în viitor.",
     "dueDateInvalid": "Alege o dată viitoare, după termenul actual."
   },
@@ -136,6 +136,6 @@
     "ADVANCE_FULL_RETURN_BLOCKED_BY_LINKED_EXPENSE": "Avansul este asociat unui decont. Dezasociază-l sau închide-l prin decont.",
     "EXPENSE_HAS_ADVANCE_HISTORY": "Decontul a avut un avans asociat și nu poate fi șters.",
     "ADVANCE_SETTLEMENT_ACTIVE_WHILE_FLAG_DISABLED": "Decontul are un avans asociat, dar avansurile sunt dezactivate. Contactează administratorul.",
-    "OVERSPEND_JUSTIFICATION_REQUIRED": "Aprobarea depășește bugetul. Scrie o justificare."
+    "OVERSPEND_JUSTIFICATION_REQUIRED": "Aprobarea depășește bugetul. Scrie o justificare de cel puțin 5 caractere."
   }
 }

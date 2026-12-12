@@ -51,7 +51,7 @@ export function Field({
           type={type === 'date' ? 'date' : 'text'}
           inputMode={type === 'decimal' ? 'decimal' : undefined}
           autoComplete="off"
-          maxLength={type === 'text' ? 200 : undefined}
+          maxLength={type === 'text' ? 120 : undefined}
           min={min}
           max={max}
           onChange={(event) => onChange(event.target.value)}

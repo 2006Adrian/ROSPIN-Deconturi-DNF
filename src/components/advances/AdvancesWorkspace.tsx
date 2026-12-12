@@ -1,24 +1,36 @@
 'use client';
 
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { getVolunteerMessages, type SupportedLocale, type ViewerSessionDto } from '@/lib/client';
+import {
+  getVolunteerMessages,
+  type BranchCode,
+  type SupportedLocale,
+  type ViewerSessionDto,
+} from '@/lib/client';
 import {
   advanceListUrl,
   defaultAdvancesApiClient,
   outstandingAdvancesUrl,
-  type Advance,
-  type AdvancePage,
+  type OutstandingPage,
 } from '@/lib/client/advances-api';
 import { advanceMessages } from '@/lib/client/advances-i18n';
+import type { AdvanceDto, OutstandingAdvanceDto } from '@/shared/dto/advance-dto';
 import { viewableBudgetBranches } from '@/components/budgets/budget-domain';
 import budgetStyles from '@/components/budgets/Budgets.module.css';
 import { Dialog } from '@/components/budgets/Dialog';
 import { ViewerPage } from '@/components/budgets/ViewerPage';
+import type { Paginated } from '@/lib/client/operations';
 import { LoadState, PageButtons } from '@/components/operations/ExpenseReadPanels';
 import { useOperationsRead } from '@/components/operations/useOperationsRead';
 import { getG0DemoProjects } from '@/shared/contracts/projects';
 import { AdvanceCard, advanceName } from './AdvanceCard';
-import { advanceTabs, type AdvanceTab } from './advance-domain';
+import {
+  advanceTabs,
+  fromAdvance,
+  fromOutstanding,
+  type AdvanceTab,
+  type AdvanceView,
+} from './advance-domain';
 import { RequestForm } from './RequestForm';
 import { StaffActions } from './StaffActions';
 
@@ -31,31 +43,42 @@ interface SectionProps {
   readonly onReload: () => void;
 }
 
-function AdvanceList({
+/** Paginated cards; the parent remounts it (`key`) when the filters change. */
+function AdvanceList<Row>({
   urlFor,
+  toView,
   version,
   locale,
   children,
 }: {
   readonly urlFor: (page: number) => string;
+  /** Returns null for rows that do not belong in this list. */
+  readonly toView: (row: Row) => AdvanceView | null;
   readonly version: number;
   readonly locale: SupportedLocale;
-  readonly children: (advance: Advance) => ReactNode;
+  readonly children: (advance: AdvanceView, row: Row) => ReactNode;
 }) {
   const [page, setPage] = useState(1);
-  const { result, retry } = useOperationsRead<AdvancePage>(urlFor(page), version);
+  const { result, retry } = useOperationsRead<Paginated & { advances: readonly Row[] }>(
+    urlFor(page),
+    version
+  );
   if (!result?.data) return <LoadState error={result?.error} retry={retry} locale={locale} />;
-  const { advances } = result.data;
+  const { advances, total, pageSize } = result.data;
+  const cards = advances.flatMap((row) => {
+    const view = toView(row);
+    return view ? [{ view, row }] : [];
+  });
   return (
     <div className={budgetStyles.stack}>
-      {advances.length ? null : <p>{advanceMessages(locale).empty}</p>}
-      {advances.map((advance) => (
-        <AdvanceCard key={advance.id} advance={advance} locale={locale}>
-          {children(advance)}
+      {cards.length ? null : <p>{advanceMessages(locale).empty}</p>}
+      {cards.map(({ view, row }) => (
+        <AdvanceCard key={view.id} advance={view} locale={locale}>
+          {children(view, row)}
         </AdvanceCard>
       ))}
-      {advances.length || page > 1 ? (
-        <PageButtons {...result.data} onPage={setPage} locale={locale} />
+      {total > pageSize ? (
+        <PageButtons {...{ page, total, pageSize, locale }} onPage={setPage} />
       ) : null}
     </div>
   );
@@ -63,13 +86,15 @@ function AdvanceList({
 
 function MyAdvances({ viewer, locale, version, onDone, onReload }: SectionProps) {
   const t = advanceMessages(locale);
-  const [form, setForm] = useState<'new' | Advance | null>(null);
+  const [form, setForm] = useState<'new' | AdvanceDto | null>(null);
   const [busy, setBusy] = useState(false);
-  const overdue = useOperationsRead<AdvancePage>(
-    outstandingAdvancesUrl({ scope: 'mine', overdueOnly: true, pageSize: 1 }),
+  // People with a staff role also receive other people's advances from both endpoints.
+  const own = ({ authorId }: { readonly authorId: string }) => authorId === viewer.id;
+  const overdue = useOperationsRead<OutstandingPage>(
+    outstandingAdvancesUrl({ overdueOnly: true, pageSize: 100 }),
     version
   );
-  const hasOverdue = (overdue.result?.data?.total ?? 0) > 0;
+  const hasOverdue = overdue.result?.data?.advances.some(own) ?? false;
   // A failed submit can still leave a saved draft behind, so closing then reads the list again.
   const attempted = useRef(false);
   const close = () => {
@@ -99,16 +124,17 @@ function MyAdvances({ viewer, locale, version, onDone, onReload }: SectionProps)
       <AdvanceList
         version={version}
         locale={locale}
-        urlFor={(page) => advanceListUrl({ scope: 'mine', page, pageSize: 10 })}
+        urlFor={(page) => advanceListUrl({ page, pageSize: 100 })}
+        toView={(row: AdvanceDto) => (own(row) ? fromAdvance(row) : null)}
       >
-        {(advance) =>
+        {(advance, row) =>
           advance.status === 'DRAFT' || advance.status === 'REJECTED' ? (
             <div className="rospin-row-actions">
               <button
                 type="button"
                 className="rospin-btn rospin-btn-secondary"
                 aria-label={`${t.request.edit}: ${advanceName(advance, locale)}`}
-                onClick={() => setForm(advance)}
+                onClick={() => setForm(row)}
               >
                 {t.request.edit}
               </button>
@@ -147,13 +173,13 @@ function Register({
   version,
   children,
 }: Pick<SectionProps, 'viewer' | 'locale' | 'version'> & {
-  readonly children: (advance: Advance) => ReactNode;
+  readonly children: (advance: AdvanceView) => ReactNode;
 }) {
   const t = advanceMessages(locale).register;
   const { branches } = getVolunteerMessages(locale);
   const id = useId();
   const [project, setProject] = useState('');
-  const [branch, setBranch] = useState('');
+  const [branch, setBranch] = useState<BranchCode | ''>('');
   const [overdueOnly, setOverdueOnly] = useState(false);
   return (
     <>
@@ -185,7 +211,7 @@ function Register({
               id={`${id}-branch`}
               className="rospin-select"
               value={branch}
-              onChange={(event) => setBranch(event.target.value)}
+              onChange={(event) => setBranch(event.target.value as BranchCode | '')}
             >
               <option value="">{t.allBranches}</option>
               {viewableBudgetBranches(viewer).map((code) => (
@@ -212,6 +238,7 @@ function Register({
         urlFor={(page) =>
           outstandingAdvancesUrl({ project, branch, overdueOnly, page, pageSize: 10 })
         }
+        toView={(row: OutstandingAdvanceDto) => fromOutstanding(row)}
       >
         {children}
       </AdvanceList>
@@ -243,7 +270,7 @@ export function AdvancesDashboard({
     onReload();
     setDone(true);
   };
-  const actions = (advance: Advance) => (
+  const actions = (advance: AdvanceView) => (
     <StaffActions {...{ advance, viewer, locale, budgetsEnabled, onDone, onReload }} />
   );
   return (
@@ -289,6 +316,7 @@ export function AdvancesDashboard({
               pageSize: 10,
             })
           }
+          toView={(row: AdvanceDto) => fromAdvance(row)}
         >
           {actions}
         </AdvanceList>

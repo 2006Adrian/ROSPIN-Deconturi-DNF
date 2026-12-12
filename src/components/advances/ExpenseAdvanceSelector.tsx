@@ -10,11 +10,11 @@ import {
 import {
   advanceListUrl,
   defaultAdvancesApiClient,
-  type Advance,
   type AdvancePage,
 } from '@/lib/client/advances-api';
 import { advanceMessages, translateAdvanceError } from '@/lib/client/advances-i18n';
 import { apiErrorCode } from '@/lib/client/budgets-api';
+import type { AdvanceDto } from '@/shared/dto/advance-dto';
 import budgetStyles from '@/components/budgets/Budgets.module.css';
 import { LoadState } from '@/components/operations/ExpenseReadPanels';
 import { useOperationsRead } from '@/components/operations/useOperationsRead';
@@ -22,13 +22,14 @@ import { FormAlert } from './FormParts';
 
 export interface SelectorExpense {
   readonly id: string;
+  readonly authorId: string;
   readonly version: number;
   readonly status: ExpenseStatusCode;
   readonly project: string | null;
   readonly branch: BranchCode;
 }
 
-const optionLabel = (advance: Advance, locale: SupportedLocale) =>
+const optionLabel = (advance: AdvanceDto, locale: SupportedLocale) =>
   `${formatMinorToRon(advance.issuedMinor ?? 0, locale)} · ${advance.purpose}`;
 
 export function SelectorView({
@@ -40,7 +41,7 @@ export function SelectorView({
   onUnlink,
 }: {
   readonly expense: SelectorExpense;
-  readonly advances: readonly Advance[];
+  readonly advances: readonly AdvanceDto[];
   readonly pending: boolean;
   readonly locale: SupportedLocale;
   readonly onLink: (advanceId: string) => void;
@@ -49,7 +50,9 @@ export function SelectorView({
   const t = advanceMessages(locale).selector;
   const id = useId();
   const [selected, setSelected] = useState('');
-  const linked = advances.find(({ linkedExpense }) => linkedExpense?.id === expense.id);
+  const linked = advances.find(
+    ({ activeSettlement }) => activeSettlement?.expenseId === expense.id
+  );
   if (linked) {
     return (
       <>
@@ -72,7 +75,9 @@ export function SelectorView({
   const available = advances.filter(
     (advance) =>
       advance.status === 'ISSUED' &&
-      advance.linkedExpense === null &&
+      !advance.activeSettlement &&
+      // The list also holds other people's advances when the author has a staff role.
+      advance.authorId === expense.authorId &&
       advance.project === expense.project &&
       advance.branch === expense.branch
   );
@@ -132,9 +137,7 @@ export function ExpenseAdvanceSelector({
   const { id, project, branch, status } = expense;
   const usable = project !== null && (status === 'DRAFT' || status === 'REJECTED');
   const { result, retry } = useOperationsRead<AdvancePage>(
-    usable
-      ? advanceListUrl({ scope: 'mine', status: 'ISSUED', project, branch, pageSize: 50 })
-      : null,
+    usable ? advanceListUrl({ status: 'ISSUED', project, branch, pageSize: 100 }) : null,
     version
   );
   if (!usable) return null;
@@ -170,7 +173,7 @@ export function ExpenseAdvanceSelector({
           pending={pending}
           locale={locale}
           onLink={(advanceId) => void run(defaultAdvancesApiClient.linkExpense(expense, advanceId))}
-          onUnlink={() => void run(defaultAdvancesApiClient.unlinkExpense(expense))}
+          onUnlink={() => void run(defaultAdvancesApiClient.unlinkExpense(id))}
         />
       ) : (
         <LoadState error={result?.error} retry={retry} locale={locale} />

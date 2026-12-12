@@ -1,14 +1,14 @@
 import Link from 'next/link';
 import { Fragment, type ReactNode } from 'react';
 import { formatMinorToRon, getVolunteerMessages, type SupportedLocale } from '@/lib/client';
-import { advanceDocumentUrl, type Advance, type AdvanceStatus } from '@/lib/client/advances-api';
 import { advanceMessages } from '@/lib/client/advances-i18n';
 import { formatDay } from '@/components/budgets/budget-domain';
 import budgetStyles from '@/components/budgets/Budgets.module.css';
+import type { AdvanceView } from './advance-domain';
 import styles from './Advances.module.css';
 import { SettlementBreakdown } from './SettlementPanel';
 
-const BADGE: Record<AdvanceStatus, string> = {
+const BADGE: Record<AdvanceView['status'], string> = {
   DRAFT: 'rospin-badge-draft',
   SUBMITTED: 'rospin-badge-submitted',
   APPROVED: 'rospin-badge-approved',
@@ -17,9 +17,9 @@ const BADGE: Record<AdvanceStatus, string> = {
   SETTLED: 'rospin-badge-paid',
 };
 
-export function advanceName(advance: Advance, locale: SupportedLocale): string {
+export function advanceName(advance: AdvanceView, locale: SupportedLocale): string {
   const branch = getVolunteerMessages(locale).branches[advance.branch];
-  return `${advance.projectName} · ${branch} · ${formatMinorToRon(advance.requestedMinor, locale)}`;
+  return `${advance.projectName ?? advance.project} · ${branch} · ${formatMinorToRon(advance.requestedMinor, locale)}`;
 }
 
 export function AdvanceCard({
@@ -27,12 +27,14 @@ export function AdvanceCard({
   locale,
   children,
 }: {
-  readonly advance: Advance;
+  readonly advance: AdvanceView;
   readonly locale: SupportedLocale;
   readonly children?: ReactNode;
 }) {
   const t = advanceMessages(locale);
-  const { issuedMinor, issuedTransactionDate, settlementDueDate, linkedExpense } = advance;
+  const { issuedMinor, issuedTransactionDate, settlementDueDate } = advance;
+  const { linkedExpenseId, linkedExpenseStatus } = advance;
+  const documents = (advance.documents ?? []).filter(({ latestRevision }) => latestRevision);
   const issued = advance.status === 'ISSUED';
   const details: readonly (readonly [string, ReactNode])[] = [
     [t.card.author, advance.authorName],
@@ -47,10 +49,12 @@ export function AdvanceCard({
     [t.card.daysLeft, issued && !advance.isOverdue ? advance.daysUntilDue : null],
     [
       t.card.linkedExpense,
-      linkedExpense && (
+      linkedExpenseId && (
         <>
-          {getVolunteerMessages(locale).statuses[linkedExpense.status]} ·{' '}
-          <Link href={`/${locale}/expenses/${encodeURIComponent(linkedExpense.id)}`}>
+          {linkedExpenseStatus
+            ? `${getVolunteerMessages(locale).statuses[linkedExpenseStatus]} · `
+            : null}
+          <Link href={`/${locale}/expenses/${encodeURIComponent(linkedExpenseId)}`}>
             {t.card.openExpense}
           </Link>
         </>
@@ -72,7 +76,7 @@ export function AdvanceCard({
       </div>
       <dl className={styles.details}>
         {details.map(([label, value]) =>
-          value === null || value === '' ? null : (
+          value === null || value === undefined || value === '' ? null : (
             <Fragment key={label}>
               <dt>{label}</dt>
               <dd>{value}</dd>
@@ -83,13 +87,13 @@ export function AdvanceCard({
       {advance.settlement ? (
         <SettlementBreakdown figures={advance.settlement} locale={locale} />
       ) : null}
-      {advance.documents.length ? (
+      {documents.length ? (
         <div>
           <p className="rospin-label">{t.card.documents}</p>
           <ul className={styles.documents}>
-            {advance.documents.map(({ id, kind, documentNumber }) => (
+            {documents.map(({ id, kind, documentNumber, latestRevision }) => (
               <li key={id}>
-                <a href={advanceDocumentUrl(id)} download>
+                <a href={latestRevision?.downloadUrl} download>
                   {t.documents[kind]} ({documentNumber})
                 </a>
               </li>
