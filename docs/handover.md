@@ -1,0 +1,58 @@
+# ROSPIN Deconturi technical handover
+
+The delivery candidate uses the G0 profile. Run the [five-minute demo](demo-guide.md) on fictional data
+and use the [README](../README.md) for a clean start and the four official acceptance checks.
+The [G0 release sign-off](decisions/G0-release-signoff.md) and [G0 gate report](qa-reports/G0-gate-report.md)
+record the sign-off and verification evidence. Record the final commit, reviewer, and date with each
+subsequent gate report.
+
+## Fifteen-minute technical handover
+
+| Minutes | Show | Handover reference |
+|---|---|---|
+| 0–3 | Start Docker Compose. Show Romanian and English login, the seed roles, and isolated volumes. | [Startup and seed](../README.md#single-command-clean-machine-startup) |
+| 3–6 | Trace the volunteer, coordinator and finance flow from an expense route to the workflow service and PostgreSQL. | [API contract](api-contract.md), [domain contracts](domain-contracts/README.md) |
+| 6–9 | Show scoped permissions, masked IBAN, private attachments, numbered PDFs, and the change plus audit written together. | [Technical Errata](ROSPIN_Deconturi_Technical_Errata.md), [acceptance checks](../README.md#step-by-step-acceptance-walkthrough-ac-1ac-4) |
+| 9–12 | Show Prisma migration order, persistent storage, the license inventory, and the QA evidence. | [Local development and verification](../README.md#local-development-without-running-app-in-docker), [licenses](licenses.md) |
+| 12–15 | Confirm the delivery commit, open policy decisions, demo defaults, and who will review the next release profile. | [Limitations](limitations.md), [README](../README.md) |
+
+## Delivery profiles
+
+| Area | G0 delivery | Follow-up |
+|---|---|---|
+| Expense workflow | Active. Manual receipt entry, approval, verification, payment marking, PDF registry and monthly CSV. | Keep `AC-1`–`AC-4` green when evaluating extensions. |
+| Local receipt intelligence | Server-side OCR/PDF extraction, duplicate review, and the human confirmation UI (`#21`–`#23`) are integrated behind flags (`false` by default in G0). | Repeat the offline OCR smoke test and obtain independent G1 acceptance before enabling in a delivery profile. The benchmark uses fictional documents. |
+| Budgets and advances | Additive schema migrated (`#18`); flags remain off. | Await the two accounting decisions documented in `#36` and `#37` before implementing/enabling financial behavior. |
+| XLSX, revisions, notifications, and operations | Revision snapshots with historical attachment retention (`ADR-0002`), deterministic checklist, notifications inbox, workflow dashboards/queues, and scoped XLSX export (`#26`–`#29`) are integrated behind default-off flags. Liveness/readiness probes (`/api/health`, `/api/ready`) and verified Compose backup/restore/reconcile scripts (`#30`) are active. | Run the integrated release matrix and independent G2 acceptance before activating G2 flags in a delivery profile. |
+
+## Release record
+
+- The working public MIT repository is [2006Adrian/ROSPIN-Deconturi-DNF](https://github.com/2006Adrian/ROSPIN-Deconturi-DNF).
+- The mentor records the clean-machine acceptance result and the exact delivered commit. Confirm the
+  official ROSPIN organization repository separately as part of handover.
+- Keep backups of the demo PostgreSQL and attachment volumes private. Follow the integrated
+  [local Compose backup, restore, and reconciliation runbook](decisions/G2-operations.md) alongside
+  the README persistence and demo-reset instructions.
+- Record independent G1 and G2 QA links when those profiles are signed off. The G0 report applies to G0.
+
+## Developer regression checkpoint
+
+- At commit `671f677`, the existing acceptance and privacy suites passed against PostgreSQL in five
+  profiles (six tests per profile): G0, image OCR, OCR plus PDF extraction, duplicates, and the
+  combined receipt intelligence profile, with budget and advance flags off in each.
+- At integrated commit `0aef7a8` (after merging G1 receipt review UI and G2 foundation, workflow
+  revisions/retention, XLSX export, operations readiness/backup scripts, and operations UI), the
+  full verification suite passed locally against PostgreSQL:
+  - `npm run check:guards` (passed)
+  - `npm run check:licenses` (`567` locked packages verified against the `E16` allowlist + bundled `OFL-1.1` font and `Apache-2.0` OCR tessdata licenses)
+  - `npm run lint`, `npm run typecheck`, `npm run build` (passed)
+  - `npx vitest run --no-file-parallelism` (`55/55` test files, `549/549` tests passed, including protected `tests/acceptance` and `tests/security` gates)
+
+```sh
+npm run prisma:generate
+npm run check:licenses
+npx vitest run tests/acceptance tests/security --no-file-parallelism
+```
+
+These runs provide developer regression evidence for `#25` and G2 integration. The reviewer still
+records independent acceptance for the selected release profile and confirms the extension-specific gates.

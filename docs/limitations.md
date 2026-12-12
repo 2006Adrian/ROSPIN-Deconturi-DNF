@@ -14,15 +14,15 @@ This document records the explicit boundaries, demo-only assumptions, open ROSPI
 
 All optional extensions are strictly disabled by default (`false` in `.env.example` and `docker-compose.yml`) so G0 remains self-contained and auditable:
 
-| Flag                       | G0 Default | Phase / Issue      | Status in G0                                             |
-| -------------------------- | ---------: | ------------------ | -------------------------------------------------------- |
-| `OCR_ENABLED`              |    `false` | G1 (`#21` / `#23`) | Not yet implemented; manual receipt entry is primary     |
-| `PDF_EXTRACTION_ENABLED`   |    `false` | G1 (`#21`)         | Not yet implemented                                      |
-| `DUPLICATE_REVIEW_ENABLED` |    `false` | G1 (`#22` / `#23`) | Not yet implemented                                      |
-| `PROJECT_BUDGETS_ENABLED`  |    `false` | G1 (`#19` / `#24`) | Not yet implemented; activation blocked on policy `#36`  |
-| `ADVANCES_ENABLED`         |    `false` | G1 (`#20` / `#24`) | Not yet implemented; activation blocked on policy `#37`  |
-| `XLSX_EXPORT_ENABLED`      |    `false` | G2 (`#28`)         | Not yet implemented; G0 provides formula-safe CSV export |
-| `NOTIFICATIONS_ENABLED`    |    `false` | G2 (`#27` / `#29`) | Not yet implemented                                      |
+| Flag                       | G0 Default | Phase / Issue            | Status in G0                                                                                       |
+| -------------------------- | ---------: | ------------------------ | -------------------------------------------------------------------------------------------------- |
+| `OCR_ENABLED`              |    `false` | G1 (`#21` / `#23`)       | Local server extraction & human review UI implemented behind flag; manual entry is primary in G0   |
+| `PDF_EXTRACTION_ENABLED`   |    `false` | G1 (`#21` / `#23`)       | Local text and scanned PDF extraction implemented behind flag                                      |
+| `DUPLICATE_REVIEW_ENABLED` |    `false` | G1 (`#22` / `#23`)       | Scoped server comparison & manual duplicate review UI implemented behind flag                      |
+| `PROJECT_BUDGETS_ENABLED`  |    `false` | G1 (`#18` / `#19` / `#24`) | Additive schema migrated; workflow activation blocked on policy `#36`                              |
+| `ADVANCES_ENABLED`         |    `false` | G1 (`#18` / `#20` / `#24`) | Additive schema migrated; workflow activation blocked on policy `#37`                              |
+| `XLSX_EXPORT_ENABLED`      |    `false` | G2 (`#28` / `#29`)       | Scoped multi-sheet XLSX accounting export implemented behind flag; G0 uses formula-safe CSV export |
+| `NOTIFICATIONS_ENABLED`    |    `false` | G2 (`#26` / `#27` / `#29`) | Revisions (with retained attachments), checklist, inbox, dashboards & mobile steps behind flag     |
 
 ## 3. Open ROSPIN Policy Clarifications (`BLOCKED_POLICY`)
 
@@ -39,6 +39,5 @@ G0 operates with safe, documented technical defaults where mentor confirmation i
 
 Cross-module G0 integration items (`ExpenseService` storage wiring for draft deletion, physical seeded demo attachment files, `Europe/Bucharest` client export month default, and `/storage/` `.gitignore` anchoring) were resolved in the G0 closeout PR (`#2`). The remaining non-blocking items are tracked for maintainer/G1–G2 follow-up:
 
-1. **Playwright real-browser E2E suite:** Playwright is not installed in the locked G0 `package.json`. Accessibility, RO/EN catalog parity, `360px` CSS rules, SSR/RSC IBAN anti-leak, and API/PostgreSQL acceptance gates are covered in Vitest (`tests/unit/ui/**`, `tests/acceptance/**`, `tests/security/**`); headless browser viewport automation is planned for the G1/G2 testing follow-up.
-2. **CI workflow wiring (requires `workflow` token scope):** Adding `npx vitest run tests/acceptance tests/security` and `docker compose exec -T app node scripts/smoke-pdf-fonts.mjs` into `.github/workflows/ci.yml` remains a small maintainer-side workflow update (`.github/**` is untouched by feature/QA tokens without `workflow` scope).
-3. **SSR `<html lang>` on `/en/*`:** Initial server HTML renders `<html lang="ro">` with an inner `<div lang="en">`, and `LocaleProvider` synchronizes `document.documentElement.lang = 'en'` on hydration.
+1. **Playwright real-browser E2E suite:** Playwright is not installed in the locked `package.json`. Accessibility, RO/EN catalog parity, `360px` CSS rules, SSR/RSC IBAN anti-leak, and API/PostgreSQL acceptance gates are covered in Vitest (`tests/unit/ui/**`, `tests/acceptance/**`, `tests/security/**`); headless browser viewport automation remains a future follow-up.
+2. **SSR `<html lang>` on `/en/*`:** Initial server HTML renders `<html lang="ro">` with an inner `<div lang="en">`, and `LocaleProvider` synchronizes `document.documentElement.lang = 'en'` on hydration.

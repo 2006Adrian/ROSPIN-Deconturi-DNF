@@ -86,6 +86,8 @@ Copy `.env.example` to `.env` for local host development (`.env` is gitignored â
 
 ## Implemented G0 Features vs Disabled Extensions
 
+For the delivery profile and the timed technical handover, see [ROSPIN technical handover](docs/handover.md).
+
 ### Active in G0 Core MVP
 - **Common ROSPIN Model & 9 Official Roles:** `User`, `UserRole` (branch-scoped or global `branch = null`), `AuditLog`, `PointTransaction` (plus `awardPoints()` simulation; Deconturi does not award points), `Branch` (`BUCURESTI`, `CLUJ_NAPOCA`, `TIMISOARA`, `PITESTI`, `BUZAU`).
 - **Static Fictional G0 Project Catalog:** `ROSDC`, `MASTERCLASS`, `ROSPIN_ACADEMY` (`src/shared/contracts/projects.ts`).
@@ -98,8 +100,8 @@ Copy `.env.example` to `.env` for local host development (`.env` is gitignored â
 - **RO/EN Localization, Responsive `360px` Layout & Accessibility:** Romanian default (`/ro/*`), English (`/en/*`), external JSON catalogs (`messages/{ro,en}.json`), keyboard-accessible modals and focus rings.
 
 ### Disabled in G0 (All Flags `false`)
-- **G1 Optional Extensions:** Local OCR, PDF extraction, duplicate detection, project budgets, and advances.
-- **G2 Product Maturity:** Revision diffs, notification inbox, XLSX workbooks, dashboards, backup automation.
+- **G1 Optional Extensions:** Local OCR, PDF extraction, duplicate review, and the human confirmation UI (`#21`â€“`#23`) are integrated behind flags (`false` by default in G0). Project budget and advance schemas are migrated (`#18`), while their workflow flows await policy decisions `#36` and `#37`.
+- **G2 Product Maturity:** Submitted revision history with retained attachment references (`ADR-0002`), deterministic verification checklist, scoped notification inbox, role dashboards/searchable queues, mobile review steps, and scoped XLSX workbooks (`#26`â€“`#29`) are integrated behind default-off flags. Runtime probes (`GET /api/health`, `GET /api/ready`) and verified local Compose backup/restore/reconcile scripts (`#30`) are documented in [docs/decisions/G2-operations.md](docs/decisions/G2-operations.md).
 
 ---
 
