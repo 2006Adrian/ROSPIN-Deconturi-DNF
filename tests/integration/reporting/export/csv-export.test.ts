@@ -8,7 +8,8 @@ import {
   PrismaClient,
   Role,
 } from '@prisma/client';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { read, utils } from 'xlsx';
 import { POST as postApprove } from '@/app/api/expenses/[id]/approve/route';
 import { POST as postPay } from '@/app/api/expenses/[id]/pay/route';
 import { POST as postSubmit } from '@/app/api/expenses/[id]/submit/route';
@@ -106,6 +107,73 @@ describePg(
       createdExpenseIds.push(id);
       return id;
     }
+
+    it('serves typed XLSX cells with the same paid scope and a private audited response', async () => {
+      vi.stubEnv('XLSX_EXPORT_ENABLED', 'true');
+      vi.stubEnv('ADVANCES_ENABLED', 'false');
+      vi.stubEnv('PROJECT_BUDGETS_ENABLED', 'false');
+      try {
+        const expenseId = await createPaidOrScopedExpense({
+          authorId: formulaAuthorUserId,
+          project: 'ROSDC',
+          branch: Branch.CLUJ_NAPOCA,
+          status: ExpenseStatus.PAID,
+          totalMinor: 4550,
+          paidAt: new Date('2048-06-03T08:00:00Z'),
+        });
+        const outOfScope = await createPaidOrScopedExpense({
+          authorId: volBucUserId,
+          project: 'ROSDC',
+          branch: Branch.BUCURESTI,
+          status: ExpenseStatus.PAID,
+          totalMinor: 9899,
+          paidAt: new Date('2048-06-03T08:00:00Z'),
+        });
+        await client.expenseLine.create({
+          data: {
+            expenseId,
+            date: new Date('2048-06-01T00:00:00Z'),
+            supplier: '=1+2',
+            documentType: DocumentType.FISCAL_RECEIPT,
+            documentNumber: TEST_IBAN,
+            amountMinor: 4550,
+          },
+        });
+        const url =
+          'http://localhost:3000/api/reports/export?month=2048-06&project=ROSDC&format=xlsx';
+        const auth = await loginAs(finClujUserId);
+        const response = await getReportsExport(
+          new Request(url, { headers: { cookie: auth.cookie } })
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get('cache-control')).toContain('no-store');
+        const workbook = read(await response.arrayBuffer());
+        expect(workbook.SheetNames).toEqual(['Expenses', 'ExpenseLines', 'Definitions']);
+        const expenses = utils.sheet_to_json(workbook.Sheets.Expenses!, { header: 1 });
+        const lines = utils.sheet_to_json(workbook.Sheets.ExpenseLines!, { header: 1 });
+        expect(expenses[1]).toEqual(expect.arrayContaining([expenseId, 45.5]));
+        expect(JSON.stringify(expenses)).not.toContain(outOfScope);
+        expect(JSON.stringify(lines)).not.toContain(TEST_IBAN);
+        expect(workbook.Sheets.ExpenseLines!.C2).toMatchObject({ t: 's', v: "'=1+2" });
+        expect(workbook.Sheets.ExpenseLines!.C2!.f).toBeUndefined();
+        const audit = await client.auditLog.findFirstOrThrow({
+          where: { entityId: 'xlsx:ROSDC:2048-06', actorId: finClujUserId },
+        });
+        expect(audit.details).toMatchObject({ format: 'xlsx', rowCount: 1 });
+        expect(JSON.stringify(audit.details)).not.toContain(TEST_IBAN);
+        const volunteer = await loginAs(volClujUserId);
+        expect(
+          (await getReportsExport(new Request(url, { headers: { cookie: volunteer.cookie } })))
+            .status
+        ).toBe(403);
+        vi.stubEnv('XLSX_EXPORT_ENABLED', 'false');
+        expect(
+          (await getReportsExport(new Request(url, { headers: { cookie: auth.cookie } }))).status
+        ).toBe(403);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
 
     beforeAll(async () => {
       await runSeed(client);
