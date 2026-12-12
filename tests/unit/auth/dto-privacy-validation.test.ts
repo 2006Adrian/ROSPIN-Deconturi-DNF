@@ -18,6 +18,8 @@ import {
   MAX_LINE_AMOUNT_MINOR,
   PG_INT4_MAX,
   WorkflowActionInputSchema,
+  isAttachmentReadyForCoordinatorReview,
+  isValidIsoCalendarDate,
   parseDraftExpenseInput,
   parseExpensePatchInput,
   parseRejectExpenseInput,
@@ -107,7 +109,7 @@ function makeValidPersistedSubmitSnapshot() {
             id: 'att-1',
             mimeType: 'image/png',
             sizeBytes: 1024,
-            sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+            sensitivityStatus: AttachmentSensitivityStatus.STANDARD as AttachmentSensitivityStatus,
           },
         ],
       },
@@ -123,7 +125,7 @@ function makeValidPersistedSubmitSnapshot() {
             id: 'att-2',
             mimeType: 'application/pdf',
             sizeBytes: 2048,
-            sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+            sensitivityStatus: AttachmentSensitivityStatus.STANDARD as AttachmentSensitivityStatus,
           },
         ],
       },
@@ -378,6 +380,90 @@ describe('G0-02 Partial DRAFT vs Server-Authoritative Submit Snapshot (E09) & IB
     const realIban = makeValidPersistedSubmitSnapshot();
     realIban.iban = 'RO66BACX0000001234567890';
     expect(() => validatePersistedExpenseForSubmit(realIban)).toThrow(AppError);
+  });
+
+  it('rejects impossible calendar dates (e.g. 2026-99-99, 2026-02-31, 2026-02-29) in both draft and submit schemas', () => {
+    expect(isValidIsoCalendarDate('2026-12-10')).toBe(true);
+    expect(isValidIsoCalendarDate('2024-02-29')).toBe(true);
+    expect(isValidIsoCalendarDate('2026-02-28')).toBe(true);
+
+    for (const badDate of ['2026-99-99', '2026-02-31', '2026-02-29', '2026-00-10', '2026-04-31']) {
+      expect(isValidIsoCalendarDate(badDate)).toBe(false);
+      expect(() => parseDraftExpenseInput({ lines: [{ date: badDate }] })).toThrow(AppError);
+
+      const snapshot = makeValidPersistedSubmitSnapshot();
+      snapshot.lines[0]!.date = badDate;
+      expect(() => validatePersistedExpenseForSubmit(snapshot)).toThrow(AppError);
+    }
+  });
+
+  it('enforces E01/E09 redactionVerifiedAt on persisted submit snapshot (STANDARD vs UNCLASSIFIED/RESTRICTED_SENSITIVE)', () => {
+    // STANDARD without redactionVerifiedAt -> allowed
+    expect(
+      isAttachmentReadyForCoordinatorReview({
+        sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+        redactionVerifiedAt: null,
+      })
+    ).toBe(true);
+
+    // UNCLASSIFIED without redactionVerifiedAt -> rejected with 422 EXPENSE_INCOMPLETE
+    const unclassifiedUnverified = makeValidPersistedSubmitSnapshot();
+    unclassifiedUnverified.lines[0]!.attachments[0] = {
+      id: 'att-unclass',
+      mimeType: 'image/png',
+      sizeBytes: 1024,
+      sensitivityStatus: AttachmentSensitivityStatus.UNCLASSIFIED,
+    };
+    try {
+      validatePersistedExpenseForSubmit(unclassifiedUnverified);
+      expect.fail('Expected UNCLASSIFIED without verified redaction to fail submit validation');
+    } catch (err) {
+      expect(err).toBeInstanceOf(AppError);
+      expect((err as AppError).status).toBe(422);
+      expect((err as AppError).code).toBe(ERROR_CODES.EXPENSE_INCOMPLETE);
+    }
+
+    // RESTRICTED_SENSITIVE without redactionVerifiedAt -> rejected with 422 EXPENSE_INCOMPLETE
+    const restrictedUnverified = makeValidPersistedSubmitSnapshot();
+    restrictedUnverified.lines[0]!.attachments[0] = {
+      id: 'att-restricted',
+      mimeType: 'application/pdf',
+      sizeBytes: 2048,
+      sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+    };
+    expect(() => validatePersistedExpenseForSubmit(restrictedUnverified)).toThrow(AppError);
+
+    // UNCLASSIFIED & RESTRICTED_SENSITIVE WITH verified redaction (Date or ISO string) -> allowed
+    const verifiedSnapshot = {
+      ...makeValidPersistedSubmitSnapshot(),
+      lines: [
+        {
+          ...makeValidPersistedSubmitSnapshot().lines[0]!,
+          attachments: [
+            {
+              id: 'att-unclass-ok',
+              mimeType: 'image/png' as const,
+              sizeBytes: 1024,
+              sensitivityStatus: AttachmentSensitivityStatus.UNCLASSIFIED,
+              redactionVerifiedAt: new Date(Date.UTC(2026, 11, 11, 12, 0, 0)),
+            },
+          ],
+        },
+        {
+          ...makeValidPersistedSubmitSnapshot().lines[1]!,
+          attachments: [
+            {
+              id: 'att-restricted-ok',
+              mimeType: 'application/pdf' as const,
+              sizeBytes: 2048,
+              sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
+              redactionVerifiedAt: '2026-12-11T12:00:00.000Z',
+            },
+          ],
+        },
+      ],
+    };
+    expect(validatePersistedExpenseForSubmit(verifiedSnapshot).totalMinor).toBe(15000);
   });
 
   it('detects synthetic MOD-97 IBAN, invalid-checksum RO BBAN, spaced/hyphenated IBAN, and fixtures in rejectionReason (E06)', () => {

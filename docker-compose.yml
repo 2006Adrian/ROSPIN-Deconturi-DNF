@@ -6,8 +6,8 @@ services:
       POSTGRES_USER: rospin_demo
       POSTGRES_PASSWORD: rospin_demo_password
       POSTGRES_DB: rospin_deconturi
-    ports:
-      - "5432:5432"
+    # Do not bind host port 5432 by default to avoid conflicts with local host PostgreSQL installations;
+    # the app container connects over Docker's internal network at `postgres:5432`.
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -29,7 +29,9 @@ services:
     environment:
       DATABASE_URL: "postgresql://rospin_demo:rospin_demo_password@postgres:5432/rospin_deconturi?schema=public"
       APP_ORIGIN: "http://localhost:3000"
-      SESSION_SECRET: "local-demo-only-session-secret-change-me-32chars"
+      # Local-demo-only fallback for one-command `docker compose up --build` (V1 §12).
+      # Non-local deployments MUST supply a strong high-entropy SESSION_SECRET (>=32 chars) via environment.
+      SESSION_SECRET: "${SESSION_SECRET:-local-demo-only-session-secret-change-me-32chars}"
       SESSION_TTL_SECONDS: "28800"
       ATTACHMENTS_STORAGE_DIR: "/var/lib/rospin/attachments"
       MAX_UPLOAD_SIZE_BYTES: "10485760"
