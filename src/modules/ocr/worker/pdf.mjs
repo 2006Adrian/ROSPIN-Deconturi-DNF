@@ -3,6 +3,11 @@ import { EngineError } from './engine-error.mjs';
 import { wordsToLines } from './layout.mjs';
 
 const MAX_CHARS_PER_PAGE = 20_000;
+/**
+ * PDFium reports the spaces between words itself, even when the file only leaves a gap. This limit is
+ * therefore generous: in monospaced fonts the ink of "1" and "." is far apart within one number.
+ */
+const MAX_LETTER_GAP_IN_SIZES = 0.8;
 /** Below this many letters and digits, a page is treated as a scan and not as digital text. */
 const MIN_TEXT_CHARS = 20;
 
@@ -76,7 +81,7 @@ export function extractPageText(page) {
       if (
         current &&
         Math.abs(current.baseline - baseline) < size * 0.4 &&
-        x0 - current.x1 < size * 0.35 &&
+        x0 - current.x1 < size * MAX_LETTER_GAP_IN_SIZES &&
         x0 >= current.x0 - size * 0.1
       ) {
         current.text += char;
