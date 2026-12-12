@@ -178,6 +178,12 @@ export function perceptualDistance(a: string, b: string): number | null {
  * The implementation must bound decoded dimensions (decompression bombs) and page count.
  */
 export interface ReceiptImageDecoder {
+  /**
+   * Library and settings that influence the pixels, such as "sharp-0.34.1-w1600"; at most 40 characters
+   * from [A-Za-z0-9._:+-]. Change it whenever the decoded output can change: stored hashes are then
+   * ignored and computed again.
+   */
+  readonly version: string;
   decode(file: Uint8Array, mimeType: string): Promise<readonly GrayscaleImage[]>;
 }
 

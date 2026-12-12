@@ -170,6 +170,7 @@ describe('computePageHashes with an injected decoder', () => {
   const page = renderReceipt(randomSpec(createRandom(8)));
   const file = new Uint8Array([1]);
   const decoderOf = (pages: readonly GrayscaleImage[]): ReceiptImageDecoder => ({
+    version: 'fake',
     decode: async () => pages,
   });
 
@@ -186,7 +187,10 @@ describe('computePageHashes with an injected decoder', () => {
   });
 
   it('propagates decoder failures instead of hiding them', async () => {
-    const broken: ReceiptImageDecoder = { decode: () => Promise.reject(new Error('corrupt')) };
+    const broken: ReceiptImageDecoder = {
+      version: 'fake',
+      decode: () => Promise.reject(new Error('corrupt')),
+    };
     await expect(computePageHashes(broken, file, 'image/png')).rejects.toThrow('corrupt');
   });
 });

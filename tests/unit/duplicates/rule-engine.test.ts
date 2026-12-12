@@ -210,12 +210,18 @@ describe('input fingerprint', () => {
   });
 
   it.each<Partial<DuplicateDocumentInput>>([
-    { sha256: SHA_B },
-    { pageHashes: [] },
+    { sha256: 'c'.repeat(64) },
+    { pageHashes: [HASH_OTHER] },
     { metadata: { ...METADATA, amountMinor: 1 } },
   ])('changes when a compared input changes: %#', (change) => {
     expect(computeInputFingerprint({ ...a, ...change }, b)).not.toBe(fingerprint);
   });
+});
+
+it('keeps the fingerprint when page hashes arrive later without new evidence', () => {
+  const a = doc('a');
+  const unprocessed = doc('b', { pageHashes: [] });
+  expect(computeInputFingerprint(a, doc('b'))).toBe(computeInputFingerprint(a, unprocessed));
 });
 
 describe('pairs', () => {

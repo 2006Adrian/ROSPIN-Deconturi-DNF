@@ -127,28 +127,6 @@ function comparePages(
   return { compared, matches: matches.slice(0, MAX_REPORTED_PAGE_PAIRS) };
 }
 
-/**
- * SHA-256 of everything the rules read from both documents, in canonical order. Together with
- * `DUPLICATE_RULES_VERSION` it tells whether a stored result is still valid. Never expose it: the inputs
- * are guessable, so it could confirm the content of a document.
- */
-export function computeInputFingerprint(
-  a: DuplicateDocumentInput,
-  b: DuplicateDocumentInput
-): string {
-  const { firstAttachmentId } = canonicalPair(a.attachmentId, b.attachmentId);
-  const inputs = (firstAttachmentId === a.attachmentId ? [a, b] : [b, a]).map((document) => {
-    const metadata = normalizeMetadata(document.metadata);
-    return [
-      document.attachmentId,
-      normalizeSha256(document.sha256),
-      METADATA_FIELDS.map((field) => metadata[field]),
-      document.pageHashes,
-    ];
-  });
-  return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
-}
-
 /** Symmetric: swapping the arguments gives a deeply equal result. */
 export function evaluateDuplicatePair(
   a: DuplicateDocumentInput,
@@ -198,4 +176,35 @@ export function evaluateDuplicatePair(
     differingFields,
     visualComparison,
   };
+}
+
+/**
+ * SHA-256 of what a stored result depends on, in canonical order: content hash and normalised metadata
+ * of both documents, and whether they look similar. Together with `DUPLICATE_RULES_VERSION` it tells
+ * whether the result is still valid.
+ *
+ * The page hashes themselves are left out on purpose. They are derived from content that is already
+ * covered, and they may be computed later than the first review: if they bring no new evidence, an
+ * existing human decision must remain valid.
+ *
+ * Never expose the value: the inputs are guessable, so it could confirm the content of a document.
+ */
+export function computeInputFingerprint(
+  a: DuplicateDocumentInput,
+  b: DuplicateDocumentInput
+): string {
+  const { firstAttachmentId } = canonicalPair(a.attachmentId, b.attachmentId);
+  const evaluation = evaluateDuplicatePair(a, b);
+  const documents = (firstAttachmentId === a.attachmentId ? [a, b] : [b, a]).map((document) => {
+    const metadata = normalizeMetadata(document.metadata);
+    return [
+      document.attachmentId,
+      normalizeSha256(document.sha256),
+      METADATA_FIELDS.map((field) => metadata[field]),
+    ];
+  });
+  const looksSimilar = evaluation.comparable && evaluation.visualComparison === 'SIMILAR';
+  return createHash('sha256')
+    .update(JSON.stringify([documents, looksSimilar]))
+    .digest('hex');
 }
