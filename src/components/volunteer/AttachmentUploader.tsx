@@ -14,6 +14,10 @@ import {
   type SupportedLocale,
   type VolunteerApiClient,
 } from '@/lib/client';
+import {
+  getAttachmentAutoRedactionDisplay,
+  getAttachmentSafeDownloadForVolunteer,
+} from '@/lib/client/receipt-review';
 import { ERROR_CODES } from '@/shared/contracts/errors';
 
 export interface AttachmentUploaderProps {
@@ -24,8 +28,10 @@ export interface AttachmentUploaderProps {
   readonly attachments: readonly ClientAttachmentDto[];
   readonly editable: boolean;
   readonly disabled?: boolean;
+  readonly ocrAutoEnabled?: boolean;
   readonly receiptReview?: ReactNode;
   readonly onChanged: () => Promise<void> | void;
+  readonly onUploaded?: (attachment: ClientAttachmentDto) => void;
   readonly onConflict?: () => Promise<void> | void;
   readonly apiClient?: VolunteerApiClient;
 }
@@ -37,7 +43,9 @@ export interface AttachmentUploaderProps {
  * - Checking it explicitly attests `STANDARD`.
  * - Separate mutually exclusive checkbox flags `RESTRICTED_SENSITIVE`.
  * - NEVER submits a raw `sensitivityStatus` field.
- * - Renders the mandatory ROSPIN name & CUI reminder beside every upload control.
+ * - NEVER renders clickable links to unverified restricted originals (`E01`).
+ * - Displays automatic OCR redaction status badges (`AUTO_OCR_REDACTION` / `REDACTED` / `FAILED`)
+ *   and triggers `onUploaded` for streamlined OCR-first pre-fill (`#23`).
  */
 export function AttachmentUploader({
   locale,
@@ -47,8 +55,10 @@ export function AttachmentUploader({
   attachments,
   editable,
   disabled = false,
+  ocrAutoEnabled = false,
   receiptReview,
   onChanged,
+  onUploaded,
   onConflict,
   apiClient = defaultVolunteerApiClient,
 }: AttachmentUploaderProps) {
@@ -98,7 +108,7 @@ export function AttachmentUploader({
 
     setUploading(true);
     try {
-      await apiClient.uploadAttachment(expenseId, lineId, {
+      const uploaded = await apiClient.uploadAttachment(expenseId, lineId, {
         version: expenseVersion,
         file: selectedFile,
         confirmedNoSensitiveData,
@@ -111,6 +121,9 @@ export function AttachmentUploader({
         fileInputRef.current.value = '';
       }
       await onChanged();
+      if (uploaded.attachment) {
+        onUploaded?.(uploaded.attachment);
+      }
     } catch (err) {
       if (err instanceof ClientApiError) {
         setHasConflict(err.code === ERROR_CODES.CONFLICT);
@@ -159,38 +172,95 @@ export function AttachmentUploader({
         <p className="rospin-help">{t.attachment.emptyList}</p>
       ) : (
         <ul className="rospin-attachment-list">
-          {attachments.map((att) => (
-            <li key={att.id} className="rospin-attachment-item">
-              <div>
-                <div style={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{att.originalName}</div>
-                <div className="rospin-help">
-                  {att.mimeType} · {formatFileSize(att.sizeBytes)} ·{' '}
-                  <span>{t.sensitivity[att.sensitivityStatus]}</span>
-                </div>
-              </div>
+          {attachments.map((att) => {
+            const redaction = getAttachmentAutoRedactionDisplay(att);
+            const safeDownload = getAttachmentSafeDownloadForVolunteer(att);
+            const kindsSuffix =
+              redaction.detectedKinds.length > 0 ? ` (${redaction.detectedKinds.join(', ')})` : '';
 
-              <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                <a
-                  href={att.downloadUrl}
-                  className="rospin-btn rospin-btn-secondary rospin-btn-sm"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {t.attachment.downloadLink}
-                </a>
-                {editable ? (
-                  <button
-                    type="button"
-                    className="rospin-btn rospin-btn-danger rospin-btn-sm"
-                    onClick={() => void handleDelete(att.id)}
-                    disabled={isBusy}
-                  >
-                    {t.attachment.removeCta}
-                  </button>
-                ) : null}
-              </div>
-            </li>
-          ))}
+            return (
+              <li key={att.id} className="rospin-attachment-item">
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, overflowWrap: 'anywhere' }}>
+                    {att.originalName}
+                  </div>
+                  <div className="rospin-help">
+                    {att.mimeType} · {formatFileSize(att.sizeBytes)} ·{' '}
+                    <span>{t.sensitivity[att.sensitivityStatus]}</span>
+                  </div>
+
+                  {redaction.kind === 'AUTO_REDACTED' ? (
+                    <div
+                      style={{ marginTop: '0.35rem' }}
+                      data-testid={`auto-redaction-status-${att.id}`}
+                    >
+                      <span className="rospin-badge rospin-badge-verified">
+                        ✓ {t.attachment.autoRedactedBadge}
+                        {kindsSuffix}
+                      </span>
+                      <p className="rospin-help" style={{ margin: '0.25rem 0 0' }}>
+                        {t.attachment.autoRedactedHint}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {redaction.kind === 'AUTO_REDACTION_FAILED' ? (
+                    <div
+                      style={{ marginTop: '0.35rem' }}
+                      role="status"
+                      data-testid={`auto-redaction-failed-${att.id}`}
+                    >
+                      <span className="rospin-badge rospin-badge-rejected">
+                        ! {t.attachment.autoRedactionFailedBadge}
+                        {kindsSuffix}
+                      </span>
+                      <p className="rospin-help" style={{ margin: '0.25rem 0 0' }}>
+                        {t.attachment.autoRedactionFailedHint}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {redaction.kind === 'FINANCE_REDACTED' ? (
+                    <div style={{ marginTop: '0.35rem' }}>
+                      <span className="rospin-badge rospin-badge-verified">
+                        ✓ {t.attachment.financeRedactedBadge}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  {safeDownload ? (
+                    <a
+                      href={safeDownload.href}
+                      className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {safeDownload.isRedactedCopy
+                        ? t.attachment.downloadRedactedLink
+                        : t.attachment.downloadLink}
+                    </a>
+                  ) : (
+                    <span className="rospin-badge" data-testid={`restricted-blocked-${att.id}`}>
+                      {t.attachment.restrictedPreviewBlocked}
+                    </span>
+                  )}
+
+                  {editable ? (
+                    <button
+                      type="button"
+                      className="rospin-btn rospin-btn-danger rospin-btn-sm"
+                      onClick={() => void handleDelete(att.id)}
+                      disabled={isBusy}
+                    >
+                      {t.attachment.removeCta}
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
 
@@ -204,7 +274,7 @@ export function AttachmentUploader({
               ref={fileInputRef}
               id={fileInputId}
               type="file"
-              accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+              accept="image/*,application/pdf,.jpg,.jpeg,.png,.pdf"
               className="rospin-input"
               disabled={isBusy}
               onChange={(e) => {
@@ -213,7 +283,10 @@ export function AttachmentUploader({
                 setSelectedFile(e.target.files?.[0] ?? null);
               }}
             />
-            <p className="rospin-help">{t.attachment.fileRequirements}</p>
+            <p className="rospin-help">
+              {t.attachment.fileRequirements}
+              {ocrAutoEnabled ? ` ${t.attachment.autoOcrUploadHint}` : ''}
+            </p>
             {selectedFile ? (
               <p className="rospin-help" style={{ color: 'var(--rospin-text)' }}>
                 <strong>{t.attachment.selectedFileLabel}</strong> {selectedFile.name} (
