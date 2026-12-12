@@ -61,6 +61,7 @@ export function storageProof(project) {
       '--rm',
       '--no-deps',
       '-T',
+      '--quiet-pull',
       '--entrypoint',
       'sh',
       'app',
