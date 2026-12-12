@@ -124,16 +124,6 @@ export function AllocationForm({
 
   return (
     <form onSubmit={(event) => void submit(event)} noValidate>
-      {error ? (
-        <div id={`${id}-error`} role="alert" className="rospin-alert rospin-alert-error">
-          <p style={{ margin: 0 }}>{error}</p>
-          {serverCode === 'CONFLICT' ? (
-            <button type="button" className="rospin-btn rospin-btn-secondary" onClick={onReload}>
-              {t.form.reload}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
       {budget ? (
         <p>
           <strong>{budget.projectName}</strong> · {branchNames[budget.branch]}
@@ -276,6 +266,17 @@ export function AllocationForm({
             />
             {t.form.confirmBelow}
           </label>
+        </div>
+      ) : null}
+      {/* Next to the save button, so it is on screen when it appears on a phone. */}
+      {error ? (
+        <div role="alert" className="rospin-alert rospin-alert-error">
+          <p style={{ margin: 0 }}>{error}</p>
+          {serverCode === 'CONFLICT' ? (
+            <button type="button" className="rospin-btn rospin-btn-secondary" onClick={onReload}>
+              {t.form.reload}
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div className="rospin-row-actions">
