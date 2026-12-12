@@ -14,3 +14,4 @@ Use this directory to record:
 - [G2 Operations Runbook](G2-operations.md) — Local Compose backup, restore, storage reconciliation, and readiness probes (`#30`)
 - [Mentor Feedback & Product Direction (2026-12-12)](2026-12-12-mentor-feedback-product-direction.md) — Written Dec 12 ROSPIN mentor clarifications, official Google Form & CUI (`45667935`), and disposition of `#33`–`#39`
 - [ADR-0003](ADR-0003-roadmap-reconciliation-post-mentor-feedback.md) — Post-mentor-feedback governance, superseded V1/V2/Errata passages, priority tiers, dependency graph, and developer execution plan (`#69`–`#73`)
+- [ADR-0004](ADR-0004-mentor-feedback-contracts-schema.md) — Official ROSPIN project catalog, additive Google Form / foreign-currency fields, and automatic OCR-redaction schema & API contracts (`#69`)
