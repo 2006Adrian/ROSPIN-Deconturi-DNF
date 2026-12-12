@@ -14,9 +14,6 @@
  * - Repeatable: re-running produces ZERO duplicate rows.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import {
   AttachmentClassificationSource,
   AttachmentSensitivityStatus,
@@ -26,34 +23,9 @@ import {
   PrismaClient,
   Role,
 } from '@prisma/client';
-import { localDiskStorageProvider } from '../src/infrastructure/storage/local-disk-storage.provider';
 import { checkMinorAccountEligibility } from '../src/shared/contracts/minor-eligibility';
 
 const prisma = new PrismaClient();
-
-async function seedAttachmentFile(
-  filename: 'standard-receipt-001.png' | 'restricted-invoice-002.pdf'
-) {
-  const contents = await readFile(join('prisma', 'fixtures', filename));
-  const storageKey = `demo-fixtures/${filename}`;
-  const sha256 = createHash('sha256').update(contents).digest('hex');
-  const baseDir = localDiskStorageProvider.getBaseDir();
-  const objectDir = join(baseDir, 'objects', 'demo-fixtures');
-  const stagingDir = join(baseDir, 'staging');
-  const target = join(objectDir, filename);
-  const staging = join(stagingDir, `.${filename}.${randomUUID()}`);
-  await Promise.all([
-    mkdir(objectDir, { recursive: true }),
-    mkdir(stagingDir, { recursive: true }),
-  ]);
-  try {
-    await writeFile(staging, contents, { flag: 'wx' });
-    await rename(staging, target);
-  } finally {
-    await rm(staging, { force: true });
-  }
-  return { storageKey, sizeBytes: contents.length, sha256 };
-}
 
 export const SEED_IDS = {
   users: {
@@ -319,16 +291,17 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
     },
   });
 
-  const standardFile = await seedAttachmentFile('standard-receipt-001.png');
   await client.attachment.upsert({
     where: { id: SEED_IDS.attachments.standardFixture },
-    update: { sizeBytes: standardFile.sizeBytes, sha256: standardFile.sha256 },
+    update: {},
     create: {
       id: SEED_IDS.attachments.standardFixture,
       expenseLineId: SEED_IDS.lines.ac3Line1,
-      ...standardFile,
+      storageKey: 'demo-fixtures/standard-receipt-001.png',
       originalName: 'bon-demo-standard.png',
       mimeType: 'image/png',
+      sizeBytes: 1024,
+      sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
       sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
       classificationSource: AttachmentClassificationSource.DEMO_FIXTURE,
       classifiedById: SEED_IDS.users.dualVolunteerCoordinatorCluj,
@@ -368,16 +341,17 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
     },
   });
 
-  const restrictedFile = await seedAttachmentFile('restricted-invoice-002.pdf');
   await client.attachment.upsert({
     where: { id: SEED_IDS.attachments.restrictedFixture },
-    update: { sizeBytes: restrictedFile.sizeBytes, sha256: restrictedFile.sha256 },
+    update: {},
     create: {
       id: SEED_IDS.attachments.restrictedFixture,
       expenseLineId: SEED_IDS.lines.restrictedLine1,
-      ...restrictedFile,
+      storageKey: 'demo-fixtures/restricted-invoice-002.pdf',
       originalName: 'factura-sensibila-demo.pdf',
       mimeType: 'application/pdf',
+      sizeBytes: 2048,
+      sha256: '2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae',
       sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
       classificationSource: AttachmentClassificationSource.DEMO_FIXTURE,
       classifiedById: SEED_IDS.users.financiarGlobal,

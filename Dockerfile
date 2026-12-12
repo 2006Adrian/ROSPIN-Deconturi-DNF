@@ -30,7 +30,6 @@ COPY --from=builder /app/next.config.ts ./next.config.ts
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/src/infrastructure/storage/local-disk-storage.provider.ts ./src/infrastructure/storage/local-disk-storage.provider.ts
 COPY --from=builder /app/src/shared/contracts ./src/shared/contracts
 COPY --from=builder /app/assets ./assets
 COPY --from=builder /app/scripts/smoke-pdf-fonts.mjs ./scripts/smoke-pdf-fonts.mjs
