@@ -1,6 +1,6 @@
 # ROSPIN Deconturi — Frozen API Contract (G0)
 
-**Status:** Frozen (`#6` / `G0-01` + `#7` / `G0-02`)  
+**Status:** Frozen (`#6` / `G0-01` + `#7` / `G0-02`); G1 additions in §4 (`#18` / `G1-01`)  
 **Owner:** DEV1 (Contract Freeze & Foundation Owner)  
 **Change Policy:** Any post-freeze modification requires an explicit `CONTRACT_CHANGE` issue + short ADR in `docs/decisions/` approved by DEV1 and the project maintainer (`Technical Errata` §19, `AGENTS.md` §5).
 
@@ -15,7 +15,7 @@
 - **Branch Scope (`E15`):** `User.branch` NEVER grants permissions. Scope is derived exclusively from `UserRole` (`branch = null` means all 5 `Branch` enum values).
 - **Money (`[PDF]` p. 7, `[V1]` §3.3):** Integer minor units (`amountMinor`, `totalMinor`) only; never floating-point arithmetic. Limits are strictly below PostgreSQL 32-bit `INT4` max (`2,147,483,647`): `MAX_LINE_AMOUNT_MINOR = 1,000,000,000` (10,000,000.00 RON) and `MAX_EXPENSE_TOTAL_MINOR = 2,000,000,000` (20,000,000.00 RON), enforced on both individual lines and aggregate sums.
 - **Demo IBANs (`[V1]` §4.3):** Demo persistence accepts ONLY clearly synthetic IBANs containing the `TEST` bank marker (e.g. `RO00TEST0000000000001234`, `RO49TEST0000000000001234`). Real-looking IBANs are strictly rejected.
-- **G0 Project Catalog (`[V1]` §§1, 3.2, 17):** `Expense.project` is a V1-compatible string/code validated against the static fictional G0 demo catalog (`ROSDC`, `MASTERCLASS`, `ROSPIN_ACADEMY` in `src/shared/contracts/projects.ts`). Persistent `Project` table is introduced additively in G1 (`#18`).
+- **G0 Project Catalog (`[V1]` §§1, 3.2, 17):** `Expense.project` is a V1-compatible string/code validated against the static fictional G0 demo catalog (`ROSDC`, `MASTERCLASS`, `ROSPIN_ACADEMY` in `src/shared/contracts/projects.ts`). The persistent `Project` table added in G1 (`#18`) is seeded with the same codes; `Expense.project` remains a string without a foreign key.
 
 ---
 
@@ -75,3 +75,45 @@
 | `POST` / `GET`             | `/api/expenses/:id/documents`                   | `dev3` (`#11`) | `FINANCIAR` generates `PRE_PAYMENT`/`FINAL` PDF in PostgreSQL `bytea` (`E05`, `E10`, `E12`)                                                                                                                   |
 | `GET`                      | `/api/documents/:id`                            | `dev3` (`#11`) | Byte-exact archived download (`fullPdfBytes` `FINANCIAR` only; `redactedPdfBytes` non-finance)                                                                                                                |
 | `GET`                      | `/api/reports/export?project=...&month=YYYY-MM` | `dev3` (`#12`) | `FINANCIAR` scoped CSV (`PAID` by `paidAt` in `Europe/Bucharest`, formula-injection safe, IBAN omitted)                                                                                                       |
+
+---
+
+## 4. G1 Extension Contract (`#18`, ADR-0001)
+
+### 4.1 Flags and guard
+
+`OCR_ENABLED`, `PDF_EXTRACTION_ENABLED`, `DUPLICATE_REVIEW_ENABLED`, `PROJECT_BUDGETS_ENABLED` and `ADVANCES_ENABLED` default to `false`; only the text `true` enables a flag. The two financial flags stay `false` until `#36` / `#37` are answered.
+
+Every G1 handler and service calls `assertFeatureEnabled(flag | flags[])` from `src/shared/contracts/feature-flags.ts`. Order: `requireAuth` (`401`) → `requireCsrf` for mutations (`403 CSRF_*`) → `assertFeatureEnabled` (`403 FEATURE_DISABLED`) → role, branch scope (`E15`) and resource checks. An enabled flag grants no right.
+
+### 4.2 Error codes
+
+|  HTTP | Code                               | Meaning                                                                                  |
+| ----: | ---------------------------------- | ---------------------------------------------------------------------------------------- |
+| `403` | `FEATURE_DISABLED`                 | The extension flag is `false`                                                            |
+| `409` | `BUDGET_PERIOD_OVERLAP`            | `ProjectBudget` period overlaps for the same project and branch (`E02`)                  |
+| `409` | `ADVANCE_ALREADY_LINKED`           | The advance or the expense already has an active link (`E03`)                            |
+| `409` | `BUDGET_EXCEEDED`                  | Strict cap only, if confirmed through `#36` (`#19`)                                      |
+| `409` | `SETTLEMENT_CONFIRMATION_REQUIRED` | Finance has not confirmed the payment/return/zero difference (`#20`)                     |
+| `409` | `SCOPE_MISMATCH`                   | Advance and expense differ in author, project or branch (`#20`)                          |
+| `504` | `OCR_TIMEOUT`                      | Local extraction exceeded its time limit; manual entry stays available (`#21`)           |
+
+The last four are in `G1_ERROR_CODES`. `mapG1ConstraintError` (`src/infrastructure/db/constraint-errors.ts`) turns the `E02` / `E03` database violations into the `409` codes without naming the conflicting row.
+
+### 4.3 Reserved endpoints
+
+Request and response details are completed by the owning issue.
+
+| Method           | Endpoint                                          | Owner | Flag                       |
+| ---------------- | ------------------------------------------------- | ----- | -------------------------- |
+| `GET`            | `/api/projects`                                   | `#19` | `PROJECT_BUDGETS_ENABLED`  |
+| `GET` / `POST`   | `/api/budgets`                                    | `#19` | `PROJECT_BUDGETS_ENABLED`  |
+| `GET` / `PATCH`  | `/api/budgets/:id`                                | `#19` | `PROJECT_BUDGETS_ENABLED`  |
+| `GET`            | `/api/budgets/:id/entries`                        | `#19` | `PROJECT_BUDGETS_ENABLED`  |
+| `GET` / `POST`   | `/api/advances`                                   | `#20` | `ADVANCES_ENABLED`         |
+| `GET` / `PATCH`  | `/api/advances/:id`                               | `#20` | `ADVANCES_ENABLED`         |
+| `POST`           | `/api/advances/:id/{submit,approve,reject,issue}` | `#20` | `ADVANCES_ENABLED`         |
+| `POST`/`DELETE`  | `/api/expenses/:id/advance`                       | `#20` | `ADVANCES_ENABLED`         |
+| `POST`           | `/api/attachments/:id/extract`                    | `#21` | `OCR_ENABLED`; PDF input also `PDF_EXTRACTION_ENABLED` |
+| `GET`            | `/api/expenses/:id/duplicate-reviews`             | `#22` | `DUPLICATE_REVIEW_ENABLED` |
+| `POST`           | `/api/duplicate-reviews/:id/resolve`              | `#22` | `DUPLICATE_REVIEW_ENABLED`; body `ResolveDuplicateReviewInputSchema` |

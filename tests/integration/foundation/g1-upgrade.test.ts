@@ -1,0 +1,317 @@
+/**
+ * REG-02 / E14: real `prisma migrate deploy` runs, each in its own throwaway PostgreSQL schema of
+ * the test database. The public schema used by the other suites is never modified.
+ */
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { PrismaClient } from '@prisma/client';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runSeed } from '../../../prisma/seed';
+
+const describePg = process.env.DATABASE_URL?.trim() ? describe : describe.skip;
+
+const execFileAsync = promisify(execFile);
+const root = resolve(__dirname, '../../..');
+const V1_MIGRATION = '20261212000000_init_g0_foundation';
+const G1_MIGRATION = '20261212120000_g1_additive_schema';
+const HASH_MIGRATION = '20261212130000_g1_attachment_perceptual_hash';
+const V1_TABLES = [
+  'Attachment',
+  'AuditLog',
+  'Expense',
+  'ExpenseDocument',
+  'ExpenseDocumentRevision',
+  'ExpenseLine',
+  'PointTransaction',
+  'User',
+  'UserRole',
+];
+const ALL_TABLES = [
+  ...V1_TABLES,
+  'Advance',
+  'AdvanceSettlement',
+  'AttachmentPerceptualHash',
+  'BudgetEntry',
+  'DuplicateReview',
+  'Project',
+  'ProjectBudget',
+  'ReceiptExtraction',
+].sort();
+
+function urlForSchema(schema: string): string {
+  const url = new URL(process.env.DATABASE_URL!);
+  url.searchParams.set('schema', schema);
+  return url.toString();
+}
+
+async function migrateDeploy(schema: string, prismaDir: string): Promise<string> {
+  const cli = join(root, 'node_modules/prisma/build/index.js');
+  const { stdout } = await execFileAsync(
+    process.execPath,
+    [cli, 'migrate', 'deploy', '--schema', join(prismaDir, 'schema.prisma')],
+    { cwd: root, env: { ...process.env, DATABASE_URL: urlForSchema(schema) } }
+  );
+  return stdout;
+}
+
+async function tableNames(db: PrismaClient, schema: string): Promise<string[]> {
+  const rows = await db.$queryRaw<Array<{ table_name: string }>>`
+    SELECT table_name::text FROM information_schema.tables
+    WHERE table_schema = ${schema} AND table_name <> '_prisma_migrations'
+  `;
+  return rows.map((row) => row.table_name).sort();
+}
+
+/** CHECK and EXCLUDE constraints plus partial indexes: everything Prisma cannot express. */
+async function manualConstraints(db: PrismaClient, schema: string): Promise<string[]> {
+  const rows = await db.$queryRaw<Array<{ name: string }>>`
+    SELECT c.conname::text AS name FROM pg_constraint c
+      JOIN pg_namespace n ON n.oid = c.connamespace
+      WHERE n.nspname = ${schema} AND c.contype IN ('c', 'x')
+    UNION ALL
+    SELECT indexname::text FROM pg_indexes
+      WHERE schemaname = ${schema} AND indexdef LIKE '% WHERE %'
+  `;
+  return rows.map((row) => row.name);
+}
+
+async function v1Rows(db: PrismaClient, schema: string): Promise<Record<string, unknown[]>> {
+  const result: Record<string, unknown[]> = {};
+  for (const table of V1_TABLES) {
+    result[table] = await db.$queryRawUnsafe<unknown[]>(
+      `SELECT to_jsonb(t) AS row FROM "${schema}"."${table}" t ORDER BY t."id"`
+    );
+  }
+  return result;
+}
+
+/** One coherent PAID expense touching every G0 table, with a project code outside the catalog. */
+async function populateV1(db: PrismaClient): Promise<void> {
+  await db.user.create({
+    data: {
+      id: 'v1-author',
+      email: 'v1.author@example.com',
+      name: 'Demo Voluntar V1',
+      birthDate: new Date(Date.UTC(2000, 0, 2)),
+      branch: 'CLUJ_NAPOCA',
+      roles: { create: { role: 'VOLUNTAR', branch: 'CLUJ_NAPOCA' } },
+    },
+  });
+  await db.user.create({
+    data: {
+      id: 'v1-finance',
+      email: 'v1.finance@example.com',
+      name: 'Demo Financiar V1',
+      roles: { create: { role: 'FINANCIAR' } },
+    },
+  });
+  await db.expense.create({
+    data: {
+      id: 'v1-paid',
+      authorId: 'v1-author',
+      project: 'PROIECT_ISTORIC_V1',
+      branch: 'CLUJ_NAPOCA',
+      status: 'PAID',
+      iban: 'RO00TEST0000000000001234',
+      totalMinor: 15_000,
+      version: 5,
+      expenseContentVersion: 2,
+      paidAt: new Date(Date.UTC(2026, 10, 30, 22, 30)),
+      lines: {
+        create: {
+          date: new Date(Date.UTC(2026, 10, 20)),
+          supplier: 'Furnizor Demo SRL',
+          documentType: 'INVOICE',
+          documentNumber: 'FAC-V1-1',
+          amountMinor: 15_000,
+          attachments: {
+            create: {
+              storageKey: 'v1/key-1',
+              originalName: 'factura-demo.pdf',
+              mimeType: 'application/pdf',
+              sizeBytes: 2048,
+              sha256: 'c'.repeat(64),
+              sensitivityStatus: 'STANDARD',
+              classifiedById: 'v1-finance',
+            },
+          },
+        },
+      },
+      documents: {
+        create: {
+          documentNumber: 'DEMO-V1-0001',
+          expenseContentVersion: 2,
+          revisions: {
+            create: {
+              revision: 1,
+              kind: 'FINAL',
+              statusAtGeneration: 'PAID',
+              expenseRowVersionAtGeneration: 5,
+              templateVersion: 'v1',
+              generatedById: 'v1-finance',
+              fullPdfBytes: Buffer.from('%PDF-demo-full'),
+              redactedPdfBytes: Buffer.from('%PDF-demo-redacted'),
+              fullSha256: 'd'.repeat(64),
+              redactedSha256: 'e'.repeat(64),
+            },
+          },
+        },
+      },
+    },
+  });
+  await db.expense.create({
+    data: { id: 'v1-draft', authorId: 'v1-author', branch: 'CLUJ_NAPOCA' },
+  });
+  await db.auditLog.create({
+    data: {
+      actorId: 'v1-finance',
+      action: 'decont.paid',
+      entity: 'Expense',
+      entityId: 'v1-paid',
+      details: { from: 'VERIFIED', to: 'PAID' },
+    },
+  });
+  await db.pointTransaction.create({
+    data: {
+      userId: 'v1-author',
+      points: 5,
+      reason: 'demo',
+      source: 'events',
+      sourceId: 'v1',
+      idempotencyKey: 'events:v1:v1-author',
+    },
+  });
+}
+
+describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
+  const suffix = randomUUID().replaceAll('-', '').slice(0, 10);
+  const emptySchema = `g1_empty_${suffix}`;
+  const upgradeSchema = `g1_upgrade_${suffix}`;
+  const stagedSchema = `g1_staged_${suffix}`;
+  const prismaDir = join(root, 'prisma');
+  const admin = new PrismaClient();
+  const tempDirs: string[] = [];
+  let v1Dir: string;
+  let firstG1Dir: string;
+
+  /** A prisma directory that still knows only the given migrations. */
+  const prismaDirWith = (...migrations: string[]): string => {
+    const dir = mkdtempSync(join(tmpdir(), 'rospin-prisma-'));
+    tempDirs.push(dir);
+    cpSync(join(prismaDir, 'schema.prisma'), join(dir, 'schema.prisma'));
+    for (const entry of ['migration_lock.toml', ...migrations]) {
+      cpSync(join(prismaDir, 'migrations', entry), join(dir, 'migrations', entry), {
+        recursive: true,
+      });
+    }
+    return dir;
+  };
+
+  beforeAll(() => {
+    v1Dir = prismaDirWith(V1_MIGRATION);
+    firstG1Dir = prismaDirWith(V1_MIGRATION, G1_MIGRATION);
+  });
+
+  afterAll(async () => {
+    for (const schema of [emptySchema, upgradeSchema, stagedSchema]) {
+      await admin.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    }
+    await admin.$disconnect();
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('migrates an empty database with every manual constraint and is a no-op when repeated', async () => {
+    await migrateDeploy(emptySchema, prismaDir);
+    expect(await tableNames(admin, emptySchema)).toEqual(ALL_TABLES);
+    expect(await manualConstraints(admin, emptySchema)).toEqual(
+      expect.arrayContaining([
+        'ProjectBudget_period_valid',
+        'ProjectBudget_no_overlapping_periods',
+        'AdvanceSettlement_unlinked_not_settled',
+        'AdvanceSettlement_one_active_per_advance',
+        'AdvanceSettlement_one_active_per_expense',
+        'ReceiptExtraction_suggestions_no_iban',
+        'AttachmentPerceptualHash_contentHash_format',
+        'AttachmentPerceptualHash_algorithmVersion_format',
+        'AttachmentPerceptualHash_pageHashes_shape',
+        'DuplicateReview_one_current_per_pair',
+      ])
+    );
+    expect(await migrateDeploy(emptySchema, prismaDir)).toContain('No pending migrations to apply');
+  }, 120_000);
+
+  it('migrates a populated V1 database and preserves every G0 row', async () => {
+    await migrateDeploy(upgradeSchema, v1Dir);
+    expect(await tableNames(admin, upgradeSchema)).toEqual(V1_TABLES);
+
+    const db = new PrismaClient({ datasourceUrl: urlForSchema(upgradeSchema) });
+    try {
+      await populateV1(db);
+      const before = await v1Rows(db, upgradeSchema);
+      for (const table of V1_TABLES) {
+        expect(before[table]!.length, table).toBeGreaterThan(0);
+      }
+
+      const output = await migrateDeploy(upgradeSchema, prismaDir);
+      expect(output).toContain(`Applying migration \`${G1_MIGRATION}\``);
+      expect(output).toContain(`Applying migration \`${HASH_MIGRATION}\``);
+      expect(output).not.toContain(`Applying migration \`${V1_MIGRATION}\``);
+      expect(await tableNames(admin, upgradeSchema)).toEqual(ALL_TABLES);
+      expect(await v1Rows(db, upgradeSchema)).toEqual(before);
+
+      // The current seed also runs on the upgraded data and leaves the old rows alone.
+      await runSeed(db);
+      await runSeed(db);
+      expect(await db.project.count()).toBe(3);
+      const afterSeed = await v1Rows(db, upgradeSchema);
+      for (const table of V1_TABLES) {
+        expect(afterSeed[table], table).toEqual(expect.arrayContaining(before[table]!));
+      }
+    } finally {
+      await db.$disconnect();
+    }
+  }, 120_000);
+
+  it('adds the perceptual hash table to a database that already has the first G1 migration', async () => {
+    await migrateDeploy(stagedSchema, firstG1Dir);
+    expect(await tableNames(admin, stagedSchema)).not.toContain('AttachmentPerceptualHash');
+
+    const db = new PrismaClient({ datasourceUrl: urlForSchema(stagedSchema) });
+    try {
+      await populateV1(db);
+      const { id: attachmentId } = await db.attachment.findFirstOrThrow();
+      await db.receiptExtraction.create({
+        data: {
+          attachmentId,
+          contentHash: 'c'.repeat(64),
+          engineVersion: 'e1',
+          parserVersion: 'p1',
+        },
+      });
+      const v1Before = await v1Rows(db, stagedSchema);
+      const extractionsBefore = await db.receiptExtraction.findMany();
+
+      const output = await migrateDeploy(stagedSchema, prismaDir);
+      expect(output).toContain(`Applying migration \`${HASH_MIGRATION}\``);
+      expect(output).not.toContain(`Applying migration \`${G1_MIGRATION}\``);
+      expect(await tableNames(admin, stagedSchema)).toEqual(ALL_TABLES);
+      expect(await v1Rows(db, stagedSchema)).toEqual(v1Before);
+      expect(await db.receiptExtraction.findMany()).toEqual(extractionsBefore);
+
+      await db.attachmentPerceptualHash.create({
+        data: {
+          attachmentId,
+          contentHash: 'c'.repeat(64),
+          algorithmVersion: 'dct24-v1',
+          pageHashes: [null],
+        },
+      });
+    } finally {
+      await db.$disconnect();
+    }
+  }, 120_000);
+});

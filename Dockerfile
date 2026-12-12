@@ -34,6 +34,8 @@ COPY --from=builder /app/src/shared/contracts ./src/shared/contracts
 # OCR engine files loaded from disk at runtime (E13): worker script, models and their licences
 COPY --from=builder /app/src/modules/ocr/worker ./src/modules/ocr/worker
 COPY --from=builder /app/src/modules/ocr/assets ./src/modules/ocr/assets
+COPY --from=builder /app/assets ./assets
+COPY --from=builder /app/scripts/smoke-pdf-fonts.mjs ./scripts/smoke-pdf-fonts.mjs
 COPY --from=builder /app/docker-entrypoint.sh ./docker-entrypoint.sh
 
 RUN chmod +x ./docker-entrypoint.sh

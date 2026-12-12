@@ -1,0 +1,222 @@
+/* ============================================================================
+ * ROSPIN Deconturi — Unified Top Bar Stylesheet
+ * Shared identically across Login, Volunteer, Coordinator, Finance, Admin,
+ * and Expense Detail pages (360px+ responsive, WCAG AA focus rings).
+ * ============================================================================ */
+
+.rospin-unified-skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: #ffd12d;
+  color: #111111;
+  padding: 0.5rem 1rem;
+  font-weight: 700;
+  z-index: 200;
+  text-decoration: none;
+}
+
+.rospin-unified-skip-link:focus {
+  left: 0.75rem;
+  top: 0.75rem;
+  border-radius: 8px;
+}
+
+.rospin-unified-ribbon {
+  height: 4px;
+  width: 100%;
+  background: linear-gradient(90deg, #14b4e4 0%, #ffd12d 50%, #f46c34 100%);
+}
+
+.rospin-unified-demo-bar {
+  background: #141418;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 0.78rem;
+  padding: 0.4rem 1rem;
+  text-align: center;
+}
+
+.rospin-unified-header {
+  background: rgba(17, 17, 17, 0.94);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  backdrop-filter: blur(10px);
+}
+
+.rospin-unified-header-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0.65rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 0.9rem;
+}
+
+.rospin-unified-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  text-decoration: none;
+  color: #f5f7fa;
+  flex-shrink: 0;
+}
+
+.rospin-unified-brand-title {
+  display: block;
+  font-weight: 800;
+  font-size: 0.98rem;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.rospin-unified-brand-sub {
+  display: block;
+  font-size: 0.72rem;
+  color: #14b4e4;
+  font-weight: 600;
+}
+
+.rospin-unified-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.rospin-unified-nav-link {
+  color: rgba(255, 255, 255, 0.74);
+  text-decoration: none;
+  font-size: 0.84rem;
+  font-weight: 600;
+  padding: 0.38rem 0.68rem;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.rospin-unified-nav-link:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.rospin-unified-nav-link[aria-current='page'] {
+  color: #ffd12d;
+  background: rgba(255, 209, 45, 0.14);
+  border-color: rgba(255, 209, 45, 0.38);
+}
+
+.rospin-unified-utilities {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 100%;
+}
+
+.rospin-quick-role-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+}
+
+.rospin-quick-role-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #9ca3af;
+  white-space: nowrap;
+}
+
+.rospin-quick-role-select {
+  appearance: auto;
+  background: #1a1a1f;
+  color: #f5f7fa;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  max-width: 210px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.rospin-quick-role-select:hover {
+  border-color: rgba(20, 180, 228, 0.55);
+}
+
+.rospin-unified-user-chip {
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+  padding: 0.28rem 0.65rem;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rospin-unified-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  background: rgba(255, 255, 255, 0.05);
+  color: #f5f7fa;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+  padding: 0.3rem 0.68rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.rospin-unified-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.rospin-unified-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.rospin-unified-header a:focus-visible,
+.rospin-unified-header button:focus-visible,
+.rospin-unified-header select:focus-visible {
+  outline: 2px solid #ffd12d;
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  /* A 10-control sticky bar eats ~30% of a 360px viewport; let it scroll away on mobile. */
+  .rospin-unified-header {
+    position: static;
+  }
+}
+
+@media (max-width: 480px) {
+  .rospin-unified-header-inner {
+    padding: 0.6rem 0.75rem;
+  }
+
+  .rospin-quick-role-select {
+    max-width: 170px;
+  }
+}

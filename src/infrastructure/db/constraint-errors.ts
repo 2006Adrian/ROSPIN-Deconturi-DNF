@@ -1,0 +1,52 @@
+/**
+ * Maps violations of the manual G1 PostgreSQL constraints (E02, E03) to stable API errors (#18).
+ *
+ * The messages never mention the conflicting row, so another branch's budget or another user's
+ * expense is not revealed (E03 §4.3).
+ */
+
+import { Prisma } from '@prisma/client';
+import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
+
+const BUDGET_OVERLAP_CONSTRAINT = 'ProjectBudget_no_overlapping_periods';
+const ACTIVE_LINK_INDEXES = [
+  'AdvanceSettlement_one_active_per_advance',
+  'AdvanceSettlement_one_active_per_expense',
+];
+
+/**
+ * Returns the matching `AppError` (`409 BUDGET_PERIOD_OVERLAP` / `409 ADVANCE_ALREADY_LINKED`),
+ * or the original error unchanged. Usage: `catch (err) { throw mapG1ConstraintError(err); }`.
+ */
+export function mapG1ConstraintError(err: unknown): unknown {
+  if (
+    !(err instanceof Prisma.PrismaClientKnownRequestError) &&
+    !(err instanceof Prisma.PrismaClientUnknownRequestError)
+  ) {
+    return err;
+  }
+
+  // Prisma has no dedicated code for exclusion violations (SQLSTATE 23P01): the name is in the message.
+  if (err.message.includes(BUDGET_OVERLAP_CONSTRAINT)) {
+    return new AppError(
+      409,
+      ERROR_CODES.BUDGET_PERIOD_OVERLAP,
+      'Perioada se suprapune cu un buget existent pentru același proiect și aceeași filială.'
+    );
+  }
+
+  const isActiveLinkConflict =
+    ACTIVE_LINK_INDEXES.some((name) => err.message.includes(name)) ||
+    (err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === 'P2002' &&
+      err.meta?.modelName === 'AdvanceSettlement');
+  if (isActiveLinkConflict) {
+    return new AppError(
+      409,
+      ERROR_CODES.ADVANCE_ALREADY_LINKED,
+      'Avansul sau decontul are deja o asociere activă.'
+    );
+  }
+
+  return err;
+}
