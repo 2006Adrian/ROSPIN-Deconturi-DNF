@@ -19,6 +19,7 @@ const root = resolve(__dirname, '../../..');
 const V1_MIGRATION = '20261212000000_init_g0_foundation';
 const G1_MIGRATION = '20261212120000_g1_additive_schema';
 const HASH_MIGRATION = '20261212130000_g1_attachment_perceptual_hash';
+const G2_MIGRATION = '20261212140000_g2_revisions_notifications';
 const V1_TABLES = [
   'Attachment',
   'AuditLog',
@@ -30,7 +31,7 @@ const V1_TABLES = [
   'User',
   'UserRole',
 ];
-const ALL_TABLES = [
+const G1_TABLES = [
   ...V1_TABLES,
   'Advance',
   'AdvanceSettlement',
@@ -41,6 +42,7 @@ const ALL_TABLES = [
   'ProjectBudget',
   'ReceiptExtraction',
 ].sort();
+const ALL_TABLES = [...G1_TABLES, 'ExpenseRevision', 'Notification'].sort();
 
 function urlForSchema(schema: string): string {
   const url = new URL(process.env.DATABASE_URL!);
@@ -197,6 +199,7 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
   const tempDirs: string[] = [];
   let v1Dir: string;
   let firstG1Dir: string;
+  let finalG1Dir: string;
 
   /** A prisma directory that still knows only the given migrations. */
   const prismaDirWith = (...migrations: string[]): string => {
@@ -214,6 +217,7 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
   beforeAll(() => {
     v1Dir = prismaDirWith(V1_MIGRATION);
     firstG1Dir = prismaDirWith(V1_MIGRATION, G1_MIGRATION);
+    finalG1Dir = prismaDirWith(V1_MIGRATION, G1_MIGRATION, HASH_MIGRATION);
   });
 
   afterAll(async () => {
@@ -239,6 +243,8 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
         'AttachmentPerceptualHash_algorithmVersion_format',
         'AttachmentPerceptualHash_pageHashes_shape',
         'DuplicateReview_one_current_per_pair',
+        'ExpenseRevision_positive_expense_version',
+        'ExpenseRevision_snapshot_object',
       ])
     );
     expect(await migrateDeploy(emptySchema, prismaDir)).toContain('No pending migrations to apply');
@@ -285,7 +291,7 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
     }
   }, 120_000);
 
-  it('adds the perceptual hash table to a database that already has the first G1 migration', async () => {
+  it('adds hashes to populated G1, then upgrades to G2 without changing the existing rows', async () => {
     await migrateDeploy(stagedSchema, firstG1Dir);
     expect(await tableNames(admin, stagedSchema)).not.toContain('AttachmentPerceptualHash');
 
@@ -304,20 +310,40 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
       const v1Before = await v1Rows(db, stagedSchema);
       const extractionsBefore = await db.receiptExtraction.findMany();
 
-      const output = await migrateDeploy(stagedSchema, prismaDir);
+      const output = await migrateDeploy(stagedSchema, finalG1Dir);
       expect(output).toContain(`Applying migration \`${HASH_MIGRATION}\``);
       expect(output).not.toContain(`Applying migration \`${G1_MIGRATION}\``);
-      expect(await tableNames(admin, stagedSchema)).toEqual(ALL_TABLES);
+      expect(await tableNames(admin, stagedSchema)).toEqual(G1_TABLES);
       expect(await v1Rows(db, stagedSchema)).toEqual(v1Before);
       expect(await db.receiptExtraction.findMany()).toEqual(extractionsBefore);
 
-      await db.attachmentPerceptualHash.create({
+      const hash = await db.attachmentPerceptualHash.create({
         data: {
           attachmentId,
           contentHash: 'c'.repeat(64),
           algorithmVersion: 'dct24-v1',
           pageHashes: [null],
         },
+      });
+      const g2Output = await migrateDeploy(stagedSchema, prismaDir);
+      expect(g2Output).toContain(`Applying migration \`${G2_MIGRATION}\``);
+      expect(g2Output).not.toContain(`Applying migration \`${HASH_MIGRATION}\``);
+      expect(await tableNames(admin, stagedSchema)).toEqual(ALL_TABLES);
+      expect(await v1Rows(db, stagedSchema)).toEqual(v1Before);
+      expect(await db.receiptExtraction.findMany()).toEqual(extractionsBefore);
+      expect(await db.attachmentPerceptualHash.findUnique({ where: { id: hash.id } })).toEqual(
+        hash
+      );
+      const notification = {
+        recipientId: 'v1-finance',
+        type: 'EXPENSE_APPROVED' as const,
+        entity: 'Expense',
+        entityId: 'v1-paid',
+        eventKey: 'expense:v1-paid:5:EXPENSE_APPROVED',
+      };
+      await db.notification.create({ data: notification });
+      await expect(db.notification.create({ data: notification })).rejects.toMatchObject({
+        code: 'P2002',
       });
     } finally {
       await db.$disconnect();
