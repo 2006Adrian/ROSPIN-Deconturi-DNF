@@ -77,3 +77,45 @@ Migration: `prisma/migrations/20261212160000_g1_09_mentor_contracts/migration.sq
   - `toExpenseDto` (`expense-dto.ts`) masks IBANs defensively across `description`, `supplierCui`, and `exchangeRateSource`.
 - **`Attachment` auto-redaction columns:** adds `AUTO_OCR_REDACTION` to `AttachmentClassificationSource`, `autoRedactionStatus` (`NONE | REDACTED | FAILED`), and `autoRedactionDetectedKinds` validated by `AutoRedactionDetectedKindsSchema` and strict PostgreSQL `jsonb_path_exists` allowlist `Attachment_autoRedactionDetectedKinds_safe` (deduplicated `'IBAN' | 'CNP'` category codes only). `isAttachmentReadyForCoordinatorReview` (`attachment-e01.ts`) fails closed on `autoRedactionStatus === 'FAILED'` unless a verified redacted copy exists.
 - **`ocr.ts` & `g1-schemas.ts`:** additively allow optional `supplierCui`, `detectedCurrency`, and `foreignAmountMinor` (requiring non-`RON` `detectedCurrency`) in `ReceiptExtractionResult` and `ReceiptExtraction.suggestions`.
+
+## P2 Financial Operations Contracts (`#95` / `P2-02`, ADR-0005, `[TEAM_DEFAULT]`)
+
+Migration: `prisma/migrations/20261213000000_p2_financial_operations/migration.sql` (strictly additive; `prisma migrate deploy` only, never `prisma db push`).
+
+### Canonical PostgreSQL Row-Locking Order (`P2_CANONICAL_LOCK_ORDER`)
+
+Every multi-entity transaction acquiring row locks (`SELECT ... FOR UPDATE`) MUST acquire locks in this exact order to eliminate circular deadlocks (`src/shared/contracts/p2-contracts.ts`):
+
+```text
+Project -> ProjectBudget -> Advance -> Expense
+```
+
+### Transactional Hook Ordering (`E11`)
+
+- `P2_WORKFLOW_HOOK_ORDER` (`src/shared/contracts/workflow.ts`): `advanceSettlement: 100`, `budgetAccounting: 110` — runs before `G2_WORKFLOW_HOOK_ORDER` (`expenseRevision: 200`, `notification: 210`) inside the caller's single `Prisma.TransactionClient`.
+- `WorkflowHookContext.metadata` carries optional validated opaque inputs (`overspendJustification`, `settlementConfirmation`) so `WorkflowService` remains 100% free of P2 module imports (`E11`).
+
+### Schema & PostgreSQL Constraint Invariants
+
+| Model / Object | Owner / Consumers | Invariant |
+| --- | --- | --- |
+| `ProjectBudget` | `#19`, `#96`, `#98` | Adds nullable `authorizationRef`, `createdById`; retains `E02` `ProjectBudget_no_overlapping_periods` (`EXCLUDE USING gist`) and `Project` `FOR UPDATE` locking. |
+| `BudgetAllocationEvent` | `#19` | Append-only audit log of budget creation/updates (`reason` non-empty, `limits >= 0`). |
+| `Expense` | `#96`, `#98`, `#102` | Nullable `budgetId` (`ON DELETE RESTRICT`) and `budgetOverspendJustification` (both `NULL` in G0/disabled profiles). |
+| `Advance` | `#20`, `#97`, `#98`, `#101` | Adds `settlementDueDate`, `issuedTransactionDate`, `issuedReference`, `issuedById`, `approvedById`, `budgetOverspendJustification`; DB CHECKs enforce `issuedMinor = requestedMinor`, `issuedById <> authorId`, `approvedById <> authorId`, and atomic issuance consistency across all 6 issuance columns. |
+| `AdvanceDeadlineExtension` | `#20` | Append-only extension history (`newDueDate > previousDueDate`, non-empty `reason`). |
+| `AdvanceSettlement` | `#97`, `#98` | Scenario 4 safe design: `AdvanceSettlementMode = EXPENSE_RECONCILIATION | FULL_RETURN_WITHOUT_EXPENSE`; `expenseId` nullable ONLY in `FULL_RETURN_WITHOUT_EXPENSE` (`AdvanceSettlement_mode_expense_coherent`); refined E03 partial unique index `AdvanceSettlement_one_active_per_expense` (`WHERE unlinkedAt IS NULL AND expenseId IS NOT NULL`); dual-mode `AdvanceSettlement_settled_snapshot` CHECK enforces exact bani arithmetic in both modes. |
+| `FinancialMovement` | `#20`, `#97`, `#98`, `#100` | Append-only actual external transfer record (`amountMinor > 0`, non-empty `reference`, unique `idempotencyKey`). Scenario 2 (`E == A`) creates ZERO rows. |
+| `AdvanceDocument` / `AdvanceDocumentRevision` | `#100` | PostgreSQL `bytea` `fullPdfBytes` / `redactedPdfBytes` with `advance_document_number_seq` (`ADV-YYYY-NNNNNN`), `sha256` format CHECKs, and non-certified operational disclaimers. |
+| `NotificationType` | `#101` | Additive enum values `ADVANCE_{SUBMITTED,RESUBMITTED,APPROVED,REJECTED,ISSUED,SETTLED,DEADLINE_UPCOMING,DEADLINE_DUE,OVERDUE}` and `BUDGET_{THRESHOLD_WARNING,OVERSPEND_ALERT}`. |
+
+### Frozen Shared Modules (`#95`)
+
+- **`src/shared/contracts/errors.ts`** — `P2_ERROR_CODES` (strictly separate from `ERROR_CODES`), `P2ErrorCode`, `ApiErrorCode`.
+- **`src/shared/contracts/feature-flags.ts`** — `getP2FinancialConfig()` (`BUDGET_WARNING_THRESHOLDS`, `ADVANCE_DEFAULT_SETTLEMENT_DAYS`, `ADVANCE_REMINDER_DAYS_BEFORE`); `PROJECT_BUDGETS_ENABLED` and `ADVANCES_ENABLED` remain `false` by default.
+- **`src/shared/contracts/p2-contracts.ts`** — `P2_CANONICAL_LOCK_ORDER`, `evaluateBudgetThresholds`, `formatAdvanceDocumentNumber`, `addCalendarDaysIso`, `diffCalendarDaysIso`, operational PDF disclaimers.
+- **`src/shared/dto/budget-dto.ts`** — `BudgetDto`, `BudgetSummaryDto`, `BudgetEntryDto`, `BudgetImpactDto`, `computeBudgetBalance`, `toBudgetDto`, `toBudgetEntryDto` (integer/BigInt `B - R - S - A`, honest negative availability, E06 scrubbing).
+- **`src/shared/dto/advance-dto.ts`** — `AdvanceDto`, `AdvanceSettlementDto`, `FinancialMovementDto`, `AdvanceDocumentRegistryDto`, `OutstandingAdvanceDto`, `computeAdvanceDueMetrics`, `toAdvanceDto`, `toOutstandingAdvanceDto` (derived `OVERDUE` in `Europe/Bucharest`, zero PDF bytes or IBANs exposed).
+- **`src/shared/validation/p2-budget-schemas.ts` & `p2-advance-schemas.ts`** — strict Zod schemas + E06 parsers for all P2 endpoints plus backward-compatible `ApproveExpenseInputSchema` and `PayExpenseInputSchema`.
+- **`src/modules/auth/rbac.ts`** — additive `canViewBudget`, `assertCanListBudgets`, `assertCanViewBudget`, `assertCanManageBudget`, `canViewAdvance`, `assertCanViewAdvance`, `assertCanEditAdvance`, `assertCanTransitionAdvance`, `assertCanGenerateAdvancePdf`, `assertCanLinkAdvanceToExpense` (read-only `ADMIN`, strict `AC-3` anti-self-approval).
+- **`src/infrastructure/db/constraint-errors.ts`** — maps `E02`, `E03`, `AdvanceSettlement_expenseId_fkey` (`409 EXPENSE_HAS_ADVANCE_HISTORY`), `Advance_issuedMinor_matches_requested` (`409 ADVANCE_ISSUED_AMOUNT_MISMATCH`), and `Advance_{issuedBy,approvedBy}_not_author` (`403 SELF_APPROVAL_FORBIDDEN`).

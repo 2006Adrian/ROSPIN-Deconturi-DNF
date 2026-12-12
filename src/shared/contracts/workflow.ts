@@ -8,6 +8,15 @@
 
 import type { ExpenseStatus, Prisma } from '@prisma/client';
 
+/**
+ * P2 financial effects run before G2 revision/notification hooks within the same transaction
+ * (#95 / ADR-0005; G0 WorkflowService stays decoupled with ZERO P2 imports per E11).
+ */
+export const P2_WORKFLOW_HOOK_ORDER = {
+  advanceSettlement: 100,
+  budgetAccounting: 110,
+} as const;
+
 /** G2 effects run after the expense transition, in this order within the same transaction. */
 export const G2_WORKFLOW_HOOK_ORDER = {
   expenseRevision: 200,
@@ -21,6 +30,8 @@ export interface WorkflowHookContext {
   readonly fromStatus: ExpenseStatus;
   readonly toStatus: ExpenseStatus;
   readonly expenseVersion: number;
+  /** Optional validated opaque metadata passed by route handlers (e.g. overspendJustification, settlementConfirmation). */
+  readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
 export interface WorkflowHook {

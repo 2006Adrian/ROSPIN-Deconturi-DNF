@@ -149,3 +149,64 @@ Both G2 feature flags default to false. #27 and #28 implement the services on th
 - **Submit & revision snapshot compatibility:** `PersistedSubmitExpenseSnapshotSchema` (`expense-schemas.ts`) and `ExpenseRevisionSnapshotSchema` (`g2-schemas.ts`) accept optional additive `supplierCui`, `description`, and foreign-currency fields while preserving 100% backward compatibility for G0/G2 RON-only rows.
 - **Auto-redaction metadata (`Attachment`):** `AttachmentClassificationSource.AUTO_OCR_REDACTION`, `autoRedactionStatus` (`NONE | REDACTED | FAILED`, default `NONE`), and `autoRedactionDetectedKinds` (deduplicated `'IBAN' | 'CNP'` category codes only; never raw values). Client requests cannot arbitrarily set `sensitivityStatus` or `autoRedactionStatus`; `autoRedactionStatus === 'FAILED'` fails closed in `isAttachmentReadyForCoordinatorReview` unless a verified redacted copy exists.
 - **OCR hints (`ReceiptExtractionResult` / `ReceiptExtractionSuggestionsSchema`):** optional `supplierCui`, `detectedCurrency`, and `foreignAmountMinor` (`foreignAmountMinor` requires a non-`RON` `detectedCurrency`).
+
+---
+
+## 7. P2 Financial Operations Contract Freeze (`#95` / `P2-02`, `ADR-0005`, `[TEAM_DEFAULT]`)
+
+All P2 policies are reversible `[TEAM_DEFAULT]` operational defaults for synthetic-data MVP & demo profiles (`ADR-0005`), leaving `#35`, `#39`, and `#93` open as `[PRODUCTION_VALIDATION_REQUIRED]`.
+
+### 7.1 Feature Flags & Configuration
+
+- `PROJECT_BUDGETS_ENABLED` and `ADVANCES_ENABLED` remain **`false` by default** in `getFeatureFlags({})`, `.env.example`, `docker-compose.yml`, and `docker-compose.demo.yml`.
+- `getP2FinancialConfig()` (`src/shared/contracts/feature-flags.ts`) exposes configurable `[TEAM_DEFAULT]` parameters:
+  - `BUDGET_WARNING_THRESHOLDS`: ascending unique percentages, default `[80, 90, 100]` (`WARN_ONLY`).
+  - `ADVANCE_DEFAULT_SETTLEMENT_DAYS`: positive integer calendar days, default `30` (NOT a statutory Romanian rule).
+  - `ADVANCE_REMINDER_DAYS_BEFORE`: descending unique day offsets before `settlementDueDate`, default `[7, 3]`.
+
+### 7.2 P2 Error Codes (`P2_ERROR_CODES`)
+
+Placed exclusively in `P2_ERROR_CODES` (`src/shared/contracts/errors.ts`), keeping `ERROR_CODES` untouched so G0 i18n parity (`messages-parity.test.ts`) stays intact:
+
+| HTTP | Code | Meaning |
+| ---: | ---- | ------- |
+| `409` | `OVERSPEND_JUSTIFICATION_REQUIRED` | Approval causes or deepens negative `availableMinor` (`WARN_ONLY`) without non-empty `overspendJustification` |
+| `409` | `ALLOCATION_REDUCTION_REASON_REQUIRED` | Reducing `ProjectBudget.limitMinor` below `R + S + A` without `confirmBelowCommitments: true` |
+| `409` | `ADVANCE_ALREADY_SETTLED` | Attempted mutation/unlink/settlement on an already `SETTLED` advance |
+| `409` | `ADVANCE_NOT_ISSUED` | Operation requires an `ISSUED` advance |
+| `409` | `ADVANCE_INVALID_STATUS` | Invalid advance lifecycle transition |
+| `409` | `ADVANCE_ISSUED_AMOUNT_MISMATCH` | `issuedMinor` differs from approved `requestedMinor` |
+| `409` | `ADVANCE_FULL_RETURN_BLOCKED_BY_LINKED_EXPENSE` | Scenario 4 full return refused while an active linked expense exists |
+| `409` | `EXPENSE_HAS_ADVANCE_HISTORY` | Deleting a `DRAFT` expense blocked by historical `AdvanceSettlement` FK (`ON DELETE RESTRICT`) |
+| `409` | `ADVANCE_SETTLEMENT_ACTIVE_WHILE_FLAG_DISABLED` | Fail-closed guard: `POST /api/expenses/:id/pay` blocked when `ADVANCES_ENABLED=false` on an expense with an unsettled advance link |
+| `409` | `BUDGET_NOT_CONFIGURED` | Explicit code when an operation targets a non-existent/unconfigured budget context |
+
+### 7.3 Frozen P2 Endpoints & Request/Response Contracts
+
+All endpoints enforce `requireAuth` (`401`) → `requireCsrf` on mutations (`403 CSRF_*`) → `assertFeatureEnabled` (`403 FEATURE_DISABLED`) → RBAC & E15 branch scope → Zod validation (`p2-budget-schemas.ts`, `p2-advance-schemas.ts`) with E06 IBAN checks (`400 SENSITIVE_DATA_FORBIDDEN_IN_TEXT`).
+
+| Method | Endpoint | Owner | Flag(s) | Contract Summary |
+| ------ | -------- | ----- | ------- | ---------------- |
+| `GET` | `/api/projects` | `#19` | `PROJECT_BUDGETS_ENABLED` | Scoped authenticated read of persistent `Project` catalog |
+| `GET` / `POST` | `/api/budgets` | `#19` | `PROJECT_BUDGETS_ENABLED` | Scoped list + optional national consolidated rollup (`BudgetListQuerySchema`, `BudgetSummaryDto`, `NOT_CONFIGURED` when absent); `POST` (`FINANCIAR` only, `BudgetCreateInputSchema`) locks `Project FOR UPDATE` (`E02`) and appends `BudgetAllocationEvent` + `AuditLog` |
+| `GET` / `PATCH` | `/api/budgets/:id` | `#19` | `PROJECT_BUDGETS_ENABLED` | Scoped detail (`BudgetDto`); `PATCH` (`FINANCIAR` only, `BudgetPatchInputSchema`) requires `reason`, enforces `confirmBelowCommitments: true` if `limitMinor < R + S + A`, bumps `version`, appends `BudgetAllocationEvent` + `AuditLog` |
+| `GET` | `/api/budgets/:id/entries` | `#96` | `PROJECT_BUDGETS_ENABLED` | Paginated append-only `BudgetEntryDto[]` (`BudgetEntriesQuerySchema`; `VOLUNTAR` denied `403`/`404`) |
+| `GET` | `/api/budgets/impact` | `#96` | `PROJECT_BUDGETS_ENABLED` | Pre-approval `WARN_ONLY` impact preview (`BudgetImpactQuerySchema` → `BudgetImpactDto`, `NOT_CONFIGURED` or `current`/`projected` `B-R-S-A`, `requiresOverspendJustification`) |
+| `GET` / `POST` | `/api/advances` | `#20` | `ADVANCES_ENABLED` | Scoped list (`AdvanceListQuerySchema` → `AdvanceDto[]`); `POST` (`VOLUNTAR`, `AdvanceCreateInputSchema`, E15 branch scope) returns non-blocking overdue warning metadata if overdue advances exist |
+| `GET` / `PATCH` | `/api/advances/:id` | `#20` | `ADVANCES_ENABLED` | Scoped detail (`AdvanceDto`); `PATCH` (author in `DRAFT`/`REJECTED`, `AdvancePatchInputSchema`) |
+| `POST` | `/api/advances/:id/submit` | `#20` | `ADVANCES_ENABLED` | Author (`VOLUNTAR`, `AdvanceWorkflowActionInputSchema`) `DRAFT`/`REJECTED -> SUBMITTED` |
+| `POST` | `/api/advances/:id/approve` | `#20` | `ADVANCES_ENABLED` | Scoped `COORDONATOR_FILIALA` (`actorId !== authorId`, `ApproveAdvanceInputSchema` with optional `overspendJustification`) |
+| `POST` | `/api/advances/:id/reject` | `#20` | `ADVANCES_ENABLED` | Scoped `COORDONATOR_FILIALA` (`SUBMITTED`) or `FINANCIAR` (`APPROVED`), `actorId !== authorId`, mandatory `reason` (`RejectAdvanceInputSchema`) |
+| `POST` | `/api/advances/:id/issue` | `#20` | `ADVANCES_ENABLED` | Scoped `FINANCIAR` (`actorId !== authorId`, `IssueAdvanceInputSchema`), enforces `issuedMinor === requestedMinor`, persists `settlementDueDate`, writes atomic `FinancialMovement` (`ADVANCE_ISSUED`) + `AuditLog` |
+| `POST` | `/api/advances/:id/extend-deadline` | `#20` | `ADVANCES_ENABLED` | Scoped `FINANCIAR` (`actorId !== authorId`, `ExtendAdvanceDeadlineInputSchema`), `newDueDate > settlementDueDate`, appends `AdvanceDeadlineExtension` + `AuditLog` |
+| `POST` / `DELETE` | `/api/expenses/:id/advance` | `#97` | `ADVANCES_ENABLED` | Author in `DRAFT`/`REJECTED` links (`LinkAdvanceToExpenseInputSchema`) or logically unlinks (`unlinkedAt`) an `ISSUED` advance matching `(authorId, project, branch)` (`E03`) |
+| `POST` | `/api/advances/:id/full-return` | `#97` | `ADVANCES_ENABLED` | Scenario 4 (`FULL_RETURN_WITHOUT_EXPENSE`): scoped `FINANCIAR` (`actorId !== authorId`, `FullReturnAdvanceInputSchema`), blocked if linked expense exists, writes `AdvanceSettlement` (`expenseId=NULL`), `FinancialMovement` (`ADVANCE_FULL_RETURN`), `Advance -> SETTLED`, `AuditLog` |
+| `POST` / `GET` | `/api/advances/:id/documents` | `#100` | `ADVANCES_ENABLED` | `FINANCIAR` generates operational PDFs (`GenerateAdvanceDocumentInputSchema`, `ADV-YYYY-NNNNNN`, PostgreSQL `bytea`, non-certified disclaimer); scoped `GET` lists `AdvanceDocumentRegistryDto[]` |
+| `GET` | `/api/advance-documents/:id` | `#100` | `ADVANCES_ENABLED` | Archived byte-exact PDF download (`fullPdfBytes` `FINANCIAR`-only; `redactedPdfBytes` non-finance; `Cache-Control: private, no-store`) |
+| `GET` | `/api/advances/outstanding` | `#101` | `ADVANCES_ENABLED` | Scoped register of `ISSUED` advances with derived `isOverdue`/`daysUntilDue`/`daysOverdue` (`OutstandingAdvancesQuerySchema` → `OutstandingAdvanceDto[]`) |
+| `POST` | `/api/notifications/scan-deadlines` | `#101` | `ADVANCES_ENABLED`, `NOTIFICATIONS_ENABLED` | Authorized staff trigger for idempotent advance deadline notifications (`7`/`3` days before, due date, overdue) |
+
+### 7.4 Backward-Compatible Expense Mutation Extensions (`#98`)
+
+- `POST /api/expenses/:id/approve`: accepts `{ version }` (G0/G1/G2 unchanged) OR `{ version, overspendJustification? }` (`ApproveExpenseInputSchema`).
+- `POST /api/expenses/:id/pay`: accepts `{ version }` (ordinary expenses unchanged) OR `{ version, settlementConfirmation?: { transactionDate?, reference?, note?, confirmZeroDifference? } }` (`PayExpenseInputSchema`). When an expense has an active unsettled `AdvanceSettlement`, `settlementConfirmation` is mandatory (`409 SETTLEMENT_CONFIRMATION_REQUIRED`) and `Expense.totalMinor` remains gross justified expenditure.

@@ -3,6 +3,7 @@ export * from './errors';
 export * from './feature-flags';
 export * from './minor-eligibility';
 export * from './ocr';
+export * from './p2-contracts';
 export * from './projects';
 export * from './storage';
 export * from './workflow';

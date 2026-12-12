@@ -10,6 +10,7 @@ const describePg = process.env.DATABASE_URL?.trim() ? describe : describe.skip;
 const run = `g1-${randomUUID().slice(0, 8)}`;
 const AUTHOR = SEED_IDS.users.voluntarCluj;
 const REVIEWER = SEED_IDS.users.coordinatorCluj;
+const FINANCE = SEED_IDS.users.financiarGlobal;
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
@@ -51,6 +52,10 @@ describePg('G1-01 PostgreSQL integrity constraints (E02, E03, E14)', () => {
         requestedMinor: 10_000,
         issuedMinor: 10_000,
         issuedAt: new Date(),
+        issuedTransactionDate: day('2026-12-01'),
+        issuedReference: 'OP-G1-TEST-001',
+        issuedById: FINANCE,
+        settlementDueDate: day('2026-12-31'),
         status: 'ISSUED',
         purpose: 'Avans demo',
       },
@@ -293,7 +298,7 @@ describePg('G1-01 PostgreSQL integrity constraints (E02, E03, E14)', () => {
       const active = await link();
       for (const attempt of [
         () => link(active.advanceId, undefined),
-        () => link(undefined, active.expenseId),
+        () => link(undefined, active.expenseId!),
       ]) {
         const error = await attempt().catch((err: unknown) => err);
         expect(mapG1ConstraintError(error)).toMatchObject({
@@ -373,7 +378,7 @@ describePg('G1-01 PostgreSQL integrity constraints (E02, E03, E14)', () => {
         data: { unlinkedAt: new Date() },
       });
       await expect(client.advance.delete({ where: { id: row.advanceId } })).rejects.toThrow();
-      await expect(client.expense.delete({ where: { id: row.expenseId } })).rejects.toThrow();
+      await expect(client.expense.delete({ where: { id: row.expenseId! } })).rejects.toThrow();
       expect(await client.advanceSettlement.count({ where: { id: row.id } })).toBe(1);
     });
 

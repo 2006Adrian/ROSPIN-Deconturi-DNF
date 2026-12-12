@@ -71,6 +71,15 @@ model User {
   duplicateReviews      DuplicateReview[]         @relation("DuplicateReviewer")
   expenseRevisions      ExpenseRevision[]
   notifications         Notification[]
+  // G4 / P2 back-relations (#95, ADR-0005) — virtual, no column is added to the common User table
+  createdBudgets              ProjectBudget[]            @relation("ProjectBudgetCreator")
+  budgetAllocationEvents      BudgetAllocationEvent[]    @relation("BudgetAllocationEventActor")
+  issuedAdvances              Advance[]                  @relation("AdvanceIssuer")
+  approvedAdvances            Advance[]                  @relation("AdvanceApprover")
+  advanceDeadlineExtensions   AdvanceDeadlineExtension[] @relation("AdvanceDeadlineExtensionActor")
+  confirmedAdvanceSettlements AdvanceSettlement[]        @relation("AdvanceSettlementConfirmer")
+  confirmedFinancialMovements FinancialMovement[]        @relation("FinancialMovementConfirmer")
+  generatedAdvanceDocuments   AdvanceDocumentRevision[]  @relation("AdvanceDocumentGenerator")
 }
 
 model UserRole {
@@ -198,20 +207,28 @@ model Expense {
   approvedAt            DateTime?
   verifiedAt            DateTime?
   paidAt                DateTime?
-  createdAt             DateTime      @default(now())
-  updatedAt             DateTime      @updatedAt
+  // [DECISION] ADR-0005 (#95 / P2-02) — Additive nullable budget linkage & overspend justification
+  // Left NULL when PROJECT_BUDGETS_ENABLED=false or when project/branch budget is NOT_CONFIGURED.
+  budgetId                     String?
+  budgetOverspendJustification String?
+  createdAt                    DateTime      @default(now())
+  updatedAt                    DateTime      @updatedAt
 
   author             User                @relation("ExpenseAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  budget             ProjectBudget?      @relation(fields: [budgetId], references: [id], onDelete: Restrict)
   lines              ExpenseLine[]
   documents          ExpenseDocument[]
   // G1 back-relation (#18) — virtual, no column is added to Expense
   advanceSettlements AdvanceSettlement[]
   revisions          ExpenseRevision[]
+  // G4 / P2 back-relation (#95, ADR-0005) — virtual
+  financialMovements FinancialMovement[]
 
   @@index([authorId])
   @@index([branch, status])
   @@index([branch, status, createdAt])
   @@index([project, paidAt])
+  @@index([budgetId])
 }
 
 // Immutable submitted snapshots and recipient-scoped notifications (#26).
@@ -260,6 +277,18 @@ enum NotificationType {
   EXPENSE_VERIFIED
   EXPENSE_PAID
   EXPENSE_REJECTED
+  // [TEAM_DEFAULT] ADR-0005 (#95 / P2-02) — Additive P2 Advance & Budget notification types
+  ADVANCE_SUBMITTED
+  ADVANCE_RESUBMITTED
+  ADVANCE_APPROVED
+  ADVANCE_REJECTED
+  ADVANCE_ISSUED
+  ADVANCE_SETTLED
+  ADVANCE_DEADLINE_UPCOMING
+  ADVANCE_DEADLINE_DUE
+  ADVANCE_OVERDUE
+  BUDGET_THRESHOLD_WARNING
+  BUDGET_OVERSPEND_ALERT
 }
 
 model Notification {
@@ -417,24 +446,50 @@ model Project {
 // SQL: "ProjectBudget_period_valid" CHECK (periodStart <= periodEnd)
 // SQL: "ProjectBudget_no_overlapping_periods" EXCLUDE USING gist on
 //      (projectId, branch, daterange(periodStart, periodEnd, '[]')) — E02
-// SQL: "ProjectBudget_limitMinor_non_negative", "ProjectBudget_version_positive"
+// SQL: "ProjectBudget_limitMinor_non_negative", "ProjectBudget_version_positive",
+//      "ProjectBudget_authorizationRef_non_empty"
 model ProjectBudget {
-  id          String   @id @default(cuid())
-  projectId   String
-  branch      Branch
+  id               String   @id @default(cuid())
+  projectId        String
+  branch           Branch
   // Inclusive on both ends (E02)
-  periodStart DateTime @db.Date
-  periodEnd   DateTime @db.Date
-  limitMinor  Int
-  version     Int      @default(1)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  periodStart      DateTime @db.Date
+  periodEnd        DateTime @db.Date
+  limitMinor       Int
+  // [TEAM_DEFAULT] ADR-0005 (#95 / P2-02) — Additive governance metadata
+  authorizationRef String?
+  createdById      String?
+  version          Int      @default(1)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
-  project  Project       @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  entries  BudgetEntry[]
-  advances Advance[]
+  project          Project                 @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  createdBy        User?                   @relation("ProjectBudgetCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  entries          BudgetEntry[]
+  allocationEvents BudgetAllocationEvent[]
+  advances         Advance[]
+  expenses         Expense[]
 
   @@index([projectId, branch, periodStart])
+}
+
+// [TEAM_DEFAULT] ADR-0005 (#95 / P2-02) — Append-only audit history of budget allocation changes.
+// SQL: "BudgetAllocationEvent_reason_non_empty", "BudgetAllocationEvent_limits_non_negative",
+//      "BudgetAllocationEvent_authorizationRef_non_empty"
+model BudgetAllocationEvent {
+  id                 String   @id @default(cuid())
+  budgetId           String
+  previousLimitMinor Int?
+  newLimitMinor      Int
+  reason             String
+  authorizationRef   String?
+  actorId            String
+  createdAt          DateTime @default(now())
+
+  budget ProjectBudget @relation(fields: [budgetId], references: [id], onDelete: Restrict)
+  actor  User          @relation("BudgetAllocationEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([budgetId, createdAt])
 }
 
 enum BudgetEntrySourceType {
@@ -487,63 +542,197 @@ enum AdvanceStatus {
 }
 
 // SQL: "Advance_requestedMinor_positive", "Advance_issuedMinor_positive",
+//      "Advance_issuedMinor_matches_requested", "Advance_issuedBy_not_author",
+//      "Advance_approvedBy_not_author", "Advance_issuedReference_non_empty",
+//      "Advance_budgetOverspendJustification_non_empty",
 //      "Advance_version_positive", "Advance_issued_consistent"
 model Advance {
-  id              String        @id @default(cuid())
-  authorId        String
+  id                           String        @id @default(cuid())
+  authorId                     String
   // Project.code, same vocabulary as Expense.project; FK because Advance has no legacy rows
-  project         String
-  branch          Branch
-  budgetId        String?
-  requestedMinor  Int
-  // Null until ISSUED; never rewritten afterwards
-  issuedMinor     Int?
-  purpose         String
-  status          AdvanceStatus @default(DRAFT)
-  version         Int           @default(1)
-  rejectionReason String?
-  submittedAt     DateTime?
-  approvedAt      DateTime?
-  issuedAt        DateTime?
-  settledAt       DateTime?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  project                      String
+  branch                       Branch
+  budgetId                     String?
+  requestedMinor               Int
+  // Null until ISSUED; must equal requestedMinor when set; never rewritten afterwards (ADR-0005)
+  issuedMinor                  Int?
+  purpose                      String
+  status                       AdvanceStatus @default(DRAFT)
+  version                      Int           @default(1)
+  rejectionReason              String?
+  // [TEAM_DEFAULT] ADR-0005 (#95 / P2-02) — Deadlines, issuance confirmation, anti-self-approval, overspend justification
+  settlementDueDate            DateTime?     @db.Date
+  issuedTransactionDate        DateTime?     @db.Date
+  issuedReference              String?
+  issuedById                   String?
+  approvedById                 String?
+  budgetOverspendJustification String?
+  submittedAt                  DateTime?
+  approvedAt                   DateTime?
+  issuedAt                     DateTime?
+  settledAt                    DateTime?
+  createdAt                    DateTime      @default(now())
+  updatedAt                    DateTime      @updatedAt
 
-  author         User                @relation("AdvanceAuthor", fields: [authorId], references: [id], onDelete: Restrict)
-  projectCatalog Project             @relation(fields: [project], references: [code], onDelete: Restrict, onUpdate: Restrict)
-  budget         ProjectBudget?      @relation(fields: [budgetId], references: [id], onDelete: Restrict)
-  settlements    AdvanceSettlement[]
+  author             User                       @relation("AdvanceAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  projectCatalog     Project                    @relation(fields: [project], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  budget             ProjectBudget?             @relation(fields: [budgetId], references: [id], onDelete: Restrict)
+  issuedBy           User?                      @relation("AdvanceIssuer", fields: [issuedById], references: [id], onDelete: Restrict)
+  approvedBy         User?                      @relation("AdvanceApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  settlements        AdvanceSettlement[]
+  deadlineExtensions AdvanceDeadlineExtension[]
+  financialMovements FinancialMovement[]
+  documents          AdvanceDocument[]
 
   @@index([authorId, status])
   @@index([branch, status, createdAt])
   @@index([budgetId])
+  @@index([status, settlementDueDate])
+}
+
+// [TEAM_DEFAULT] ADR-0005 (#95 / P2-02) — Append-only history of advance settlement deadline extensions.
+// SQL: "AdvanceDeadlineExtension_newDueDate_after_previous", "AdvanceDeadlineExtension_reason_non_empty"
+model AdvanceDeadlineExtension {
+  id              String   @id @default(cuid())
+  advanceId       String
+  previousDueDate DateTime @db.Date
+  newDueDate      DateTime @db.Date
+  reason          String
+  actorId         String
+  createdAt       DateTime @default(now())
+
+  advance Advance @relation(fields: [advanceId], references: [id], onDelete: Restrict)
+  actor   User    @relation("AdvanceDeadlineExtensionActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([advanceId, createdAt])
+}
+
+// [TEAM_DEFAULT] ADR-0005 (#95 / P2-02) — Distinguishes expense-backed reconciliation (Scenarios 1-3)
+// from Scenario 4 full advance return without creating any fictitious Expense.
+enum AdvanceSettlementMode {
+  EXPENSE_RECONCILIATION
+  FULL_RETURN_WITHOUT_EXPENSE
 }
 
 // History row, never deleted: unlink sets unlinkedAt, relink inserts a new row (E03).
 // SQL: "AdvanceSettlement_one_active_per_advance" UNIQUE (advanceId) WHERE unlinkedAt IS NULL
-// SQL: "AdvanceSettlement_one_active_per_expense" UNIQUE (expenseId) WHERE unlinkedAt IS NULL
+// SQL: "AdvanceSettlement_one_active_per_expense" UNIQUE (expenseId) WHERE unlinkedAt IS NULL AND expenseId IS NOT NULL
+// SQL: "AdvanceSettlement_mode_expense_coherent" CHECK (mode vs expenseId & unlinkedAt)
 // SQL: "AdvanceSettlement_unlinked_not_settled" CHECK (unlinkedAt IS NULL OR settledAt IS NULL)
-// SQL: "AdvanceSettlement_settled_snapshot" CHECK (settled rows carry a full, coherent snapshot)
+// SQL: "AdvanceSettlement_settled_snapshot" CHECK (coherent arithmetic for BOTH modes)
+// SQL: "AdvanceSettlement_reconciliationReference_non_empty", "AdvanceSettlement_reconciliationNote_non_empty"
 model AdvanceSettlement {
-  id                     String    @id @default(cuid())
-  advanceId              String
-  expenseId              String
-  linkedAt               DateTime  @default(now())
-  unlinkedAt             DateTime?
+  id                            String                @id @default(cuid())
+  advanceId                     String
+  // Nullable ONLY when mode = FULL_RETURN_WITHOUT_EXPENSE (enforced by DB CHECK)
+  expenseId                     String?
+  mode                          AdvanceSettlementMode @default(EXPENSE_RECONCILIATION)
+  linkedAt                      DateTime              @default(now())
+  unlinkedAt                    DateTime?
   // Snapshot written once at settlement; null while the link is only active
-  expenseVersion         Int?
-  issuedMinor            Int?
-  justifiedMinor         Int?
-  dueToVolunteerMinor    Int?
-  dueToOrganizationMinor Int?
-  returnRecordedAt       DateTime?
-  settledAt              DateTime?
+  expenseVersion                Int?
+  issuedMinor                   Int?
+  justifiedMinor                Int?
+  dueToVolunteerMinor           Int?
+  dueToOrganizationMinor        Int?
+  returnRecordedAt              DateTime?
+  settledAt                     DateTime?
+  // [TEAM_DEFAULT] ADR-0005 (#95 / P2-02) — External reconciliation confirmation metadata
+  reconciliationConfirmedById   String?
+  reconciliationTransactionDate DateTime?             @db.Date
+  reconciliationReference       String?
+  reconciliationNote            String?
 
-  advance Advance @relation(fields: [advanceId], references: [id], onDelete: Restrict)
-  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  advance                   Advance             @relation(fields: [advanceId], references: [id], onDelete: Restrict)
+  expense                   Expense?            @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  reconciliationConfirmedBy User?               @relation("AdvanceSettlementConfirmer", fields: [reconciliationConfirmedById], references: [id], onDelete: Restrict)
+  financialMovements        FinancialMovement[]
 
   @@index([advanceId, linkedAt])
   @@index([expenseId, linkedAt])
+}
+
+// [TEAM_DEFAULT] ADR-0005 (#95 / P2-02) — Append-only record of actual external cash/bank transfers.
+// Scenario 2 (E == A, zero difference) creates ZERO FinancialMovement rows.
+enum FinancialMovementType {
+  ADVANCE_ISSUED
+  ADVANCE_ADDITIONAL_REIMBURSEMENT
+  ADVANCE_SURPLUS_RETURN
+  ADVANCE_FULL_RETURN
+}
+
+// SQL: "FinancialMovement_amountMinor_positive", "FinancialMovement_reference_non_empty"
+model FinancialMovement {
+  id              String                @id @default(cuid())
+  movementType    FinancialMovementType
+  advanceId       String
+  expenseId       String?
+  settlementId    String?
+  branch          Branch
+  project         String
+  amountMinor     Int
+  transactionDate DateTime              @db.Date
+  recordedAt      DateTime              @default(now())
+  reference       String
+  confirmedById   String
+  idempotencyKey  String                @unique
+
+  advance     Advance            @relation(fields: [advanceId], references: [id], onDelete: Restrict)
+  expense     Expense?           @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  settlement  AdvanceSettlement? @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  confirmedBy User               @relation("FinancialMovementConfirmer", fields: [confirmedById], references: [id], onDelete: Restrict)
+
+  @@index([branch, transactionDate])
+  @@index([project, transactionDate])
+  @@index([advanceId, recordedAt])
+  @@index([settlementId])
+}
+
+// [TEAM_DEFAULT] ADR-0005 (#95 / P2-02, #100) — Generated Advance operational PDFs stored in PostgreSQL bytea.
+enum AdvanceDocumentKind {
+  ADVANCE_REQUEST
+  ADVANCE_ISSUANCE
+  ADVANCE_SETTLEMENT
+}
+
+model AdvanceDocument {
+  id              String                  @id @default(cuid())
+  advanceId       String
+  kind            AdvanceDocumentKind
+  // Allocated from PostgreSQL sequence advance_document_number_seq (ADV-YYYY-NNNNNN)
+  documentNumber  String                  @unique
+  lifecycleStatus DocumentLifecycleStatus @default(ACTIVE)
+  createdAt       DateTime                @default(now())
+  voidedAt        DateTime?
+  voidReason      String?
+
+  advance   Advance                   @relation(fields: [advanceId], references: [id], onDelete: Restrict)
+  revisions AdvanceDocumentRevision[]
+
+  @@index([advanceId])
+  @@index([advanceId, kind, lifecycleStatus])
+}
+
+// SQL: "AdvanceDocumentRevision_revision_positive", "AdvanceDocumentRevision_rowVersion_positive",
+//      "AdvanceDocumentRevision_sha256_format"
+model AdvanceDocumentRevision {
+  id                            String   @id @default(cuid())
+  advanceDocumentId             String
+  revision                      Int
+  advanceRowVersionAtGeneration Int
+  templateVersion               String
+  generatedById                 String
+  generatedAt                   DateTime @default(now())
+  fullPdfBytes                  Bytes
+  redactedPdfBytes              Bytes
+  fullSha256                    String
+  redactedSha256                String
+
+  advanceDocument AdvanceDocument @relation(fields: [advanceDocumentId], references: [id], onDelete: Restrict)
+  generatedBy     User            @relation("AdvanceDocumentGenerator", fields: [generatedById], references: [id], onDelete: Restrict)
+
+  @@unique([advanceDocumentId, revision])
+  @@index([advanceDocumentId])
 }
 
 // Technical state of one extraction attempt — NEVER the state of the Expense (V2 §4.2)

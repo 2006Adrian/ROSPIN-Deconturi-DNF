@@ -23,6 +23,7 @@ const HASH_MIGRATION = '20261212130000_g1_attachment_perceptual_hash';
 const G2_MIGRATION = '20261212140000_g2_revisions_notifications';
 const G2_RETENTION_MIGRATION = '20261212143000_g2_revision_attachment_retention';
 const G1_09_MIGRATION = '20261212160000_g1_09_mentor_contracts';
+const P2_MIGRATION = '20261213000000_p2_financial_operations';
 const V1_TABLES = [
   'Attachment',
   'AuditLog',
@@ -47,8 +48,13 @@ const G1_TABLES = [
 ].sort();
 const ALL_TABLES = [
   ...G1_TABLES,
+  'AdvanceDeadlineExtension',
+  'AdvanceDocument',
+  'AdvanceDocumentRevision',
+  'BudgetAllocationEvent',
   'ExpenseRevision',
   'ExpenseRevisionAttachment',
+  'FinancialMovement',
   'Notification',
 ].sort();
 
@@ -139,41 +145,43 @@ async function populateV1(db: PrismaClient, schema: string): Promise<void> {
       roles: { create: { role: 'FINANCIAR' } },
     },
   });
-  await db.expense.create({
+  // Insert V1 Expense, ExpenseDocument, ExpenseDocumentRevision, ExpenseLine & Attachment using
+  // strictly V1 columns so populateV1 works cleanly before #69 and #95 additive migrations run.
+  await db.$executeRawUnsafe(
+    `INSERT INTO "${schema}"."Expense" ("id", "authorId", "project", "branch", "status", "iban", "totalMinor", "version", "expenseContentVersion", "paidAt", "createdAt", "updatedAt")
+     VALUES ($1, $2, $3, $4::"${schema}"."Branch", $5::"${schema}"."ExpenseStatus", $6, $7, $8, $9, $10, NOW(), NOW())`,
+    'v1-paid',
+    'v1-author',
+    'PROIECT_ISTORIC_V1',
+    'CLUJ_NAPOCA',
+    'PAID',
+    'RO00TEST0000000000001234',
+    15_000,
+    5,
+    2,
+    new Date(Date.UTC(2026, 10, 30, 22, 30))
+  );
+  await db.expenseDocument.create({
     data: {
-      id: 'v1-paid',
-      authorId: 'v1-author',
-      project: 'PROIECT_ISTORIC_V1',
-      branch: 'CLUJ_NAPOCA',
-      status: 'PAID',
-      iban: 'RO00TEST0000000000001234',
-      totalMinor: 15_000,
-      version: 5,
+      expenseId: 'v1-paid',
+      documentNumber: 'DEMO-V1-0001',
       expenseContentVersion: 2,
-      paidAt: new Date(Date.UTC(2026, 10, 30, 22, 30)),
-      documents: {
+      revisions: {
         create: {
-          documentNumber: 'DEMO-V1-0001',
-          expenseContentVersion: 2,
-          revisions: {
-            create: {
-              revision: 1,
-              kind: 'FINAL',
-              statusAtGeneration: 'PAID',
-              expenseRowVersionAtGeneration: 5,
-              templateVersion: 'v1',
-              generatedById: 'v1-finance',
-              fullPdfBytes: Buffer.from('%PDF-demo-full'),
-              redactedPdfBytes: Buffer.from('%PDF-demo-redacted'),
-              fullSha256: 'd'.repeat(64),
-              redactedSha256: 'e'.repeat(64),
-            },
-          },
+          revision: 1,
+          kind: 'FINAL',
+          statusAtGeneration: 'PAID',
+          expenseRowVersionAtGeneration: 5,
+          templateVersion: 'v1',
+          generatedById: 'v1-finance',
+          fullPdfBytes: Buffer.from('%PDF-demo-full'),
+          redactedPdfBytes: Buffer.from('%PDF-demo-redacted'),
+          fullSha256: 'd'.repeat(64),
+          redactedSha256: 'e'.repeat(64),
         },
       },
     },
   });
-  // Insert V1 ExpenseLine & Attachment using strictly V1 columns so populateV1 works before #69 runs
   await db.$executeRawUnsafe(
     `INSERT INTO "${schema}"."ExpenseLine" ("id", "expenseId", "date", "supplier", "documentType", "documentNumber", "amountMinor", "createdAt", "updatedAt")
      VALUES ($1, $2, $3::date, $4, $5::"${schema}"."DocumentType", $6, $7, NOW(), NOW())`,
@@ -199,9 +207,13 @@ async function populateV1(db: PrismaClient, schema: string): Promise<void> {
     'UPLOADER_ATTESTATION',
     'v1-finance'
   );
-  await db.expense.create({
-    data: { id: 'v1-draft', authorId: 'v1-author', branch: 'CLUJ_NAPOCA' },
-  });
+  await db.$executeRawUnsafe(
+    `INSERT INTO "${schema}"."Expense" ("id", "authorId", "branch", "status", "totalMinor", "version", "expenseContentVersion", "createdAt", "updatedAt")
+     VALUES ($1, $2, $3::"${schema}"."Branch", 'DRAFT'::"${schema}"."ExpenseStatus", 0, 1, 1, NOW(), NOW())`,
+    'v1-draft',
+    'v1-author',
+    'CLUJ_NAPOCA'
+  );
   await db.auditLog.create({
     data: {
       actorId: 'v1-finance',
@@ -283,6 +295,16 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
         'ExpenseLine_foreign_currency_coherent',
         'ExpenseLine_exchange_rate_verification_coherent',
         'Attachment_autoRedactionDetectedKinds_safe',
+        'BudgetAllocationEvent_reason_non_empty',
+        'Advance_issuedMinor_matches_requested',
+        'Advance_issuedBy_not_author',
+        'Advance_approvedBy_not_author',
+        'AdvanceDeadlineExtension_newDueDate_after_previous',
+        'AdvanceSettlement_mode_expense_coherent',
+        'AdvanceSettlement_settled_snapshot',
+        'FinancialMovement_amountMinor_positive',
+        'FinancialMovement_reference_non_empty',
+        'AdvanceDocumentRevision_sha256_format',
       ])
     );
     expect(await migrateDeploy(emptySchema, prismaDir)).toContain('No pending migrations to apply');
@@ -304,6 +326,7 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
       expect(output).toContain(`Applying migration \`${G1_MIGRATION}\``);
       expect(output).toContain(`Applying migration \`${HASH_MIGRATION}\``);
       expect(output).toContain(`Applying migration \`${G1_09_MIGRATION}\``);
+      expect(output).toContain(`Applying migration \`${P2_MIGRATION}\``);
       expect(output).not.toContain(`Applying migration \`${V1_MIGRATION}\``);
       expect(await tableNames(admin, upgradeSchema)).toEqual(ALL_TABLES);
       expectPreservedV1Rows(await v1Rows(db, upgradeSchema), before);
@@ -368,6 +391,7 @@ describePg('G1-01 migration upgrade path (REG-02, E14)', () => {
       expect(g2Output).toContain(`Applying migration \`${G2_MIGRATION}\``);
       expect(g2Output).toContain(`Applying migration \`${G2_RETENTION_MIGRATION}\``);
       expect(g2Output).toContain(`Applying migration \`${G1_09_MIGRATION}\``);
+      expect(g2Output).toContain(`Applying migration \`${P2_MIGRATION}\``);
       expect(g2Output).not.toContain(`Applying migration \`${HASH_MIGRATION}\``);
       expect(await tableNames(admin, stagedSchema)).toEqual(ALL_TABLES);
       expectPreservedV1Rows(await v1Rows(db, stagedSchema), v1Before);

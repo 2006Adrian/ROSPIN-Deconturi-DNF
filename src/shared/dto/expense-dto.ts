@@ -77,6 +77,8 @@ export interface ExpenseSource {
   readonly approvedAt: Date | null;
   readonly verifiedAt: Date | null;
   readonly paidAt: Date | null;
+  readonly budgetId?: string | null;
+  readonly budgetOverspendJustification?: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly author?: {
@@ -145,6 +147,10 @@ export interface ExpenseDto {
   readonly approvedAt: string | null;
   readonly verifiedAt: string | null;
   readonly paidAt: string | null;
+  /** Additive P2 budget binding (#95 / ADR-0005); omitted when null/unconfigured to preserve G0 DTO shape. */
+  readonly budgetId?: string;
+  /** Additive P2 overspend justification (#95 / ADR-0005, E06-scrubbed); omitted when null. */
+  readonly budgetOverspendJustification?: string;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly lines?: readonly ExpenseLineDto[];
@@ -266,6 +272,13 @@ export function toExpenseDto(expense: ExpenseSource, viewer: AuthenticatedViewer
     approvedAt: expense.approvedAt ? expense.approvedAt.toISOString() : null,
     verifiedAt: expense.verifiedAt ? expense.verifiedAt.toISOString() : null,
     paidAt: expense.paidAt ? expense.paidAt.toISOString() : null,
+    ...(expense.budgetId != null ? { budgetId: expense.budgetId } : {}),
+    ...(expense.budgetOverspendJustification != null
+      ? {
+          budgetOverspendJustification:
+            scrubFreeTextIban(expense.budgetOverspendJustification) ?? '•••',
+        }
+      : {}),
     createdAt: expense.createdAt.toISOString(),
     updatedAt: expense.updatedAt.toISOString(),
     ...(expense.lines !== undefined ? { lines: expense.lines.map(toExpenseLineDto) } : {}),
