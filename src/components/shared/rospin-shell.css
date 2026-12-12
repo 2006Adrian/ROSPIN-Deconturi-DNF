@@ -617,3 +617,30 @@
     max-width: 100%;
   }
 }
+.rospin-mobile-steps {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .rospin-mobile-steps {
+    display: flex;
+  }
+
+  .rospin-mobile-steps [aria-current='step'] {
+    font-weight: 700;
+    text-decoration: underline;
+  }
+
+  .rospin-mobile-steps:not([data-active-step='documents']) ~ [data-operations-section='documents'],
+  .rospin-mobile-steps:not([data-active-step='review']) ~ [data-operations-section='review'],
+  .rospin-mobile-steps:is([data-active-step='documents'], [data-active-step='review'])
+    ~ [data-operations-section='details'],
+  .rospin-mobile-steps[data-active-step='iban']
+    ~ [data-operations-section='details']
+    [data-operations-project],
+  .rospin-mobile-steps[data-active-step='project']
+    ~ [data-operations-section='details']
+    [data-operations-iban] {
+    display: none;
+  }
+}

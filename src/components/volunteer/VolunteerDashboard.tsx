@@ -1,5 +1,8 @@
 'use client';
 
+import { DashboardSummary } from '@/components/operations/ExpenseReadPanels';
+import { useOperationsSettings } from '@/components/operations/OperationsSettings';
+
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/shared/AppShell';
@@ -145,6 +148,7 @@ export function VolunteerDashboard({
   const inProgressCount = expenses.filter(
     (e) => e.status === 'SUBMITTED' || e.status === 'APPROVED' || e.status === 'VERIFIED'
   ).length;
+  const { enabled: operationsEnabled } = useOperationsSettings();
   const paidTotalMinor = expenses
     .filter((e) => e.status === 'PAID')
     .reduce((acc, e) => acc + (Number.isInteger(e.totalMinor) ? e.totalMinor : 0), 0);
@@ -178,6 +182,9 @@ export function VolunteerDashboard({
         ) : null}
       </div>
 
+      {operationsEnabled && viewer && hasVolunteerRole ? (
+        <DashboardSummary key={viewer.id} locale={locale} />
+      ) : null}
       {loading ? (
         <div className="rospin-card" role="status" aria-live="polite">
           {t.common.loading}

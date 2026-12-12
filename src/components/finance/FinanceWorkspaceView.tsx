@@ -1,5 +1,8 @@
 'use client';
 
+import { DashboardSummary, StaffQueueSearch } from '@/components/operations/ExpenseReadPanels';
+import { useOperationsSettings } from '@/components/operations/OperationsSettings';
+
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getG0DemoProjects } from '@/shared/contracts/projects';
@@ -268,6 +271,7 @@ export function FinanceWorkspaceView({
     }
   }
 
+  const { enabled: operationsEnabled } = useOperationsSettings();
   return (
     <StaffShell
       locale={locale}
@@ -301,6 +305,12 @@ export function FinanceWorkspaceView({
         ) : null}
       </div>
 
+      {operationsEnabled && viewer && canViewWorkspace ? (
+        <div key={viewer.id}>
+          <DashboardSummary locale={locale} />
+          <StaffQueueSearch locale={locale} />
+        </div>
+      ) : null}
       {loading ? (
         <div className="staff-card" role="status">
           {t.common.loading}

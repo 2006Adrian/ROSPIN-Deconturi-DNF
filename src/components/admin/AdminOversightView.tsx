@@ -1,5 +1,7 @@
 'use client';
 
+import { DashboardSummary, StaffQueueSearch } from '@/components/operations/ExpenseReadPanels';
+import { useOperationsSettings } from '@/components/operations/OperationsSettings';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StaffShell } from '@/components/expense-detail/StaffShell';
@@ -121,6 +123,7 @@ export function AdminOversightView({
   }
 
   const isAdmin = hasAnyRole(viewer, 'ADMIN');
+  const { enabled: operationsEnabled } = useOperationsSettings();
 
   const pendingWorkflowCount = useMemo(
     () =>
@@ -327,6 +330,13 @@ export function AdminOversightView({
             {!isAdmin ? (
               <div className="staff-alert staff-alert--warn" role="note">
                 <span>{t.admin.notAdminHint}</span>
+              </div>
+            ) : null}
+
+            {operationsEnabled && viewer && isAdmin ? (
+              <div key={viewer.id} style={{ marginBottom: '1rem' }}>
+                <DashboardSummary locale={locale} />
+                <StaffQueueSearch locale={locale} />
               </div>
             ) : null}
 
