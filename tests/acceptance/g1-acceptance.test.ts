@@ -112,6 +112,10 @@ async function createAdversarialPiiMedia(): Promise<{
   const digitalDoc = await PDFDocument.create();
   digitalDoc.setTitle(`Secret Metadata ${QA_SYNTHETIC_IBAN_AC1}`);
   digitalDoc.setAuthor(`Secret Author ${QA_SYNTHETIC_CNP}`);
+  digitalDoc.setSubject(`Secret Subject ${QA_SYNTHETIC_IBAN_AC1}`);
+  digitalDoc.setCreator(`Secret Creator ${QA_SYNTHETIC_CNP}`);
+  digitalDoc.setProducer(`Secret Producer ${QA_SYNTHETIC_IBAN_AC1}`);
+  digitalDoc.setKeywords([QA_SYNTHETIC_IBAN_AC1, QA_SYNTHETIC_CNP]);
   const font = await digitalDoc.embedFont(StandardFonts.Helvetica);
   const page = digitalDoc.addPage([595, 842]);
   const lines = [
@@ -137,8 +141,12 @@ async function createAdversarialPiiMedia(): Promise<{
   let height: number;
   try {
     const p = loaded.getPage(0);
-    const bitmap = await p.render({ scale: 2.2, colorSpace: 'RGBA', render: 'bitmap' });
-    p.close();
+    let bitmap: Awaited<ReturnType<typeof p.render>>;
+    try {
+      bitmap = await p.render({ scale: 2.2, colorSpace: 'RGBA', render: 'bitmap' });
+    } finally {
+      p.close();
+    }
     width = bitmap.width;
     height = bitmap.height;
     const pngImg = new PNG({ width, height });
@@ -150,6 +158,9 @@ async function createAdversarialPiiMedia(): Promise<{
   }
 
   const scannedDoc = await PDFDocument.create();
+  scannedDoc.setTitle(`Scanned Secret ${QA_SYNTHETIC_IBAN_AC1}`);
+  scannedDoc.setAuthor(`Scanned Author ${QA_SYNTHETIC_CNP}`);
+  scannedDoc.setSubject(`Scanned Subject ${QA_SYNTHETIC_IBAN_AC1}`);
   const embedded = await scannedDoc.embedPng(png);
   const scanPage = scannedDoc.addPage([width * 0.5, height * 0.5]);
   scanPage.drawImage(embedded, { x: 0, y: 0, width: width * 0.5, height: height * 0.5 });
@@ -171,24 +182,38 @@ async function assertIrreversibleZeroRecoveredPii(
     const lib = await PDFiumLibrary.init();
     const doc = await lib.loadDocument(bytes);
     try {
+      expect(doc.getPageCount()).toBe(1);
       for (let i = 0; i < doc.getPageCount(); i += 1) {
         const page = doc.getPage(i);
-        expect(page.getText().trim()).toBe('');
-        for (const obj of page.objects()) {
-          expect(obj.type).not.toBe('text');
+        try {
+          expect(page.getText().trim()).toBe('');
+          for (const obj of page.objects()) {
+            expect(obj.type).not.toBe('text');
+          }
+        } finally {
+          page.close();
         }
-        page.close();
       }
     } finally {
       doc.destroy();
     }
+    const pdfExtracted = await extractPdfText(bytes);
+    expect(pdfExtracted.text.trim()).toBe('');
+    expect(pdfExtracted.decodedStreams).not.toContain(QA_SYNTHETIC_IBAN_AC1);
+    expect(pdfExtracted.decodedStreams).not.toContain('RO99 TEST');
+    expect(pdfExtracted.decodedStreams).not.toContain(QA_SYNTHETIC_CNP);
+
     const parsedPdf = await PDFDocument.load(bytes, { updateMetadata: false });
     expect(parsedPdf.getTitle()).toBeUndefined();
     expect(parsedPdf.getAuthor()).toBeUndefined();
+    expect(parsedPdf.getSubject()).toBeUndefined();
+    expect(parsedPdf.getCreator()).toBeUndefined();
     expect(parsedPdf.getProducer()).toBeUndefined();
+    expect(parsedPdf.getKeywords()).toBeUndefined();
   }
 
   const reReadPages = await inspectForRedaction(bytes, mimeType);
+  expect(reReadPages).toHaveLength(1);
   const reDetected = detectPiiOnPages(
     reReadPages.map((p) => ({
       page: p.page,
@@ -203,6 +228,9 @@ async function assertIrreversibleZeroRecoveredPii(
     .map((w) => w.text)
     .join('')
     .replace(/\s+/g, '');
+  // Selective redaction must preserve readable non-PII receipt content (not return a blank page)
+  expect(recoveredCompact.toUpperCase()).toContain('FACTURA');
+  expect(recoveredCompact).toContain('125');
   expect(recoveredCompact).not.toContain('RO99TEST');
   expect(recoveredCompact).not.toContain('00009999');
   expect(recoveredCompact).not.toContain(QA_SYNTHETIC_CNP);
@@ -240,6 +268,7 @@ describePg(
     });
 
     afterEach(() => {
+      vi.restoreAllMocks();
       vi.unstubAllEnvs();
       if (qaStorageDir) {
         process.env.ATTACHMENTS_STORAGE_DIR = qaStorageDir;
@@ -312,6 +341,9 @@ describePg(
         }
 
         if (createdUserIds.length > 0) {
+          await client.notification.deleteMany({
+            where: { recipientId: { in: createdUserIds } },
+          });
           await client.auditLog.deleteMany({
             where: { actorId: { in: createdUserIds } },
           });
@@ -595,11 +627,13 @@ describePg(
         { params: Promise.resolve({ id: finalDoc.id }) }
       );
       expect(coordPdfRes.status).toBe(200);
-      const coordPdfText = await extractPdfText(Buffer.from(await coordPdfRes.arrayBuffer()));
-      expect(coordPdfText).not.toContain(QA_SYNTHETIC_IBAN_AC1);
+      const coordPdf = await extractPdfText(Buffer.from(await coordPdfRes.arrayBuffer()));
+      expect(coordPdf.text).toContain(QA_MASKED_IBAN_AC1);
+      expect(coordPdf.text).not.toContain(QA_SYNTHETIC_IBAN_AC1);
+      expect(coordPdf.decodedStreams).not.toContain(QA_SYNTHETIC_IBAN_AC1);
 
       // Monthly CSV export includes ROSPIN_SAT_1 paid expense and omits IBAN
-      const month = formatBucharestYearMonth(new Date());
+      const month = formatBucharestYearMonth(new Date(expense.paidAt!));
       const csvRes = await getReportsExport(
         new Request(
           `http://localhost:3000/api/reports/export?project=ROSPIN_SAT_1&month=${encodeURIComponent(month)}`,
@@ -903,6 +937,7 @@ describePg(
       expect(defaults.PDF_EXTRACTION_ENABLED).toBe(false);
       expect(defaults.DUPLICATE_REVIEW_ENABLED).toBe(false);
       expect(defaults.AUTO_REDACTION_ENABLED).toBe(false);
+      expect(defaults.XLSX_EXPORT_ENABLED).toBe(false);
 
       expect(() => assertFeatureEnabled('PROJECT_BUDGETS_ENABLED', {})).toThrowError();
       expect(() => assertFeatureEnabled('ADVANCES_ENABLED', {})).toThrowError();
@@ -1064,6 +1099,7 @@ describePg(
           body: JSON.stringify({ project: 'ROSPIN_SAT_1', iban: QA_SYNTHETIC_IBAN_AC1 }),
         })
       );
+      expect(offCreate.status).toBe(201);
       let offExp = ((await offCreate.json()) as { expense: ExpenseDto }).expense;
       createdExpenseIds.push(offExp.id);
       const offLine = await postLine(
@@ -1081,6 +1117,7 @@ describePg(
         }),
         { params: Promise.resolve({ id: offExp.id }) }
       );
+      expect(offLine.status).toBe(201);
       offExp = ((await offLine.json()) as { expense: ExpenseDto }).expense;
       const offLineId = offExp.lines![0]!.id;
       const offUp = await postAttachment(
@@ -1115,7 +1152,20 @@ describePg(
       const onDemandBody = (await onDemandRes.json()) as { attachment: AttachmentDto };
       expect(onDemandBody.attachment.autoRedactionStatus).toBe('REDACTED');
       expect(onDemandBody.attachment.sensitivityStatus).toBe('RESTRICTED_SENSITIVE');
+      expect(onDemandBody.attachment.hasVerifiedRedaction).toBe(true);
       expect(onDemandBody.attachment.autoRedactionDetectedKinds).toEqual(['IBAN', 'CNP']);
+
+      const onDemandDownload = await getAttachment(
+        new Request(`http://localhost:3000/api/attachments/${offAtt.id}`, {
+          headers: { cookie: coord.cookie },
+        }),
+        { params: Promise.resolve({ id: offAtt.id }) }
+      );
+      expect(onDemandDownload.status).toBe(200);
+      await assertIrreversibleZeroRecoveredPii(
+        Buffer.from(await onDemandDownload.arrayBuffer()),
+        'image/png'
+      );
       expect(getEngineLoad()).toEqual({ active: 0, queued: 0 });
     });
 
@@ -1208,42 +1258,38 @@ describePg(
         expense = ((await upRes.json()) as { expense: ExpenseDto }).expense;
       }
 
-      expense = (
-        (await (
-          await postSubmit(
-            new Request(`http://localhost:3000/api/expenses/${expense.id}/submit`, {
-              method: 'POST',
-              headers: vol.jsonHeaders(),
-              body: JSON.stringify({ version: expense.version }),
-            }),
-            { params: Promise.resolve({ id: expense.id }) }
-          )
-        ).json()) as { expense: ExpenseDto }
-      ).expense;
-      expense = (
-        (await (
-          await postApprove(
-            new Request(`http://localhost:3000/api/expenses/${expense.id}/approve`, {
-              method: 'POST',
-              headers: coord.jsonHeaders(),
-              body: JSON.stringify({ version: expense.version }),
-            }),
-            { params: Promise.resolve({ id: expense.id }) }
-          )
-        ).json()) as { expense: ExpenseDto }
-      ).expense;
-      expense = (
-        (await (
-          await postVerify(
-            new Request(`http://localhost:3000/api/expenses/${expense.id}/verify`, {
-              method: 'POST',
-              headers: fin.jsonHeaders(),
-              body: JSON.stringify({ version: expense.version }),
-            }),
-            { params: Promise.resolve({ id: expense.id }) }
-          )
-        ).json()) as { expense: ExpenseDto }
-      ).expense;
+      const sub71Res = await postSubmit(
+        new Request(`http://localhost:3000/api/expenses/${expense.id}/submit`, {
+          method: 'POST',
+          headers: vol.jsonHeaders(),
+          body: JSON.stringify({ version: expense.version }),
+        }),
+        { params: Promise.resolve({ id: expense.id }) }
+      );
+      expect(sub71Res.status).toBe(200);
+      expense = ((await sub71Res.json()) as { expense: ExpenseDto }).expense;
+
+      const app71Res = await postApprove(
+        new Request(`http://localhost:3000/api/expenses/${expense.id}/approve`, {
+          method: 'POST',
+          headers: coord.jsonHeaders(),
+          body: JSON.stringify({ version: expense.version }),
+        }),
+        { params: Promise.resolve({ id: expense.id }) }
+      );
+      expect(app71Res.status).toBe(200);
+      expense = ((await app71Res.json()) as { expense: ExpenseDto }).expense;
+
+      const ver71Res = await postVerify(
+        new Request(`http://localhost:3000/api/expenses/${expense.id}/verify`, {
+          method: 'POST',
+          headers: fin.jsonHeaders(),
+          body: JSON.stringify({ version: expense.version }),
+        }),
+        { params: Promise.resolve({ id: expense.id }) }
+      );
+      expect(ver71Res.status).toBe(200);
+      expense = ((await ver71Res.json()) as { expense: ExpenseDto }).expense;
 
       const prePdfRes = await postGenerateDocument(
         new Request(`http://localhost:3000/api/expenses/${expense.id}/documents`, {
@@ -1257,18 +1303,16 @@ describePg(
       const preDoc = ((await prePdfRes.json()) as { document: ExpenseDocumentRegistryDto })
         .document;
 
-      expense = (
-        (await (
-          await postPay(
-            new Request(`http://localhost:3000/api/expenses/${expense.id}/pay`, {
-              method: 'POST',
-              headers: fin.jsonHeaders(),
-              body: JSON.stringify({ version: expense.version }),
-            }),
-            { params: Promise.resolve({ id: expense.id }) }
-          )
-        ).json()) as { expense: ExpenseDto }
-      ).expense;
+      const pay71Res = await postPay(
+        new Request(`http://localhost:3000/api/expenses/${expense.id}/pay`, {
+          method: 'POST',
+          headers: fin.jsonHeaders(),
+          body: JSON.stringify({ version: expense.version }),
+        }),
+        { params: Promise.resolve({ id: expense.id }) }
+      );
+      expect(pay71Res.status).toBe(200);
+      expense = ((await pay71Res.json()) as { expense: ExpenseDto }).expense;
 
       const finalPdfRes = await postGenerateDocument(
         new Request(`http://localhost:3000/api/expenses/${expense.id}/documents`, {
@@ -1326,7 +1370,7 @@ describePg(
       expect(finPdf.text).toContain(QA_SYNTHETIC_IBAN_AC1);
 
       // XLSX export verification
-      const month = formatBucharestYearMonth(new Date());
+      const month = formatBucharestYearMonth(new Date(expense.paidAt!));
       const xlsxRes = await getReportsExport(
         new Request(
           `http://localhost:3000/api/reports/export?project=ROSPIN_SAT_1&month=${encodeURIComponent(month)}&format=xlsx`,
@@ -1337,6 +1381,13 @@ describePg(
       expect(xlsxRes.headers.get('cache-control')).toContain('no-store');
       const workbook = read(await xlsxRes.arrayBuffer(), { cellNF: true });
       expect(workbook.SheetNames).toEqual(['Expenses', 'ExpenseLines', 'Definitions']);
+
+      const expenseRows = utils.sheet_to_json(workbook.Sheets.Expenses!, {
+        header: 1,
+      }) as unknown[][];
+      const matchingExpenseRow = expenseRows.find((r) => r[0] === expense.id);
+      expect(matchingExpenseRow).toBeDefined();
+      expect(matchingExpenseRow).toContain(597.5);
 
       const lineSheet = workbook.Sheets.ExpenseLines!;
       const lineRows = utils.sheet_to_json(lineSheet, { header: 1 }) as unknown[][];
@@ -1386,7 +1437,28 @@ describePg(
         w: '4.9750',
         z: '0.0000',
       });
-      expect(JSON.stringify(lineRows)).not.toContain(QA_SYNTHETIC_IBAN_AC1);
+
+      const ronRow = lineRows.find((r) => r[0] === expense.id && r[4] === 'BF-71-02');
+      expect(ronRow).toBeDefined();
+      expect(ronRow!.slice(0, 8)).toEqual([
+        expense.id,
+        '2026-12-11',
+        'Papetărie Științifică SRL',
+        'FISCAL_RECEIPT',
+        'BF-71-02',
+        100,
+        'RO12345678',
+        'Șuruburi și cabluri',
+      ]);
+      expect(ronRow![8] ?? '').toBe('');
+      expect(ronRow![9] ?? '').toBe('');
+      expect(ronRow![10] ?? '').toBe('');
+      expect(ronRow![11] ?? '').toBe('');
+
+      for (const sheetName of workbook.SheetNames) {
+        const sheetRows = utils.sheet_to_json(workbook.Sheets[sheetName]!, { header: 1 });
+        expect(JSON.stringify(sheetRows)).not.toContain(QA_SYNTHETIC_IBAN_AC1);
+      }
     });
 
     it('Track 1 Addendum — #72 (G1-12): PostgreSQL BigInt BNR conversion, historical immutability, Finance rate verification & AC-3', async () => {
@@ -1508,7 +1580,7 @@ describePg(
       expense = ((await appRes.json()) as { expense: ExpenseDto }).expense;
 
       // Check non-blocking CUI checklist on revisions endpoint with synthetic Extraction row matching attachment SHA-256
-      const attId = expense.lines![0]!.attachments![0]!.id;
+      const attId = expense.lines!.find((l) => l.id === eurLine.id)!.attachments![0]!.id;
       await client.receiptExtraction.create({
         data: {
           id: `qa-ocr-cui-${randomUUID()}`,
@@ -1593,30 +1665,27 @@ describePg(
       expect(fxAudits).toHaveLength(2);
 
       // Complete Verify -> Pay and check historical immutability in PostgreSQL
-      expense = (
-        (await (
-          await postVerify(
-            new Request(`http://localhost:3000/api/expenses/${expense.id}/verify`, {
-              method: 'POST',
-              headers: fin.jsonHeaders(),
-              body: JSON.stringify({ version: expense.version }),
-            }),
-            { params: Promise.resolve({ id: expense.id }) }
-          )
-        ).json()) as { expense: ExpenseDto }
-      ).expense;
-      expense = (
-        (await (
-          await postPay(
-            new Request(`http://localhost:3000/api/expenses/${expense.id}/pay`, {
-              method: 'POST',
-              headers: fin.jsonHeaders(),
-              body: JSON.stringify({ version: expense.version }),
-            }),
-            { params: Promise.resolve({ id: expense.id }) }
-          )
-        ).json()) as { expense: ExpenseDto }
-      ).expense;
+      const ver72Res = await postVerify(
+        new Request(`http://localhost:3000/api/expenses/${expense.id}/verify`, {
+          method: 'POST',
+          headers: fin.jsonHeaders(),
+          body: JSON.stringify({ version: expense.version }),
+        }),
+        { params: Promise.resolve({ id: expense.id }) }
+      );
+      expect(ver72Res.status).toBe(200);
+      expense = ((await ver72Res.json()) as { expense: ExpenseDto }).expense;
+
+      const pay72Res = await postPay(
+        new Request(`http://localhost:3000/api/expenses/${expense.id}/pay`, {
+          method: 'POST',
+          headers: fin.jsonHeaders(),
+          body: JSON.stringify({ version: expense.version }),
+        }),
+        { params: Promise.resolve({ id: expense.id }) }
+      );
+      expect(pay72Res.status).toBe(200);
+      expense = ((await pay72Res.json()) as { expense: ExpenseDto }).expense;
       expect(expense.status).toBe('PAID');
 
       const finalRead = await getExpenseById(
@@ -1635,6 +1704,34 @@ describePg(
         exchangeRateDate: '2026-12-10',
         exchangeRateSource: 'BNR_MANUAL',
         amountMinor: 496,
+        exchangeRateVerifiedById: SEED_IDS.users.financiarCluj,
+      });
+      expect(finalExpense.lines!.find((l) => l.id === usdLine.id)).toMatchObject({
+        originalCurrency: 'USD',
+        originalAmountMinor: 10_000,
+        exchangeRateMicros: 4_600_000,
+        exchangeRateDate: '2026-12-10',
+        exchangeRateSource: 'BNR_MANUAL',
+        amountMinor: 46_000,
+        exchangeRateVerifiedById: SEED_IDS.users.financiarCluj,
+      });
+
+      const dbLines = await client.expenseLine.findMany({
+        where: { expenseId: expense.id },
+      });
+      expect(dbLines).toHaveLength(2);
+      expect(dbLines.find((l) => l.id === eurLine.id)).toMatchObject({
+        originalCurrency: 'EUR',
+        originalAmountMinor: 100,
+        exchangeRateMicros: 4_955_000,
+        amountMinor: 496,
+        exchangeRateVerifiedById: SEED_IDS.users.financiarCluj,
+      });
+      expect(dbLines.find((l) => l.id === usdLine.id)).toMatchObject({
+        originalCurrency: 'USD',
+        originalAmountMinor: 10_000,
+        exchangeRateMicros: 4_600_000,
+        amountMinor: 46_000,
         exchangeRateVerifiedById: SEED_IDS.users.financiarCluj,
       });
     });
@@ -1686,6 +1783,7 @@ describePg(
         );
         expect(newFormHtml).toContain('Asociația Romanian Space Initiative');
         expect(newFormHtml).toContain('45667935');
+        expect(G0_DEMO_PROJECTS).toHaveLength(10);
         for (const proj of G0_DEMO_PROJECTS) {
           expect(newFormHtml).toContain(`value="${proj.code}"`);
           expect(newFormHtml).toContain(locale === 'en' ? proj.nameEn : proj.nameRo);
@@ -1764,6 +1862,9 @@ describePg(
       expect(detailFinHtml).toContain('100,00 EUR');
       expect(detailFinHtml).toContain('1 EUR = 4,9750 RON');
       expect(detailFinHtml).toContain('Verifică cursul valutar');
+      expect(detailFinHtml).not.toMatch(
+        /<button[^>]*\bdisabled(?:=""|\s|>)[^>]*>Verifică cursul valutar<\/button>/
+      );
 
       const registryHtml = renderToStaticMarkup(
         React.createElement(PdfRegistryPanel, {

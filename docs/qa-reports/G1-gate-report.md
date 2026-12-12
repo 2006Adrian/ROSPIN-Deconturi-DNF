@@ -4,7 +4,7 @@
 - **Base `main` SHA verified:** `bef3ba3` (initial Track 1 baseline: PR `#75` `#69`, PR `#80` `#21`, PR `#81` `#23`) -> **Addendum verified on `main` @ `158e121`** (after merging `#72` PR `#76`, `#70` PR `#79`, `#71` PR `#78`, `#73` PR `#77`, `#30` PR `#83`, `#31` PR `#84`, `#32` PR `#85`, `#29` PR `#86`)
 - **Verification Branch:** `test/g1-08-track1-acceptance-qa` (initial) · `test/g1-08-track1-addendum` (addendum)
 - **Date:** `2026-12-12`
-- **Environment Observed Locally:**
+- **Environment Observed Locally (Initial Baseline Run):**
   - OS: Windows (`x86_64-windows`)
   - Node.js: `v24.14.0`
   - npm: `11.9.0`
@@ -14,7 +14,7 @@
 
 ---
 
-## 1. Track 1 Gate Verdict Summary (Current `main` @ `bef3ba3`)
+## 1. Track 1 Gate Verdict Summary (Baseline `bef3ba3` + Addendum `main` @ `158e121`)
 
 | Gate Criterion                                                                                                  | Spec Reference                                             | Result                          | Real Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -28,7 +28,7 @@
 
 ---
 
-## 2. Automated Suites & Real Observed Outputs
+## 2. Initial Baseline Automated Suites & Real Observed Outputs (`main` @ `bef3ba3`)
 
 All database tests ran locally against real PostgreSQL (`localhost:5432/rospin_deconturi`) with zero mocked DB layers and zero skipped tests:
 
@@ -56,9 +56,9 @@ _(Clean empty-DB migration + populated V1/G0 -> G1 -> G2 upgrade preservation wa
 
 | Layer                                                            | Command                                                                | Observed Result                                  |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------ |
-| **Unit & SSR Privacy (`tests/unit/**`)\*\*                       | `npm run test:unit`                                                    | **42 passed (42), 436 passed (436)** in `13.73s` |
-| **PostgreSQL Integration (`tests/integration/**`)\*\*            | `npm run test:integration`                                             | **14 passed (14), 129 passed (129)** in `34.81s` |
-| **Acceptance & Security (`tests/acceptance`, `tests/security`)** | `npx vitest run tests/acceptance tests/security --no-file-parallelism` | **4 passed (4), 13 passed (13)** in `15.82s`     |
+| **Unit & SSR Privacy** (`tests/unit/**`)                         | `npm run test:unit`                                                    | **42 passed (42), 436 passed (436)** in `13.73s` |
+| **PostgreSQL Integration** (`tests/integration/**`)              | `npm run test:integration`                                             | **14 passed (14), 129 passed (129)** in `34.81s` |
+| **Acceptance & Security** (`tests/acceptance`, `tests/security`) | `npx vitest run tests/acceptance tests/security --no-file-parallelism` | **4 passed (4), 13 passed (13)** in `15.82s`     |
 
 Breakdown of the 4 Acceptance & Security suites:
 
@@ -158,7 +158,7 @@ Executed locally on `main` (`158e121`) with zero network calls:
 | **License Allowlist**                                            | `npm run check:licenses`                                                                                                                   | `OK: Verified 567 locked packages against allowlist.` + `OFL-1.1` font + `Apache-2.0` tessdata                                                                                                                                                        |
 | **Offline OCR Smoke**                                            | `node scripts/smoke-ocr-docker.mjs`                                                                                                        | Passed in `2376ms` (`models=ron.traineddata,eng.traineddata`, zero network)                                                                                                                                                                           |
 | **Bundled PDF Fonts Smoke**                                      | `node scripts/smoke-pdf-fonts.mjs`                                                                                                         | `OK: generated 11140-byte PDF from bundled fonts with Romanian diacritics.`                                                                                                                                                                           |
-| **Unit & SSR (`tests/unit/**`)\*\*                               | `npm run test:unit`                                                                                                                        | **46 passed (46), 482 passed (482)** in `26.89s`                                                                                                                                                                                                      |
-| **PostgreSQL Integration (`tests/integration/**`)\*\*            | `npm run test:integration`                                                                                                                 | **16 passed (16), 141 passed (141)** in `54.98s`                                                                                                                                                                                                      |
-| **Acceptance & Security (`tests/acceptance`, `tests/security`)** | `npx vitest run tests/acceptance tests/security --no-file-parallelism`                                                                     | **6 passed (6), 33 passed (33)** in `45.50s` (`g0-acceptance` 3/3 `1626ms`, `g0-security-privacy` 3/3 `1220ms`, `g1-acceptance` 8/8 `15886ms`, `g1-security-privacy` 7/7 `11661ms`, `g2-acceptance` 6/6 `1343ms`, `g2-security-privacy` 6/6 `4601ms`) |
+| **Unit & SSR** (`tests/unit/**`)                                 | `npm run test:unit`                                                                                                                        | **46 passed (46), 482 passed (482)** in `26.89s`                                                                                                                                                                                                      |
+| **PostgreSQL Integration** (`tests/integration/**`)              | `npm run test:integration`                                                                                                                 | **16 passed (16), 141 passed (141)** in `54.98s`                                                                                                                                                                                                      |
+| **Acceptance & Security** (`tests/acceptance`, `tests/security`) | `npx vitest run tests/acceptance tests/security --no-file-parallelism`                                                                     | **6 passed (6), 33 passed (33)** in `45.50s` (`g0-acceptance` 3/3 `1626ms`, `g0-security-privacy` 3/3 `1220ms`, `g1-acceptance` 8/8 `15886ms`, `g1-security-privacy` 7/7 `11661ms`, `g2-acceptance` 6/6 `1343ms`, `g2-security-privacy` 6/6 `4601ms`) |
 | **Production Build**                                             | `npm run build`                                                                                                                            | `Next.js 15.5.29` — `✓ Compiled successfully in 9.3s`, 10 static pages & 40 routes built cleanly                                                                                                                                                      |

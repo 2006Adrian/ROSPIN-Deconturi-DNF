@@ -96,6 +96,10 @@ async function createAdversarialSecPiiMedia(): Promise<{
   const digitalDoc = await PDFDocument.create();
   digitalDoc.setTitle(`Secret Metadata ${QA_SYNTHETIC_IBAN_SWEEP}`);
   digitalDoc.setAuthor(`Secret Author ${QA_SYNTHETIC_CNP_SEC}`);
+  digitalDoc.setSubject(`Secret Subject ${QA_SYNTHETIC_IBAN_SWEEP}`);
+  digitalDoc.setCreator(`Secret Creator ${QA_SYNTHETIC_CNP_SEC}`);
+  digitalDoc.setProducer(`Secret Producer ${QA_SYNTHETIC_IBAN_SWEEP}`);
+  digitalDoc.setKeywords([QA_SYNTHETIC_IBAN_SWEEP, QA_SYNTHETIC_CNP_SEC]);
   const font = await digitalDoc.embedFont(StandardFonts.Helvetica);
   const page = digitalDoc.addPage([595, 842]);
   const lines = [
@@ -121,8 +125,12 @@ async function createAdversarialSecPiiMedia(): Promise<{
   let height: number;
   try {
     const p = loaded.getPage(0);
-    const bitmap = await p.render({ scale: 2.2, colorSpace: 'RGBA', render: 'bitmap' });
-    p.close();
+    let bitmap: Awaited<ReturnType<typeof p.render>>;
+    try {
+      bitmap = await p.render({ scale: 2.2, colorSpace: 'RGBA', render: 'bitmap' });
+    } finally {
+      p.close();
+    }
     width = bitmap.width;
     height = bitmap.height;
     const pngImg = new PNG({ width, height });
@@ -134,6 +142,9 @@ async function createAdversarialSecPiiMedia(): Promise<{
   }
 
   const scannedDoc = await PDFDocument.create();
+  scannedDoc.setTitle(`Scanned Secret ${QA_SYNTHETIC_IBAN_SWEEP}`);
+  scannedDoc.setAuthor(`Scanned Author ${QA_SYNTHETIC_CNP_SEC}`);
+  scannedDoc.setSubject(`Scanned Subject ${QA_SYNTHETIC_IBAN_SWEEP}`);
   const embedded = await scannedDoc.embedPng(png);
   const scanPage = scannedDoc.addPage([width * 0.5, height * 0.5]);
   scanPage.drawImage(embedded, { x: 0, y: 0, width: width * 0.5, height: height * 0.5 });
@@ -155,24 +166,38 @@ async function assertSecZeroRecoveredPii(
     const lib = await PDFiumLibrary.init();
     const doc = await lib.loadDocument(bytes);
     try {
+      expect(doc.getPageCount()).toBe(1);
       for (let i = 0; i < doc.getPageCount(); i += 1) {
         const page = doc.getPage(i);
-        expect(page.getText().trim()).toBe('');
-        for (const obj of page.objects()) {
-          expect(obj.type).not.toBe('text');
+        try {
+          expect(page.getText().trim()).toBe('');
+          for (const obj of page.objects()) {
+            expect(obj.type).not.toBe('text');
+          }
+        } finally {
+          page.close();
         }
-        page.close();
       }
     } finally {
       doc.destroy();
     }
+    const pdfExtracted = await extractPdfText(bytes);
+    expect(pdfExtracted.text.trim()).toBe('');
+    expect(pdfExtracted.decodedStreams).not.toContain(QA_SYNTHETIC_IBAN_SWEEP);
+    expect(pdfExtracted.decodedStreams).not.toContain('RO88 TEST');
+    expect(pdfExtracted.decodedStreams).not.toContain(QA_SYNTHETIC_CNP_SEC);
+
     const parsedPdf = await PDFDocument.load(bytes, { updateMetadata: false });
     expect(parsedPdf.getTitle()).toBeUndefined();
     expect(parsedPdf.getAuthor()).toBeUndefined();
+    expect(parsedPdf.getSubject()).toBeUndefined();
+    expect(parsedPdf.getCreator()).toBeUndefined();
     expect(parsedPdf.getProducer()).toBeUndefined();
+    expect(parsedPdf.getKeywords()).toBeUndefined();
   }
 
   const reRead = await inspectForRedaction(bytes, mimeType);
+  expect(reRead).toHaveLength(1);
   const reDetected = detectPiiOnPages(
     reRead.map((p) => ({
       page: p.page,
@@ -187,6 +212,9 @@ async function assertSecZeroRecoveredPii(
     .map((w) => w.text)
     .join('')
     .replace(/\s+/g, '');
+  // Selective redaction must preserve readable non-PII receipt content (not return a blank page)
+  expect(compact.toUpperCase()).toContain('FACTURA');
+  expect(compact).toContain('125');
   expect(compact).not.toContain('RO88TEST');
   expect(compact).not.toContain('00008842');
   expect(compact).not.toContain(QA_SYNTHETIC_CNP_SEC);
@@ -224,6 +252,7 @@ describePg(
     });
 
     afterEach(() => {
+      vi.restoreAllMocks();
       vi.unstubAllEnvs();
       if (qaStorageDir) {
         process.env.ATTACHMENTS_STORAGE_DIR = qaStorageDir;
@@ -280,6 +309,9 @@ describePg(
         }
 
         if (createdUserIds.length > 0) {
+          await client.notification.deleteMany({
+            where: { recipientId: { in: createdUserIds } },
+          });
           await client.auditLog.deleteMany({
             where: { actorId: { in: createdUserIds } },
           });
@@ -907,6 +939,7 @@ describePg(
             body: JSON.stringify({ project: 'ROSPIN_SAT_1', iban: QA_SYNTHETIC_IBAN_SWEEP }),
           })
         );
+        expect(cRes.status, item.label).toBe(201);
         let exp = ((await cRes.json()) as { expense: ExpenseDto }).expense;
         createdExpenseIds.push(exp.id);
 
@@ -925,10 +958,11 @@ describePg(
           }),
           { params: Promise.resolve({ id: exp.id }) }
         );
+        expect(lRes.status, item.label).toBe(201);
         exp = ((await lRes.json()) as { expense: ExpenseDto }).expense;
         const lineId = exp.lines![0]!.id;
 
-        // Spoofed multipart classification fields must be rejected (400)
+        // Spoofed multipart classification fields must be rejected (400 VALIDATION_ERROR)
         for (const forbidden of [
           'autoRedactionStatus',
           'autoRedactionDetectedKinds',
@@ -953,6 +987,9 @@ describePg(
             { params: Promise.resolve({ id: exp.id, lineId }) }
           );
           expect(spoofRes.status, `${item.label}:${forbidden}`).toBe(400);
+          expect(((await spoofRes.json()) as { error: { code: string } }).error.code).toBe(
+            ERROR_CODES.VALIDATION_ERROR
+          );
         }
 
         // Upload with confirmedNoSensitiveData=true -> auto-redaction still overrides to RESTRICTED_SENSITIVE
@@ -1079,6 +1116,7 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
             body: JSON.stringify({ project: 'ROSPIN_SAT_1', iban: QA_SYNTHETIC_IBAN_SWEEP }),
           })
         );
+        expect(cRes.status, bad.label).toBe(201);
         let exp = ((await cRes.json()) as { expense: ExpenseDto }).expense;
         createdExpenseIds.push(exp.id);
         const lRes = await postLine(
@@ -1096,6 +1134,7 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
           }),
           { params: Promise.resolve({ id: exp.id }) }
         );
+        expect(lRes.status, bad.label).toBe(201);
         exp = ((await lRes.json()) as { expense: ExpenseDto }).expense;
         const lineId = exp.lines![0]!.id;
 
@@ -1145,8 +1184,26 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
           { params: Promise.resolve({ id: upBody.attachment.id }) }
         );
         expect(bypassRes.status).toBe(409);
+        expect(((await bypassRes.json()) as { error: { code: string } }).error.code).toBe(
+          ERROR_CODES.CONFLICT
+        );
+        const persistedBadAtt = await client.attachment.findUniqueOrThrow({
+          where: { id: upBody.attachment.id },
+        });
+        expect(persistedBadAtt.sensitivityStatus).toBe(AttachmentSensitivityStatus.UNCLASSIFIED);
+        expect(persistedBadAtt.autoRedactionStatus).toBe(AttachmentAutoRedactionStatus.FAILED);
 
-        // Coordinator approve blocked (409 ATTACHMENT_REVIEW_REQUIRED)
+        // Submit rejects UNCLASSIFIED/FAILED attachment (422), and defense-in-depth Coordinator approve also blocks (409 ATTACHMENT_REVIEW_REQUIRED)
+        const subBadRes = await postSubmit(
+          new Request(`http://localhost:3000/api/expenses/${exp.id}/submit`, {
+            method: 'POST',
+            headers: vol.jsonHeaders(),
+            body: JSON.stringify({ version: upBody.expense.version }),
+          }),
+          { params: Promise.resolve({ id: exp.id }) }
+        );
+        expect(subBadRes.status, bad.label).toBe(422);
+
         const submitted = await client.expense.update({
           where: { id: exp.id },
           data: { status: ExpenseStatus.SUBMITTED, submittedAt: new Date(), totalMinor: 5000 },
@@ -1174,6 +1231,7 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
           body: JSON.stringify({ project: 'ROSPIN_SAT_1', iban: QA_SYNTHETIC_IBAN_SWEEP }),
         })
       );
+      expect(tCreate.status).toBe(201);
       let tExp = ((await tCreate.json()) as { expense: ExpenseDto }).expense;
       createdExpenseIds.push(tExp.id);
       const tLine = await postLine(
@@ -1191,6 +1249,7 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
         }),
         { params: Promise.resolve({ id: tExp.id }) }
       );
+      expect(tLine.status).toBe(201);
       tExp = ((await tLine.json()) as { expense: ExpenseDto }).expense;
       const tLineId = tExp.lines![0]!.id;
       const tFd = new FormData();
@@ -1208,7 +1267,7 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
       expect(tUp.status).toBe(201);
       const tAttId = ((await tUp.json()) as { attachment: AttachmentDto }).attachment.id;
 
-      // Route flag/RBAC guards on POST /api/attachments/:id/auto-redact
+      // Route flag/CSRF/RBAC guards on POST /api/attachments/:id/auto-redact
       vi.stubEnv('AUTO_REDACTION_ENABLED', 'false');
       const arDisabled = await postAutoRedact(
         new Request(`http://localhost:3000/api/attachments/${tAttId}/auto-redact`, {
@@ -1223,28 +1282,41 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
       );
 
       vi.stubEnv('AUTO_REDACTION_ENABLED', 'true');
-      expect(
-        (
-          await postAutoRedact(
-            new Request(`http://localhost:3000/api/attachments/${tAttId}/auto-redact`, {
-              method: 'POST',
-              headers: coordBuc.jsonHeaders(),
-            }),
-            { params: Promise.resolve({ id: tAttId }) }
-          )
-        ).status
-      ).toBe(404);
-      expect(
-        (
-          await postAutoRedact(
-            new Request(`http://localhost:3000/api/attachments/${tAttId}/auto-redact`, {
-              method: 'POST',
-              headers: coordCluj.jsonHeaders(),
-            }),
-            { params: Promise.resolve({ id: tAttId }) }
-          )
-        ).status
-      ).toBe(403);
+      const arNoCsrf = await postAutoRedact(
+        new Request(`http://localhost:3000/api/attachments/${tAttId}/auto-redact`, {
+          method: 'POST',
+          headers: vol.jsonHeaders(false),
+        }),
+        { params: Promise.resolve({ id: tAttId }) }
+      );
+      expect(arNoCsrf.status).toBe(403);
+      expect(((await arNoCsrf.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.CSRF_INVALID
+      );
+
+      const arOutOfBranch = await postAutoRedact(
+        new Request(`http://localhost:3000/api/attachments/${tAttId}/auto-redact`, {
+          method: 'POST',
+          headers: coordBuc.jsonHeaders(),
+        }),
+        { params: Promise.resolve({ id: tAttId }) }
+      );
+      expect(arOutOfBranch.status).toBe(404);
+      expect(((await arOutOfBranch.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.RESOURCE_NOT_FOUND
+      );
+
+      const arCoordDenied = await postAutoRedact(
+        new Request(`http://localhost:3000/api/attachments/${tAttId}/auto-redact`, {
+          method: 'POST',
+          headers: coordCluj.jsonHeaders(),
+        }),
+        { params: Promise.resolve({ id: tAttId }) }
+      );
+      expect(arCoordDenied.status).toBe(403);
+      expect(((await arCoordDenied.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.FORBIDDEN
+      );
 
       const finViewer = await loadViewerById(SEED_IDS.users.financiarCluj, client);
       const timeoutSvc = new AttachmentService({
@@ -1263,6 +1335,18 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
       const afterTimeout = await client.attachment.findUniqueOrThrow({ where: { id: tAttId } });
       expect(afterTimeout.autoRedactionStatus).toBe(AttachmentAutoRedactionStatus.FAILED);
       expect(afterTimeout.sensitivityStatus).toBe(AttachmentSensitivityStatus.UNCLASSIFIED);
+      expect(afterTimeout.redactedStorageKey).toBeNull();
+      expect(afterTimeout.redactionVerifiedAt).toBeNull();
+      expect(
+        (
+          await getAttachment(
+            new Request(`http://localhost:3000/api/attachments/${tAttId}`, {
+              headers: { cookie: coordCluj.cookie },
+            }),
+            { params: Promise.resolve({ id: tAttId }) }
+          )
+        ).status
+      ).toBe(403);
       expect(getEngineLoad()).toEqual({ active: 0, queued: 0 });
     });
 
@@ -1383,6 +1467,9 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
           new Request(xlsxUrl, { headers: { cookie: nonFin.cookie } })
         );
         expect(deniedRes.status).toBe(403);
+        expect(((await deniedRes.json()) as { error: { code: string } }).error.code).toBe(
+          ERROR_CODES.FORBIDDEN
+        );
       }
 
       const okRes = await getReportsExport(
@@ -1391,9 +1478,13 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
       expect(okRes.status).toBe(200);
       expect(okRes.headers.get('cache-control')).toContain('no-store');
       const wb = read(await okRes.arrayBuffer(), { cellNF: true });
+      expect(wb.SheetNames).toEqual(['Expenses', 'ExpenseLines', 'Definitions']);
+      for (const sheetName of wb.SheetNames) {
+        const sheetRows = utils.sheet_to_json(wb.Sheets[sheetName]!, { header: 1 });
+        expect(JSON.stringify(sheetRows)).not.toContain(QA_SYNTHETIC_IBAN_SWEEP);
+      }
       const sheet = wb.Sheets.ExpenseLines!;
       const rows = utils.sheet_to_json(sheet, { header: 1 }) as unknown[][];
-      expect(JSON.stringify(rows)).not.toContain(QA_SYNTHETIC_IBAN_SWEEP);
       const injIdx = rows.findIndex((r) => r[0] === expId && r[2] === "'=1+2");
       expect(injIdx).toBeGreaterThan(0);
       const excelRow = injIdx + 1;
@@ -1556,30 +1647,27 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
       expect(upRes.status).toBe(201);
       exp = ((await upRes.json()) as { expense: ExpenseDto }).expense;
 
-      exp = (
-        (await (
-          await postSubmit(
-            new Request(`http://localhost:3000/api/expenses/${exp.id}/submit`, {
-              method: 'POST',
-              headers: dualFin.jsonHeaders(),
-              body: JSON.stringify({ version: exp.version }),
-            }),
-            { params: Promise.resolve({ id: exp.id }) }
-          )
-        ).json()) as { expense: ExpenseDto }
-      ).expense;
-      exp = (
-        (await (
-          await postApprove(
-            new Request(`http://localhost:3000/api/expenses/${exp.id}/approve`, {
-              method: 'POST',
-              headers: coord.jsonHeaders(),
-              body: JSON.stringify({ version: exp.version }),
-            }),
-            { params: Promise.resolve({ id: exp.id }) }
-          )
-        ).json()) as { expense: ExpenseDto }
-      ).expense;
+      const subSec72 = await postSubmit(
+        new Request(`http://localhost:3000/api/expenses/${exp.id}/submit`, {
+          method: 'POST',
+          headers: dualFin.jsonHeaders(),
+          body: JSON.stringify({ version: exp.version }),
+        }),
+        { params: Promise.resolve({ id: exp.id }) }
+      );
+      expect(subSec72.status).toBe(200);
+      exp = ((await subSec72.json()) as { expense: ExpenseDto }).expense;
+
+      const appSec72 = await postApprove(
+        new Request(`http://localhost:3000/api/expenses/${exp.id}/approve`, {
+          method: 'POST',
+          headers: coord.jsonHeaders(),
+          body: JSON.stringify({ version: exp.version }),
+        }),
+        { params: Promise.resolve({ id: exp.id }) }
+      );
+      expect(appSec72.status).toBe(200);
+      exp = ((await appSec72.json()) as { expense: ExpenseDto }).expense;
 
       const verifyUrl = `http://localhost:3000/api/expenses/${exp.id}/lines/${eurLineId}/verify-exchange-rate`;
 
@@ -1648,6 +1736,9 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
           { params: Promise.resolve({ id: exp.id, lineId: eurLineId }) }
         );
         expect(deniedRes.status).toBe(403);
+        expect(((await deniedRes.json()) as { error: { code: string } }).error.code).toBe(
+          ERROR_CODES.FORBIDDEN
+        );
       }
 
       // E15: Out-of-branch FINANCIAR -> 404 RESOURCE_NOT_FOUND
@@ -1660,6 +1751,9 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
         { params: Promise.resolve({ id: exp.id, lineId: eurLineId }) }
       );
       expect(outOfBranchRes.status).toBe(404);
+      expect(((await outOfBranchRes.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.RESOURCE_NOT_FOUND
+      );
 
       // AC-3: Dual-role author + FINANCIAR -> 403 SELF_APPROVAL_FORBIDDEN
       const selfRes = await postVerifyCurrency(
@@ -1687,30 +1781,27 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
       expect(okVerify.status).toBe(200);
       exp = ((await okVerify.json()) as { expense: ExpenseDto }).expense;
 
-      exp = (
-        (await (
-          await postVerify(
-            new Request(`http://localhost:3000/api/expenses/${exp.id}/verify`, {
-              method: 'POST',
-              headers: fin.jsonHeaders(),
-              body: JSON.stringify({ version: exp.version }),
-            }),
-            { params: Promise.resolve({ id: exp.id }) }
-          )
-        ).json()) as { expense: ExpenseDto }
-      ).expense;
-      exp = (
-        (await (
-          await postPay(
-            new Request(`http://localhost:3000/api/expenses/${exp.id}/pay`, {
-              method: 'POST',
-              headers: fin.jsonHeaders(),
-              body: JSON.stringify({ version: exp.version }),
-            }),
-            { params: Promise.resolve({ id: exp.id }) }
-          )
-        ).json()) as { expense: ExpenseDto }
-      ).expense;
+      const verSec72 = await postVerify(
+        new Request(`http://localhost:3000/api/expenses/${exp.id}/verify`, {
+          method: 'POST',
+          headers: fin.jsonHeaders(),
+          body: JSON.stringify({ version: exp.version }),
+        }),
+        { params: Promise.resolve({ id: exp.id }) }
+      );
+      expect(verSec72.status).toBe(200);
+      exp = ((await verSec72.json()) as { expense: ExpenseDto }).expense;
+
+      const paySec72 = await postPay(
+        new Request(`http://localhost:3000/api/expenses/${exp.id}/pay`, {
+          method: 'POST',
+          headers: fin.jsonHeaders(),
+          body: JSON.stringify({ version: exp.version }),
+        }),
+        { params: Promise.resolve({ id: exp.id }) }
+      );
+      expect(paySec72.status).toBe(200);
+      exp = ((await paySec72.json()) as { expense: ExpenseDto }).expense;
 
       const paidRetryRes = await postVerifyCurrency(
         new Request(verifyUrl, {
@@ -1721,6 +1812,9 @@ trailer <</Root 1 0 R/Encrypt 4 0 R/ID[<${'33'.repeat(16)}><${'33'.repeat(16)}>]
         { params: Promise.resolve({ id: exp.id, lineId: eurLineId }) }
       );
       expect(paidRetryRes.status).toBe(409);
+      expect(((await paidRetryRes.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.CONFLICT
+      );
     });
 
     it('Track 1 Addendum — #73 (G1-13): SSR privacy guard for AC-3 disabled verify button, Coordinator zero full IBAN & zero provisional placeholders', () => {
