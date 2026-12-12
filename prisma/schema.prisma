@@ -1,5 +1,5 @@
 // ==============================================================================
-// ROSPIN Platform — Module 3: Deconturi (Prisma Schema — G0 Contract Freeze)
+// ROSPIN Platform — Module 3: Deconturi (Prisma Schema — G0 Contract Freeze + G1 additive)
 // Owner: DEV1 (#6 / G0-01) — Exclusive owner of schema & migrations.
 // Post-freeze changes require an explicit CONTRACT_CHANGE / ADR process.
 //
@@ -64,6 +64,10 @@ model User {
   classifiedAttachments Attachment[]              @relation("AttachmentClassifier")
   verifiedRedactions    Attachment[]              @relation("AttachmentRedactionVerifier")
   generatedDocuments    ExpenseDocumentRevision[] @relation("DocumentGenerator")
+  // G1 back-relations (#18) — virtual, no column is added to the common User table
+  advances              Advance[]                 @relation("AdvanceAuthor")
+  budgetEntries         BudgetEntry[]             @relation("BudgetEntryActor")
+  duplicateReviews      DuplicateReview[]         @relation("DuplicateReviewer")
 }
 
 model UserRole {
@@ -186,9 +190,11 @@ model Expense {
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
 
-  author    User              @relation("ExpenseAuthor", fields: [authorId], references: [id], onDelete: Restrict)
-  lines     ExpenseLine[]
-  documents ExpenseDocument[]
+  author             User                @relation("ExpenseAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  lines              ExpenseLine[]
+  documents          ExpenseDocument[]
+  // G1 back-relation (#18) — virtual, no column is added to Expense
+  advanceSettlements AdvanceSettlement[]
 
   @@index([authorId])
   @@index([branch, status])
@@ -233,9 +239,14 @@ model Attachment {
   redactionVerifiedAt   DateTime?
   createdAt             DateTime                       @default(now())
 
-  expenseLine         ExpenseLine @relation(fields: [expenseLineId], references: [id], onDelete: Cascade)
-  classifiedBy        User?       @relation("AttachmentClassifier", fields: [classifiedById], references: [id], onDelete: Restrict)
-  redactionVerifiedBy User?       @relation("AttachmentRedactionVerifier", fields: [redactionVerifiedById], references: [id], onDelete: Restrict)
+  expenseLine                 ExpenseLine                @relation(fields: [expenseLineId], references: [id], onDelete: Cascade)
+  classifiedBy                User?                      @relation("AttachmentClassifier", fields: [classifiedById], references: [id], onDelete: Restrict)
+  redactionVerifiedBy         User?                      @relation("AttachmentRedactionVerifier", fields: [redactionVerifiedById], references: [id], onDelete: Restrict)
+  // G1 back-relations (#18) — virtual, no column is added to Attachment
+  receiptExtractions          ReceiptExtraction[]
+  perceptualHashes            AttachmentPerceptualHash[]
+  duplicateReviews            DuplicateReview[]          @relation("DuplicateReviewAttachment")
+  duplicateReviewsAsCandidate DuplicateReview[]          @relation("DuplicateReviewCandidate")
 
   @@index([expenseLineId])
   @@index([sha256])
@@ -281,4 +292,264 @@ model ExpenseDocumentRevision {
 
   @@unique([expenseDocumentId, revision])
   @@index([expenseDocumentId])
+}
+
+// ------------------------------------------------------------------------------
+// [V2 §3 / DECISION E02, E03] G1 additive extension models (#18 / G1-01)
+//
+// Purely additive: no G0 table gains, loses or changes a column.
+// ADR: docs/decisions/ADR-0001-g1-additive-schema.md
+//
+// Constraints marked "SQL:" CANNOT be expressed in Prisma. They live in
+// prisma/migrations/20261212120000_g1_additive_schema/migration.sql and
+// prisma/migrations/20261212130000_g1_attachment_perceptual_hash/migration.sql and would be
+// silently lost with a schema push, which is forbidden (AGENTS.md §6.1).
+// ------------------------------------------------------------------------------
+
+// Local catalog. Expense.project stays a plain V1 string equal to Project.code (no FK),
+// so historical G0 rows never depend on this table.
+model Project {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  // Inactive projects are hidden from new drafts but stay readable in history (V2 §6.1)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  budgets  ProjectBudget[]
+  advances Advance[]
+}
+
+// SQL: "ProjectBudget_period_valid" CHECK (periodStart <= periodEnd)
+// SQL: "ProjectBudget_no_overlapping_periods" EXCLUDE USING gist on
+//      (projectId, branch, daterange(periodStart, periodEnd, '[]')) — E02
+// SQL: "ProjectBudget_limitMinor_non_negative", "ProjectBudget_version_positive"
+model ProjectBudget {
+  id          String   @id @default(cuid())
+  projectId   String
+  branch      Branch
+  // Inclusive on both ends (E02)
+  periodStart DateTime @db.Date
+  periodEnd   DateTime @db.Date
+  limitMinor  Int
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  entries  BudgetEntry[]
+  advances Advance[]
+
+  @@index([projectId, branch, periodStart])
+}
+
+enum BudgetEntrySourceType {
+  EXPENSE
+  ADVANCE
+  ADVANCE_SETTLEMENT
+}
+
+enum BudgetEntryKind {
+  RESERVE
+  RELEASE
+  SPEND
+  ADVANCE_ISSUE
+  ADVANCE_SETTLE
+  CORRECTION
+}
+
+// Append-only ledger (V2 §6.2): corrections are compensating rows, never UPDATE/DELETE.
+// SQL: "BudgetEntry_sourceVersion_positive"
+model BudgetEntry {
+  id                 String                @id @default(cuid())
+  budgetId           String
+  sourceType         BudgetEntrySourceType
+  sourceId           String
+  sourceVersion      Int
+  kind               BudgetEntryKind
+  // Signed integer bani for the three disjoint buckets R / S / A
+  reservedDeltaMinor Int                   @default(0)
+  spentDeltaMinor    Int                   @default(0)
+  advanceDeltaMinor  Int                   @default(0)
+  idempotencyKey     String                @unique
+  actorId            String
+  createdAt          DateTime              @default(now())
+
+  budget ProjectBudget @relation(fields: [budgetId], references: [id], onDelete: Restrict)
+  actor  User          @relation("BudgetEntryActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([budgetId, createdAt])
+  @@index([sourceType, sourceId])
+}
+
+// Belongs to Advance ONLY — never merged into ExpenseStatus (V2 §7.1)
+enum AdvanceStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  ISSUED
+  SETTLED
+}
+
+// SQL: "Advance_requestedMinor_positive", "Advance_issuedMinor_positive",
+//      "Advance_version_positive", "Advance_issued_consistent"
+model Advance {
+  id              String        @id @default(cuid())
+  authorId        String
+  // Project.code, same vocabulary as Expense.project; FK because Advance has no legacy rows
+  project         String
+  branch          Branch
+  budgetId        String?
+  requestedMinor  Int
+  // Null until ISSUED; never rewritten afterwards
+  issuedMinor     Int?
+  purpose         String
+  status          AdvanceStatus @default(DRAFT)
+  version         Int           @default(1)
+  rejectionReason String?
+  submittedAt     DateTime?
+  approvedAt      DateTime?
+  issuedAt        DateTime?
+  settledAt       DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  author         User                @relation("AdvanceAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  projectCatalog Project             @relation(fields: [project], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  budget         ProjectBudget?      @relation(fields: [budgetId], references: [id], onDelete: Restrict)
+  settlements    AdvanceSettlement[]
+
+  @@index([authorId, status])
+  @@index([branch, status, createdAt])
+  @@index([budgetId])
+}
+
+// History row, never deleted: unlink sets unlinkedAt, relink inserts a new row (E03).
+// SQL: "AdvanceSettlement_one_active_per_advance" UNIQUE (advanceId) WHERE unlinkedAt IS NULL
+// SQL: "AdvanceSettlement_one_active_per_expense" UNIQUE (expenseId) WHERE unlinkedAt IS NULL
+// SQL: "AdvanceSettlement_unlinked_not_settled" CHECK (unlinkedAt IS NULL OR settledAt IS NULL)
+// SQL: "AdvanceSettlement_settled_snapshot" CHECK (settled rows carry a full, coherent snapshot)
+model AdvanceSettlement {
+  id                     String    @id @default(cuid())
+  advanceId              String
+  expenseId              String
+  linkedAt               DateTime  @default(now())
+  unlinkedAt             DateTime?
+  // Snapshot written once at settlement; null while the link is only active
+  expenseVersion         Int?
+  issuedMinor            Int?
+  justifiedMinor         Int?
+  dueToVolunteerMinor    Int?
+  dueToOrganizationMinor Int?
+  returnRecordedAt       DateTime?
+  settledAt              DateTime?
+
+  advance Advance @relation(fields: [advanceId], references: [id], onDelete: Restrict)
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@index([advanceId, linkedAt])
+  @@index([expenseId, linkedAt])
+}
+
+// Technical state of one extraction attempt — NEVER the state of the Expense (V2 §4.2)
+enum ReceiptExtractionStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  TIMED_OUT
+}
+
+// Advisory OCR/PDF suggestions (#21). No raw OCR text, no IBAN, no financial authority.
+// One row per attachment + content + engine + parser: the cache key is bound to the
+// attachment, so a result can never be served across users through an equal file hash.
+// SQL: "ReceiptExtraction_contentHash_format", "ReceiptExtraction_state_consistent",
+//      "ReceiptExtraction_errorCode_format",
+//      "ReceiptExtraction_suggestions_shape" (known keys only, max 16 KiB),
+//      "ReceiptExtraction_suggestions_no_iban"
+model ReceiptExtraction {
+  id            String                  @id @default(cuid())
+  attachmentId  String
+  // SHA-256 (lowercase hex) of the bytes really processed; compare with Attachment.sha256 for staleness
+  contentHash   String
+  // Must also encode the OCR model and the relevant configuration
+  engineVersion String
+  parserVersion String
+  status        ReceiptExtractionStatus @default(PENDING)
+  // ReceiptExtractionSuggestions (src/shared/contracts/ocr.ts); non-null only for SUCCEEDED
+  suggestions   Json?
+  // Stable UPPER_SNAKE code for FAILED / TIMED_OUT; never free text
+  errorCode     String?
+  createdAt     DateTime                @default(now())
+  // Last attempt; lets an abandoned PENDING row be retried
+  updatedAt     DateTime                @updatedAt
+  // Set when the author confirmed or corrected the suggestions in the form
+  reviewedAt    DateTime?
+
+  // Derived private data: disappears with the attachment the author deletes
+  attachment Attachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+
+  @@unique([attachmentId, contentHash, engineVersion, parserVersion])
+  @@index([attachmentId, createdAt])
+}
+
+// Cached perceptual hashes of one document (#22), so a comparison never decodes the candidate again.
+// Derived data without any financial meaning; a hash cannot be turned back into text.
+// SQL: "AttachmentPerceptualHash_contentHash_format", "AttachmentPerceptualHash_algorithmVersion_format",
+//      "AttachmentPerceptualHash_pageHashes_shape" (max 10 entries, each null or "<version>:<hex>")
+model AttachmentPerceptualHash {
+  id               String   @id @default(cuid())
+  attachmentId     String
+  // SHA-256 (lowercase hex) of the bytes that were decoded; compare with Attachment.sha256 for staleness
+  contentHash      String
+  // Changes with the hash algorithm or the decoder; different versions are never compared
+  algorithmVersion String
+  // PageHashes (src/shared/contracts/duplicates.ts), one entry per page in order.
+  // null = page without usable content; [] or all null = computed, nothing to compare
+  pageHashes       Json
+  createdAt        DateTime @default(now())
+
+  attachment Attachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+
+  @@unique([attachmentId, contentHash, algorithmVersion])
+}
+
+enum DuplicateResolution {
+  NEEDS_REVIEW
+  DISMISSED
+  CONFIRMED_DUPLICATE
+}
+
+// Explainable duplicate signal for one pair of attachments (#22). Never changes Expense.status.
+// SQL: "DuplicateReview_one_current_per_pair" UNIQUE on the UNORDERED pair WHERE supersededAt IS NULL
+// SQL: "DuplicateReview_distinct_attachments", "DuplicateReview_signals_non_empty_array",
+//      "DuplicateReview_inputFingerprint_format", "DuplicateReview_version_positive",
+//      "DuplicateReview_review_consistent"
+model DuplicateReview {
+  id                    String              @id @default(cuid())
+  attachmentId          String
+  candidateAttachmentId String
+  // DuplicateSignal[] (src/shared/contracts/duplicates.ts): codes and distances, no document values
+  signals               Json
+  // Version of the rule engine and thresholds that produced `signals`
+  ruleVersion           String
+  // SHA-256 (lowercase hex) of the normalized inputs of both sides; differs => the row is stale
+  inputFingerprint      String
+  resolution            DuplicateResolution @default(NEEDS_REVIEW)
+  reason                String?
+  reviewedById          String?
+  reviewedAt            DateTime?
+  // Optimistic lock for concurrent resolutions
+  version               Int                 @default(1)
+  // Set when a re-evaluation replaces this row; the human decision stays in history
+  supersededAt          DateTime?
+  createdAt             DateTime            @default(now())
+
+  // Cascade on both sides: a blocked delete would reveal that someone else's document matches
+  attachment          Attachment @relation("DuplicateReviewAttachment", fields: [attachmentId], references: [id], onDelete: Cascade)
+  candidateAttachment Attachment @relation("DuplicateReviewCandidate", fields: [candidateAttachmentId], references: [id], onDelete: Cascade)
+  reviewedBy          User?      @relation("DuplicateReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([attachmentId, supersededAt])
+  @@index([candidateAttachmentId, supersededAt])
 }

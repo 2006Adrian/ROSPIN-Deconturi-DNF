@@ -45,9 +45,29 @@ export const ERROR_CODES = {
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
+/**
+ * Additional codes used only by G1 extension endpoints (#18, ADR-0001).
+ * Kept apart from `ERROR_CODES` so the exhaustive G0 UI dictionaries stay valid; a UI without a
+ * translation falls back to the server message. The G1 codes already frozen in G0
+ * (`FEATURE_DISABLED`, `BUDGET_PERIOD_OVERLAP`, `ADVANCE_ALREADY_LINKED`) remain in `ERROR_CODES`.
+ */
+export const G1_ERROR_CODES = {
+  // 409 Conflict
+  BUDGET_EXCEEDED: 'BUDGET_EXCEEDED',
+  SETTLEMENT_CONFIRMATION_REQUIRED: 'SETTLEMENT_CONFIRMATION_REQUIRED',
+  SCOPE_MISMATCH: 'SCOPE_MISMATCH',
+
+  // 504 Gateway Timeout (bounded local OCR; the manual form stays usable)
+  OCR_TIMEOUT: 'OCR_TIMEOUT',
+} as const;
+
+export type G1ErrorCode = (typeof G1_ERROR_CODES)[keyof typeof G1_ERROR_CODES];
+
+export type ApiErrorCode = ErrorCode | G1ErrorCode;
+
 export interface ErrorResponseBody {
   error: {
-    code: ErrorCode;
+    code: ApiErrorCode;
     message: string;
     details?: Record<string, unknown>;
   };
@@ -55,10 +75,15 @@ export interface ErrorResponseBody {
 
 export class AppError extends Error {
   public readonly status: number;
-  public readonly code: ErrorCode;
+  public readonly code: ApiErrorCode;
   public readonly details?: Record<string, unknown>;
 
-  constructor(status: number, code: ErrorCode, message: string, details?: Record<string, unknown>) {
+  constructor(
+    status: number,
+    code: ApiErrorCode,
+    message: string,
+    details?: Record<string, unknown>
+  ) {
     super(message);
     this.name = 'AppError';
     this.status = status;

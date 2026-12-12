@@ -5,6 +5,8 @@
  * Feature flags NEVER weaken RBAC, branch scope, CSRF, or IBAN protections.
  */
 
+import { AppError, ERROR_CODES } from './errors';
+
 export interface FeatureFlags {
   readonly OCR_ENABLED: boolean;
   readonly PDF_EXTRACTION_ENABLED: boolean;
@@ -31,4 +33,27 @@ export function getFeatureFlags(
     XLSX_EXPORT_ENABLED: parseBooleanFlag(env.XLSX_EXPORT_ENABLED),
     NOTIFICATIONS_ENABLED: parseBooleanFlag(env.NOTIFICATIONS_ENABLED),
   };
+}
+
+/**
+ * Server-side guard for G1/G2 endpoints and services: `403 FEATURE_DISABLED` unless EVERY listed
+ * flag is `true`.
+ *
+ * Call order in a Route Handler: `requireAuth` -> `requireCsrf` (mutations) -> this guard ->
+ * role, branch scope and resource checks. The guard only ever refuses: an enabled flag grants
+ * nothing and never replaces authentication, RBAC or audit.
+ */
+export function assertFeatureEnabled(
+  flags: keyof FeatureFlags | readonly (keyof FeatureFlags)[],
+  env: Record<string, string | undefined> = process.env
+): void {
+  const required = typeof flags === 'string' ? [flags] : flags;
+  const current = getFeatureFlags(env);
+  if (required.length === 0 || required.some((flag) => current[flag] !== true)) {
+    throw new AppError(
+      403,
+      ERROR_CODES.FEATURE_DISABLED,
+      'Această funcționalitate este dezactivată în profilul curent.'
+    );
+  }
 }

@@ -11,6 +11,7 @@
  * - Second-branch coordinator (BUCURESTI) for cross-branch negative tests.
  * - Multi-branch volunteer & global volunteer fixtures for E15 branch-scope tests.
  * - Fictional STANDARD & RESTRICTED_SENSITIVE (DEMO_FIXTURE) attachments for E01 privacy tests.
+ * [V2] §6.1 (#18): persistent `Project` rows copied from the static fictional catalog.
  * - Repeatable: re-running produces ZERO duplicate rows.
  */
 
@@ -27,6 +28,7 @@ import {
   Role,
 } from '@prisma/client';
 import { checkMinorAccountEligibility } from '../src/shared/contracts/minor-eligibility';
+import { G0_DEMO_PROJECTS } from '../src/shared/contracts/projects';
 
 const prisma = new PrismaClient();
 
@@ -292,6 +294,16 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
         },
       });
     }
+  }
+
+  // Persistent G1 catalog. `active` is set only on creation: the seed runs at every container start
+  // and must not silently reactivate a project that finance deactivated.
+  for (const project of G0_DEMO_PROJECTS) {
+    await client.project.upsert({
+      where: { code: project.code },
+      update: { name: project.nameRo },
+      create: { code: project.code, name: project.nameRo, active: project.active },
+    });
   }
 
   // Fictional SUBMITTED expense authored by dual-role coordinator for AC-3 (UI + direct curl test)
