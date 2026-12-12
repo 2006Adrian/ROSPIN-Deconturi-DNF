@@ -13,6 +13,7 @@
  */
 
 import {
+  AdvanceStatus,
   BudgetEntryKind,
   BudgetEntrySourceType,
   type Branch,
@@ -24,7 +25,7 @@ import {
 import { prisma } from '@/infrastructure/db/prisma';
 import { assertCanViewBudget, getVisibleBudgetBranches } from '@/modules/auth/rbac';
 import type { AuthenticatedViewer } from '@/modules/auth/types';
-import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
+import { AppError, ERROR_CODES, P2_ERROR_CODES } from '@/shared/contracts/errors';
 import { assertFeatureEnabled, getP2FinancialConfig } from '@/shared/contracts/feature-flags';
 import {
   P2_MAX_BUDGET_LIMIT_MINOR,
@@ -668,27 +669,67 @@ export async function reserveExpenseBudget(
     assertValidPositiveMinorAmount(linkedAdvanceIssuedMinor, 'linkedAdvanceIssuedMinor');
   }
 
-  // Non-locking discovery of candidate budgetId before acquiring canonical locks
+  // Non-locking discovery of candidate budgetId & linked advance state before acquiring canonical locks
   const expenseSnap = await tx.expense.findUnique({
     where: { id: expenseId },
     select: { id: true, budgetId: true },
   });
-  let targetBudgetId: string | null = input.existingBudgetId ?? expenseSnap?.budgetId ?? null;
+  const expenseBudgetId: string | null = input.existingBudgetId ?? expenseSnap?.budgetId ?? null;
+  let advanceBudgetId: string | null = input.linkedAdvanceBudgetId ?? null;
 
-  if (!targetBudgetId && input.linkedAdvanceBudgetId) {
-    targetBudgetId = input.linkedAdvanceBudgetId;
-  } else if (!targetBudgetId && input.linkedAdvanceId) {
+  if (input.linkedAdvanceId) {
     const advanceSnap = await tx.advance.findUnique({
       where: { id: input.linkedAdvanceId },
-      select: { budgetId: true, issuedMinor: true },
+      select: { budgetId: true, issuedMinor: true, status: true },
     });
-    if (advanceSnap?.budgetId) {
-      targetBudgetId = advanceSnap.budgetId;
+    if (!advanceSnap) {
+      throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Avansul asociat nu a fost găsit.');
     }
-    if (linkedAdvanceIssuedMinor === null && advanceSnap?.issuedMinor != null) {
-      linkedAdvanceIssuedMinor = advanceSnap.issuedMinor;
+    if (advanceSnap.status === AdvanceStatus.SETTLED) {
+      throw new AppError(
+        409,
+        P2_ERROR_CODES.ADVANCE_ALREADY_SETTLED,
+        'Avansul asociat a fost deja decontat.'
+      );
     }
+    if (advanceSnap.status !== AdvanceStatus.ISSUED || advanceSnap.issuedMinor === null) {
+      throw new AppError(
+        409,
+        P2_ERROR_CODES.ADVANCE_NOT_ISSUED,
+        'Doar avansurile în starea ISSUED pot fi luate în calcul la rezervarea bugetului.'
+      );
+    }
+    if (linkedAdvanceIssuedMinor !== null && linkedAdvanceIssuedMinor !== advanceSnap.issuedMinor) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        'Suma emisă a avansului asociat nu coincide cu starea curentă din baza de date.'
+      );
+    }
+    linkedAdvanceIssuedMinor = advanceSnap.issuedMinor;
+    if (
+      advanceBudgetId !== null &&
+      advanceSnap.budgetId !== null &&
+      advanceBudgetId !== advanceSnap.budgetId
+    ) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        'Bugetul asociat avansului nu coincide cu bugetul transmis.'
+      );
+    }
+    advanceBudgetId = advanceBudgetId ?? advanceSnap.budgetId;
   }
+
+  if (expenseBudgetId !== null && advanceBudgetId !== null && expenseBudgetId !== advanceBudgetId) {
+    throw new AppError(
+      409,
+      ERROR_CODES.CONFLICT,
+      'Decontul și avansul asociat sunt legate de bugete diferite și nu pot împărți rezervarea.'
+    );
+  }
+
+  let targetBudgetId: string | null = advanceBudgetId ?? expenseBudgetId;
 
   if (!targetBudgetId) {
     const activeBudget = await findActiveBudgetForDate(
@@ -897,21 +938,41 @@ export async function finalizeExpenseSpend(
     assertValidPositiveMinorAmount(input.linkedAdvance.issuedMinor, 'linkedAdvance.issuedMinor');
   }
 
-  let boundBudgetId: string | null = input.linkedAdvance?.budgetId ?? input.budgetId ?? null;
-  if (!boundBudgetId && input.linkedAdvance) {
+  const expenseSnap = await tx.expense.findUnique({
+    where: { id: expenseId },
+    select: { budgetId: true },
+  });
+  const expenseBudgetId: string | null = input.budgetId ?? expenseSnap?.budgetId ?? null;
+
+  let advanceBudgetId: string | null = input.linkedAdvance?.budgetId ?? null;
+  if (input.linkedAdvance) {
     const advanceSnap = await tx.advance.findUnique({
       where: { id: input.linkedAdvance.advanceId },
       select: { budgetId: true },
     });
-    boundBudgetId = advanceSnap?.budgetId ?? null;
+    if (
+      advanceBudgetId !== null &&
+      advanceSnap?.budgetId != null &&
+      advanceBudgetId !== advanceSnap.budgetId
+    ) {
+      throw new AppError(
+        409,
+        ERROR_CODES.CONFLICT,
+        'Bugetul asociat avansului nu coincide cu starea curentă din baza de date.'
+      );
+    }
+    advanceBudgetId = advanceBudgetId ?? advanceSnap?.budgetId ?? null;
   }
-  if (!boundBudgetId) {
-    const expenseSnap = await tx.expense.findUnique({
-      where: { id: expenseId },
-      select: { budgetId: true },
-    });
-    boundBudgetId = expenseSnap?.budgetId ?? null;
+
+  if (expenseBudgetId !== null && advanceBudgetId !== null && expenseBudgetId !== advanceBudgetId) {
+    throw new AppError(
+      409,
+      ERROR_CODES.CONFLICT,
+      'Decontul și avansul asociat sunt legate de bugete diferite și nu pot fi decontate încrucișat.'
+    );
   }
+
+  const boundBudgetId: string | null = advanceBudgetId ?? expenseBudgetId;
 
   if (!boundBudgetId) {
     return {

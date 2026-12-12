@@ -107,53 +107,64 @@ export async function calculateBudgetImpact(
   assertCanListBudgets(viewer, query.branch);
   assertValidNonNegativeMinorAmount(query.amountMinor, 'amountMinor');
 
-  let requestedDeltaMinor = query.amountMinor;
-  let linkedAdvanceBudgetId: string | null = null;
-
-  if (query.linkedAdvanceId) {
-    const advance = await db.advance.findUnique({
-      where: { id: query.linkedAdvanceId },
-      select: {
-        id: true,
-        authorId: true,
-        project: true,
-        branch: true,
-        budgetId: true,
-        status: true,
-        issuedMinor: true,
-      },
-    });
-    if (!advance || !canViewAdvance(viewer, advance)) {
-      throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
-    }
-    if (advance.branch !== query.branch || advance.project !== query.projectCode) {
-      throw new AppError(
-        409,
-        G1_ERROR_CODES.SCOPE_MISMATCH,
-        'Avansul asociat nu corespunde proiectului sau filialei solicitate.'
-      );
-    }
-    if (advance.status === AdvanceStatus.SETTLED) {
-      throw new AppError(
-        409,
-        P2_ERROR_CODES.ADVANCE_ALREADY_SETTLED,
-        'Avansul asociat a fost deja decontat.'
-      );
-    }
-    if (advance.status !== AdvanceStatus.ISSUED || advance.issuedMinor === null) {
-      throw new AppError(
-        409,
-        P2_ERROR_CODES.ADVANCE_NOT_ISSUED,
-        'Doar avansurile aflate în starea ISSUED pot fi luate în calcul pentru impactul bugetar.'
-      );
-    }
-
-    requestedDeltaMinor = computeLinkedExpenseNetDeltaMinor(query.amountMinor, advance.issuedMinor);
-    linkedAdvanceBudgetId = advance.budgetId;
-  }
-
   return db.$transaction(
     async (tx) => {
+      let requestedDeltaMinor = query.amountMinor;
+      let linkedAdvanceBudgetId: string | null = null;
+
+      if (query.linkedAdvanceId) {
+        const advance = await tx.advance.findUnique({
+          where: { id: query.linkedAdvanceId },
+          select: {
+            id: true,
+            authorId: true,
+            project: true,
+            branch: true,
+            budgetId: true,
+            status: true,
+            issuedMinor: true,
+          },
+        });
+        if (!advance || !canViewAdvance(viewer, advance)) {
+          throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
+        }
+        if (advance.branch !== query.branch || advance.project !== query.projectCode) {
+          throw new AppError(
+            409,
+            G1_ERROR_CODES.SCOPE_MISMATCH,
+            'Avansul asociat nu corespunde proiectului sau filialei solicitate.'
+          );
+        }
+        if (advance.status === AdvanceStatus.SETTLED) {
+          throw new AppError(
+            409,
+            P2_ERROR_CODES.ADVANCE_ALREADY_SETTLED,
+            'Avansul asociat a fost deja decontat.'
+          );
+        }
+        if (advance.status !== AdvanceStatus.ISSUED || advance.issuedMinor === null) {
+          throw new AppError(
+            409,
+            P2_ERROR_CODES.ADVANCE_NOT_ISSUED,
+            'Doar avansurile aflate în starea ISSUED pot fi luate în calcul pentru impactul bugetar.'
+          );
+        }
+
+        requestedDeltaMinor = computeLinkedExpenseNetDeltaMinor(
+          query.amountMinor,
+          advance.issuedMinor
+        );
+        linkedAdvanceBudgetId = advance.budgetId;
+      }
+
+      if (query.budgetId && linkedAdvanceBudgetId && query.budgetId !== linkedAdvanceBudgetId) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFLICT,
+          'Bugetul solicitat diferă de bugetul de care este legat avansul asociat.'
+        );
+      }
+
       let targetBudget: {
         readonly id: string;
         readonly branch: typeof query.branch;

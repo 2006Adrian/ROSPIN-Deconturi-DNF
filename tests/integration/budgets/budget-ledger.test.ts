@@ -282,6 +282,18 @@ describePg('P2-04 Budget Ledger, Balance Engine & Overspend Impact (real Postgre
     expect(advReserve.balance?.availableMinor).toBe(70_000);
 
     // 2. Advance ISSUED -> R = 0, A = 30_000, available = 70_000
+    await client.advance.update({
+      where: { id: advance.id },
+      data: {
+        status: AdvanceStatus.ISSUED,
+        issuedMinor: 30_000,
+        issuedAt: new Date(),
+        issuedTransactionDate: day('2026-06-02'),
+        issuedReference: 'OP-CANONICAL-001',
+        issuedById: FIN_GLOBAL,
+        settlementDueDate: day('2026-07-02'),
+      },
+    });
     const advIssue = await client.$transaction((tx) =>
       issueAdvanceBudget(tx, {
         advanceId: advance.id,
@@ -815,6 +827,287 @@ describePg('P2-04 Budget Ledger, Balance Engine & Overspend Impact (real Postgre
       crossedThresholds: [],
       wouldOverspend: false,
       requiresOverspendJustification: false,
+    });
+  });
+
+  it('prevents double-counting A on linked expense re-approval, fails closed on missing/unissued advance or budgetId mismatch, and settles Scenarios 2 & 3', async () => {
+    const project = await createProject();
+    const budget1 = await createBudget(project.id, {
+      periodStart: '2026-01-01',
+      periodEnd: '2026-06-30',
+      limitMinor: 100_000,
+    });
+    const budget2 = await createBudget(project.id, {
+      periodStart: '2026-07-01',
+      periodEnd: '2026-12-31',
+      limitMinor: 100_000,
+    });
+
+    // 1. Linked expense reject -> resubmit -> re-approve (with Expense.budgetId already bound and linkedAdvanceIssuedMinor omitted)
+    const adv1 = await createAdvance({
+      project: project.code,
+      requestedMinor: 30_000,
+      status: AdvanceStatus.ISSUED,
+      issued: true,
+      budgetId: budget1.id,
+    });
+    await client.$transaction((tx) =>
+      postBudgetEntryIdempotent(tx, {
+        budgetId: budget1.id,
+        sourceType: BudgetEntrySourceType.ADVANCE,
+        sourceId: adv1.id,
+        sourceVersion: 2,
+        kind: BudgetEntryKind.ADVANCE_ISSUE,
+        advanceDeltaMinor: 30_000,
+        idempotencyKey: `${run}:reapprove:adv1:issue`,
+        actorId: FIN_GLOBAL,
+      })
+    );
+    const exp1 = await createExpense({ project: project.code, totalMinor: 45_000 });
+
+    // First approval (v1): binds Expense.budgetId = budget1, reserves max(45k - 30k, 0) = 15k
+    const firstApprove = await client.$transaction((tx) =>
+      reserveExpenseBudget(tx, {
+        expenseId: exp1.id,
+        expenseContentVersion: 1,
+        projectCode: project.code,
+        branch: Branch.CLUJ_NAPOCA,
+        expenseTotalMinor: 45_000,
+        referenceDateIso: '2026-03-01',
+        actorId: COORD_CLUJ,
+        linkedAdvanceId: adv1.id,
+      })
+    );
+    expect(firstApprove.reservedDeltaMinor).toBe(15_000);
+    expect(firstApprove.balance).toMatchObject({
+      reservedMinor: 15_000,
+      advanceMinor: 30_000,
+      availableMinor: 55_000,
+    });
+
+    // Reject (v1): releases ONLY R (-15k), keeps A (30k) untouched
+    const rejected = await client.$transaction((tx) =>
+      releaseExpenseReservation(tx, {
+        expenseId: exp1.id,
+        expenseContentVersion: 1,
+        actorId: FIN_GLOBAL,
+      })
+    );
+    expect(rejected.releasedMinor).toBe(15_000);
+    expect(rejected.balance).toMatchObject({
+      reservedMinor: 0,
+      advanceMinor: 30_000,
+      availableMinor: 70_000,
+    });
+
+    // Re-approve (v2, edited to 50k) WITHOUT passing linkedAdvanceIssuedMinor: Expense.budgetId is already bound!
+    // MUST still fetch adv1.issuedMinor (30k) and reserve ONLY max(50k - 30k, 0) = 20k (NEVER full 50k!)
+    const reApproved = await client.$transaction((tx) =>
+      reserveExpenseBudget(tx, {
+        expenseId: exp1.id,
+        expenseContentVersion: 2,
+        projectCode: project.code,
+        branch: Branch.CLUJ_NAPOCA,
+        expenseTotalMinor: 50_000,
+        referenceDateIso: '2026-03-10',
+        actorId: COORD_CLUJ,
+        linkedAdvanceId: adv1.id,
+      })
+    );
+    expect(reApproved.reservedDeltaMinor).toBe(20_000);
+    expect(reApproved.balance).toMatchObject({
+      reservedMinor: 20_000,
+      advanceMinor: 30_000,
+      availableMinor: 50_000,
+    });
+
+    // 2. Fail closed on missing or non-ISSUED linkedAdvanceId (never fall back to reserving full E)
+    const draftAdv = await createAdvance({
+      project: project.code,
+      requestedMinor: 10_000,
+      status: AdvanceStatus.APPROVED,
+      issued: false,
+      budgetId: budget1.id,
+    });
+    const expMissingAdv = await createExpense({ project: project.code, totalMinor: 20_000 });
+    await expect(
+      client.$transaction((tx) =>
+        reserveExpenseBudget(tx, {
+          expenseId: expMissingAdv.id,
+          expenseContentVersion: 1,
+          projectCode: project.code,
+          branch: Branch.CLUJ_NAPOCA,
+          expenseTotalMinor: 20_000,
+          referenceDateIso: '2026-03-10',
+          actorId: COORD_CLUJ,
+          linkedAdvanceId: `${run}-nonexistent-adv`,
+        })
+      )
+    ).rejects.toMatchObject({ status: 404, code: ERROR_CODES.RESOURCE_NOT_FOUND });
+
+    await expect(
+      client.$transaction((tx) =>
+        reserveExpenseBudget(tx, {
+          expenseId: expMissingAdv.id,
+          expenseContentVersion: 1,
+          projectCode: project.code,
+          branch: Branch.CLUJ_NAPOCA,
+          expenseTotalMinor: 20_000,
+          referenceDateIso: '2026-03-10',
+          actorId: COORD_CLUJ,
+          linkedAdvanceId: draftAdv.id,
+        })
+      )
+    ).rejects.toMatchObject({ status: 409, code: 'ADVANCE_NOT_ISSUED' });
+
+    // 3. Fail closed with 409 CONFLICT if Expense.budgetId (budget1) != Advance.budgetId (budget2)
+    const advInBudget2 = await createAdvance({
+      project: project.code,
+      requestedMinor: 25_000,
+      status: AdvanceStatus.ISSUED,
+      issued: true,
+      budgetId: budget2.id,
+    });
+    await expect(
+      client.$transaction((tx) =>
+        reserveExpenseBudget(tx, {
+          expenseId: exp1.id,
+          expenseContentVersion: 3,
+          projectCode: project.code,
+          branch: Branch.CLUJ_NAPOCA,
+          expenseTotalMinor: 40_000,
+          referenceDateIso: '2026-08-01',
+          actorId: COORD_CLUJ,
+          linkedAdvanceId: advInBudget2.id,
+        })
+      )
+    ).rejects.toMatchObject({ status: 409, code: ERROR_CODES.CONFLICT });
+
+    await expect(
+      client.$transaction((tx) =>
+        finalizeExpenseSpend(tx, {
+          expenseId: exp1.id,
+          expenseContentVersion: 3,
+          expenseTotalMinor: 40_000,
+          actorId: FIN_GLOBAL,
+          linkedAdvance: {
+            advanceId: advInBudget2.id,
+            issuedMinor: 25_000,
+            budgetId: budget2.id,
+          },
+        })
+      )
+    ).rejects.toMatchObject({ status: 409, code: ERROR_CODES.CONFLICT });
+
+    // 4. Scenarios 2 (E == A: 20k / 20k) and 3 (E < A: 15k / 25k) settlement on budget2
+    const advS2 = await createAdvance({
+      project: project.code,
+      requestedMinor: 20_000,
+      status: AdvanceStatus.ISSUED,
+      issued: true,
+      budgetId: budget2.id,
+    });
+    const advS3 = await createAdvance({
+      project: project.code,
+      requestedMinor: 25_000,
+      status: AdvanceStatus.ISSUED,
+      issued: true,
+      budgetId: budget2.id,
+    });
+    await client.$transaction(async (tx) => {
+      await postBudgetEntryIdempotent(tx, {
+        budgetId: budget2.id,
+        sourceType: BudgetEntrySourceType.ADVANCE,
+        sourceId: advS2.id,
+        sourceVersion: 2,
+        kind: BudgetEntryKind.ADVANCE_ISSUE,
+        advanceDeltaMinor: 20_000,
+        idempotencyKey: `${run}:s2:issue`,
+        actorId: FIN_GLOBAL,
+      });
+      await postBudgetEntryIdempotent(tx, {
+        budgetId: budget2.id,
+        sourceType: BudgetEntrySourceType.ADVANCE,
+        sourceId: advS3.id,
+        sourceVersion: 2,
+        kind: BudgetEntryKind.ADVANCE_ISSUE,
+        advanceDeltaMinor: 25_000,
+        idempotencyKey: `${run}:s3:issue`,
+        actorId: FIN_GLOBAL,
+      });
+    });
+
+    // Scenario 2: E = 20k, A = 20k -> reserve delta = 0; settle -> A -20k, R 0, S +20k
+    const expS2 = await createExpense({ project: project.code, totalMinor: 20_000 });
+    const resS2 = await client.$transaction((tx) =>
+      reserveExpenseBudget(tx, {
+        expenseId: expS2.id,
+        expenseContentVersion: 1,
+        projectCode: project.code,
+        branch: Branch.CLUJ_NAPOCA,
+        expenseTotalMinor: 20_000,
+        referenceDateIso: '2026-08-05',
+        actorId: COORD_CLUJ,
+        linkedAdvanceId: advS2.id,
+      })
+    );
+    expect(resS2.reservedDeltaMinor).toBe(0);
+    expect(resS2.entry).toBeNull();
+
+    const paidS2 = await client.$transaction((tx) =>
+      finalizeExpenseSpend(tx, {
+        expenseId: expS2.id,
+        expenseContentVersion: 1,
+        expenseTotalMinor: 20_000,
+        actorId: FIN_GLOBAL,
+        linkedAdvance: {
+          advanceId: advS2.id,
+          issuedMinor: 20_000,
+          budgetId: budget2.id,
+        },
+      })
+    );
+    expect(paidS2.balance).toMatchObject({
+      reservedMinor: 0,
+      spentMinor: 20_000,
+      advanceMinor: 25_000,
+      availableMinor: 55_000,
+    });
+
+    // Scenario 3: E = 15k, A = 25k -> reserve delta = 0; settle -> A -25k, R 0, S +15k (avail rises by +10k surplus returned!)
+    const expS3 = await createExpense({ project: project.code, totalMinor: 15_000 });
+    const resS3 = await client.$transaction((tx) =>
+      reserveExpenseBudget(tx, {
+        expenseId: expS3.id,
+        expenseContentVersion: 1,
+        projectCode: project.code,
+        branch: Branch.CLUJ_NAPOCA,
+        expenseTotalMinor: 15_000,
+        referenceDateIso: '2026-08-06',
+        actorId: COORD_CLUJ,
+        linkedAdvanceId: advS3.id,
+      })
+    );
+    expect(resS3.reservedDeltaMinor).toBe(0);
+
+    const paidS3 = await client.$transaction((tx) =>
+      finalizeExpenseSpend(tx, {
+        expenseId: expS3.id,
+        expenseContentVersion: 1,
+        expenseTotalMinor: 15_000,
+        actorId: FIN_GLOBAL,
+        linkedAdvance: {
+          advanceId: advS3.id,
+          issuedMinor: 25_000,
+          budgetId: budget2.id,
+        },
+      })
+    );
+    expect(paidS3.balance).toMatchObject({
+      reservedMinor: 0,
+      spentMinor: 35_000,
+      advanceMinor: 0,
+      availableMinor: 65_000,
     });
   });
 });
