@@ -89,4 +89,37 @@ describe('G0-09 StaffApiClient CSRF Bootstrap, Transitions & Error Handling (E08
       '/api/documents/doc-42?variant=redacted&revision=1'
     );
   });
+
+  it('sends CSRF-protected POST verify-exchange-rate request for Finance line conversion verification (#72/#73)', async () => {
+    const calls: Array<{ url: string; method: string; csrf: string | null; body: string | null }> =
+      [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url,
+        method,
+        csrf: headers.get('X-CSRF-Token'),
+        body: typeof init?.body === 'string' ? init.body : null,
+      });
+
+      if (url === '/api/csrf') {
+        return jsonResponse({ token: 'csrf-fx-token' });
+      }
+      return jsonResponse({ expense: { id: 'exp-fx', status: 'APPROVED', version: 5 } }, 200);
+    });
+
+    const client = new StaffApiClient({ fetchFn: fetchMock });
+    const updated = await client.verifyLineCurrency('exp-fx', 'line-fx-1', 4);
+
+    expect(updated.version).toBe(5);
+    const verifyCall = calls.find((c) => c.url.endsWith('/lines/line-fx-1/verify-exchange-rate'));
+    expect(verifyCall).toEqual({
+      url: '/api/expenses/exp-fx/lines/line-fx-1/verify-exchange-rate',
+      method: 'POST',
+      csrf: 'csrf-fx-token',
+      body: JSON.stringify({ version: 4 }),
+    });
+  });
 });

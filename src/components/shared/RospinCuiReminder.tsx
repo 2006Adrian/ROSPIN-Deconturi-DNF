@@ -5,8 +5,8 @@ export interface RospinCuiReminderProps {
 }
 
 /**
- * Mandatory [PDF] p. 7 ROSPIN name & CUI reminder displayed beside every supporting document upload.
- * Uses an explicit uninvented placeholder pending mentor clarification (#38 / BLOCKED_POLICY).
+ * Mandatory [PDF] p. 7 ROSPIN legal name & CIF/CUI reminder displayed beside every supporting
+ * document upload (`Asociația Romanian Space Initiative`, CIF/CUI `45667935`).
  */
 export function RospinCuiReminder({ locale }: RospinCuiReminderProps) {
   const t = getVolunteerMessages(locale);
@@ -23,7 +23,9 @@ export function RospinCuiReminder({ locale }: RospinCuiReminderProps) {
       </div>
       <div>
         <strong>{t.cuiReminder.cuiLabel}</strong>{' '}
-        <span className="rospin-mono">{t.cuiReminder.cuiPlaceholder}</span>
+        <span className="rospin-mono" data-testid="rospin-cui-value">
+          {t.cuiReminder.cuiValue}
+        </span>
       </div>
       <p className="rospin-help" style={{ marginTop: '0.35rem' }}>
         {t.cuiReminder.guidance}
