@@ -100,9 +100,8 @@ For the delivery profile and the timed technical handover, see [ROSPIN technical
 - **RO/EN Localization, Responsive `360px` Layout & Accessibility:** Romanian default (`/ro/*`), English (`/en/*`), external JSON catalogs (`messages/{ro,en}.json`), keyboard-accessible modals and focus rings.
 
 ### Disabled in G0 (All Flags `false`)
-- **G1 Optional Extensions:** Local OCR, PDF extraction, and duplicate review have server-side implementations.
-  Their flags remain off in the G0 profile. Project budget and advance flows await the policy decisions.
-- **G2 Product Maturity:** Revision diffs, notification inbox, XLSX workbooks, dashboards, backup automation.
+- **G1 Optional Extensions:** Local OCR, PDF extraction, duplicate review, and the human confirmation UI (`#21`–`#23`) are integrated behind flags (`false` by default in G0). Project budget and advance schemas are migrated (`#18`), while their workflow flows await policy decisions `#36` and `#37`.
+- **G2 Product Maturity:** Submitted revision history with retained attachment references (`ADR-0002`), deterministic verification checklist, scoped notification inbox, role dashboards/searchable queues, mobile review steps, and scoped XLSX workbooks (`#26`–`#29`) are integrated behind default-off flags. Runtime probes (`GET /api/health`, `GET /api/ready`) and verified local Compose backup/restore/reconcile scripts (`#30`) are documented in [docs/decisions/G2-operations.md](docs/decisions/G2-operations.md).
 
 ---
 
