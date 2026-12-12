@@ -254,6 +254,37 @@ describePg('G1-05 duplicate reviews (real PostgreSQL)', () => {
       expect(await rowsOf(a.attachmentId)).toEqual([]);
     });
 
+    it('detects duplicate files attached to two different lines of the same expense', async () => {
+      const sharedHash = sha('same-expense-two-lines');
+      const a = await receipt('ana', CLUJ_NAPOCA, { sha256: sharedHash });
+      const secondLine = await client.expenseLine.create({
+        data: {
+          expenseId: a.expenseId,
+          date: new Date('2026-11-05T00:00:00.000Z'),
+          supplier: 'Alt Furnizor Demo SRL',
+          documentType: DocumentType.FISCAL_RECEIPT,
+          documentNumber: `BF-${RUN}-LINE2`,
+          amountMinor: 5500,
+          attachments: {
+            create: {
+              storageKey: `${RUN}-same-expense-line2`,
+              originalName: 'duplicate-on-line2.png',
+              mimeType: 'image/png',
+              sizeBytes: 1,
+              sha256: sharedHash,
+              sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+            },
+          },
+        },
+        include: { attachments: true },
+      });
+      const review = await onlyReview('ana', a.expenseId);
+      expect(review.signals).toEqual([{ type: 'EXACT_SHA256' }]);
+      expect([review.attachment.attachmentId, review.candidate.attachmentId].sort()).toEqual(
+        [a.attachmentId, secondLine.attachments[0]!.id].sort()
+      );
+    });
+
     it('reports incomplete metadata and the missing visual comparison honestly', async () => {
       const a = await receipt('ana', CLUJ_NAPOCA, { documentNumber: null });
       expect(await list('ana', a.expenseId)).toEqual({
@@ -854,6 +885,28 @@ describePg('G1-05 duplicate reviews (real PostgreSQL)', () => {
       expect(second.visualComparison).toBe('COMPLETE');
       expect(second.reviews).toHaveLength(MAX_DECODES_PER_REQUEST + 1);
       expect(decoder.calls).toBe(MAX_DECODES_PER_REQUEST + 2);
+    });
+
+    it('short-circuits an expense with zero attachments without decoding unrelated files', async () => {
+      const decoder = fakeDecoder(`fake-${RUN}-empty`);
+      const service = new DuplicateReviewService({ db: client, storage, decoder });
+      await photographed('ana', photo);
+      const emptyDraft = await client.expense.create({
+        data: {
+          authorId: user('ana'),
+          branch: CLUJ_NAPOCA,
+          status: ExpenseStatus.DRAFT,
+          totalMinor: 0,
+        },
+      });
+      const result = await service.listForExpense(await viewerOf('ana'), emptyDraft.id);
+      expect(result).toEqual({
+        reviews: [],
+        insufficientMetadata: [],
+        truncated: false,
+        visualComparison: 'COMPLETE',
+      });
+      expect(decoder.calls).toBe(0);
     });
   });
 
