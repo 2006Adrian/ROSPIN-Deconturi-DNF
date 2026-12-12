@@ -21,6 +21,7 @@ import {
 } from '@prisma/client';
 import { PDFDocument, type PDFFont, type PDFPage, degrees, rgb } from 'pdf-lib';
 import { formatMinorToRon } from '@/modules/expenses/money';
+import { P2_OPERATIONAL_DOCUMENT_DISCLAIMER_RO } from '@/shared/contracts/p2-contracts';
 import { G0_DEMO_PROJECTS } from '@/shared/contracts/projects';
 import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
 import { maskIban } from '@/shared/privacy/iban-mask';
@@ -81,6 +82,20 @@ export interface RenderExpensePdfLineInput {
   readonly exchangeRateSource?: string | null;
 }
 
+export interface RenderExpenseAdvanceReconciliationInput {
+  readonly advanceId: string;
+  readonly issuedMinor: number;
+  readonly issuedTransactionDate: Date | null;
+  readonly issuedReference: string | null;
+  readonly grossExpenseMinor: number;
+  readonly dueToVolunteerMinor: number;
+  readonly dueToOrganizationMinor: number;
+  readonly isSettled: boolean;
+  readonly settledAt: Date | null;
+  readonly reconciliationTransactionDate: Date | null;
+  readonly reconciliationReference: string | null;
+}
+
 export interface RenderExpensePdfInput {
   readonly expenseId: string;
   readonly documentNumber: string;
@@ -102,6 +117,7 @@ export interface RenderExpensePdfInput {
   readonly generatedAt: Date;
   readonly generatedByName: string;
   readonly lines: readonly RenderExpensePdfLineInput[];
+  readonly advanceReconciliation?: RenderExpenseAdvanceReconciliationInput | null;
 }
 
 export interface RenderedPdfPair {
@@ -267,6 +283,7 @@ interface VariantRenderPayload {
   readonly generatedAt: Date;
   readonly generatedByName: string;
   readonly lines: readonly RenderExpensePdfLineInput[];
+  readonly advanceReconciliation?: RenderExpenseAdvanceReconciliationInput | null;
 }
 
 interface TableColumnSpec {
@@ -759,6 +776,173 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
   });
   y -= totalRowHeight + 24;
 
+  // 5b. Optional Advance Reconciliation Breakdown (P2-10 / ADR-0005 §6; omitted when no advance linked)
+  if (payload.advanceReconciliation) {
+    const rec = payload.advanceReconciliation;
+    const safeIssuedRef = scrubFreeTextForRedactedVariant(rec.issuedReference, payload.variant);
+    const safeReconcilRef = scrubFreeTextForRedactedVariant(
+      rec.reconciliationReference,
+      payload.variant
+    );
+    const innerWidth = CONTENT_WIDTH - 16;
+
+    const metaParts = [`ID Avans: ${rec.advanceId}`];
+    if (rec.issuedTransactionDate) {
+      metaParts.push(`Data acordării: ${formatDateOnly(rec.issuedTransactionDate)}`);
+    }
+    if (safeIssuedRef) {
+      metaParts.push(`Ref. acordare: ${safeIssuedRef}`);
+    }
+    const metaLines = wrapTextToWidth(sReg(metaParts.join(' · ')), regularFont, 8, innerWidth);
+
+    let statusSummary: string;
+    if (rec.isSettled) {
+      if (rec.dueToVolunteerMinor > 0) {
+        statusSummary = 'Stare: Decontat definitiv (rambursare suplimentară către voluntar)';
+      } else if (rec.dueToOrganizationMinor > 0) {
+        statusSummary = 'Stare: Decontat definitiv (restituire surplus către asociație)';
+      } else {
+        statusSummary =
+          'Stare: Decontat definitiv (diferență 0.00 RON — fără transfer extern suplimentar)';
+      }
+      if (rec.reconciliationTransactionDate) {
+        statusSummary += ` · Data reconcilierii: ${formatDateOnly(rec.reconciliationTransactionDate)}`;
+      }
+      if (safeReconcilRef) {
+        statusSummary += ` · Ref. reconciliere: ${safeReconcilRef}`;
+      }
+    } else {
+      statusSummary = 'Stare: Avans asociat (în curs de decontare finală la marcarea plății)';
+    }
+    const statusLines = wrapTextToWidth(sReg(statusSummary), regularFont, 8, innerWidth);
+    const disclaimerLines = wrapTextToWidth(
+      sReg(P2_OPERATIONAL_DOCUMENT_DISCLAIMER_RO),
+      regularFont,
+      7.2,
+      innerWidth
+    );
+
+    const amountRows: ReadonlyArray<readonly [string, string, boolean]> = [
+      [
+        'Total cheltuieli justificate (Brut E):',
+        `${formatMinorToRon(rec.grossExpenseMinor)} RON`,
+        false,
+      ],
+      ['Avans acordat anterior (A):', `${formatMinorToRon(rec.issuedMinor)} RON`, false],
+      [
+        'Diferență de plată către voluntar (max(E - A, 0)):',
+        `${formatMinorToRon(rec.dueToVolunteerMinor)} RON`,
+        rec.dueToVolunteerMinor > 0,
+      ],
+      [
+        'Diferență de restituit către asociație (max(A - E, 0)):',
+        `${formatMinorToRon(rec.dueToOrganizationMinor)} RON`,
+        rec.dueToOrganizationMinor > 0,
+      ],
+    ];
+
+    const headerHeight = 20;
+    const bodyHeight =
+      8 +
+      metaLines.length * 10.5 +
+      4 +
+      amountRows.length * 13.5 +
+      4 +
+      statusLines.length * 10.5 +
+      5 +
+      disclaimerLines.length * 9.2 +
+      8;
+    const totalBoxHeight = headerHeight + bodyHeight;
+
+    ensureSpace(totalBoxHeight + 16, false);
+
+    page.drawRectangle({
+      x: MARGIN_X,
+      y: y - totalBoxHeight,
+      width: CONTENT_WIDTH,
+      height: totalBoxHeight,
+      borderColor: COLOR_BORDER,
+      borderWidth: 0.75,
+    });
+    page.drawRectangle({
+      x: MARGIN_X,
+      y: y - headerHeight,
+      width: CONTENT_WIDTH,
+      height: headerHeight,
+      color: COLOR_HEADER_BG,
+      borderColor: COLOR_BORDER,
+      borderWidth: 0.75,
+    });
+    page.drawText(sBold('RECONCILIERE AVANS DE TREZORERIE (Brut vs. Net)'), {
+      x: MARGIN_X + 8,
+      y: y - 13.5,
+      size: 8.8,
+      font: boldFont,
+      color: COLOR_ACCENT,
+    });
+
+    let boxY = y - headerHeight - 12;
+    for (const line of metaLines) {
+      page.drawText(line, {
+        x: MARGIN_X + 8,
+        y: boxY,
+        size: 8,
+        font: regularFont,
+        color: COLOR_MUTED,
+      });
+      boxY -= 10.5;
+    }
+    boxY -= 4;
+
+    for (const [label, value, highlight] of amountRows) {
+      const valueFont = highlight ? boldFont : regularFont;
+      const cleanLabel = sReg(label);
+      const cleanValue = highlight ? sBold(value) : sReg(value);
+      const valWidth = valueFont.widthOfTextAtSize(cleanValue, 8.6);
+      page.drawText(cleanLabel, {
+        x: MARGIN_X + 8,
+        y: boxY,
+        size: 8.6,
+        font: regularFont,
+        color: COLOR_TEXT,
+      });
+      page.drawText(cleanValue, {
+        x: MARGIN_X + CONTENT_WIDTH - 8 - valWidth,
+        y: boxY,
+        size: 8.6,
+        font: valueFont,
+        color: highlight ? COLOR_ACCENT : COLOR_TEXT,
+      });
+      boxY -= 13.5;
+    }
+    boxY -= 4;
+
+    for (const line of statusLines) {
+      page.drawText(line, {
+        x: MARGIN_X + 8,
+        y: boxY,
+        size: 8,
+        font: regularFont,
+        color: COLOR_TEXT,
+      });
+      boxY -= 10.5;
+    }
+    boxY -= 5;
+
+    for (const line of disclaimerLines) {
+      page.drawText(line, {
+        x: MARGIN_X + 8,
+        y: boxY,
+        size: 7.2,
+        font: regularFont,
+        color: COLOR_MUTED,
+      });
+      boxY -= 9.2;
+    }
+
+    y -= totalBoxHeight + 18;
+  }
+
   // 6. Signature block
   ensureSpace(78, false);
   page.drawText(sBold('Semnături și arhivare (semnare fizică/externă conform fluxului ROSPIN):'), {
@@ -857,6 +1041,7 @@ export async function renderExpensePdfPair(input: RenderExpensePdfInput): Promis
     generatedAt: input.generatedAt,
     generatedByName: input.generatedByName,
     lines: input.lines,
+    ...(input.advanceReconciliation ? { advanceReconciliation: input.advanceReconciliation } : {}),
   };
 
   const [fullPdfBytes, redactedPdfBytes] = await Promise.all([
