@@ -3,6 +3,7 @@ import { advanceService } from '@/modules/advances/advance.service';
 import { requireCsrf } from '@/modules/auth/csrf';
 import { requireAuth } from '@/modules/auth/session';
 import { jsonError, jsonOk, readJsonBody } from '@/modules/expenses/http';
+import { ensureP2WorkflowRuntime } from '@/modules/expenses/workflow-runtime';
 import { parseReadParams } from '@/modules/read-models/query';
 import { assertFeatureEnabled } from '@/shared/contracts/feature-flags';
 import { AdvanceIdParamsSchema } from '@/shared/validation/p2-advance-schemas';
@@ -22,6 +23,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     assertFeatureEnabled('ADVANCES_ENABLED');
     const { id } = parseReadParams(await context.params, AdvanceIdParamsSchema);
     const rawBody = await readJsonBody(request);
+    ensureP2WorkflowRuntime();
     const advance = await advanceService.rejectAdvance(viewer, id, rawBody);
     return jsonOk({ advance }, 200);
   } catch (err) {

@@ -67,6 +67,10 @@ export interface WorkflowServiceDeps {
   readonly hooks?: WorkflowHookRegistryInterface;
 }
 
+export interface WorkflowTransitionOptions {
+  readonly metadata?: Readonly<Record<string, unknown>>;
+}
+
 export class WorkflowService {
   private readonly db: PrismaClient;
   private readonly audit: AuditService;
@@ -90,10 +94,11 @@ export class WorkflowService {
   async approve(
     viewer: AuthenticatedViewer,
     expenseId: string,
-    rawBody: unknown
+    rawBody: unknown,
+    options?: WorkflowTransitionOptions
   ): Promise<ExpenseDto> {
     const version = parseWorkflowVersionInput(rawBody);
-    return this.transition(viewer, expenseId, 'approve', version);
+    return this.transition(viewer, expenseId, 'approve', version, undefined, options?.metadata);
   }
 
   async reject(
@@ -114,9 +119,14 @@ export class WorkflowService {
     return this.transition(viewer, expenseId, 'verify', version);
   }
 
-  async pay(viewer: AuthenticatedViewer, expenseId: string, rawBody: unknown): Promise<ExpenseDto> {
+  async pay(
+    viewer: AuthenticatedViewer,
+    expenseId: string,
+    rawBody: unknown,
+    options?: WorkflowTransitionOptions
+  ): Promise<ExpenseDto> {
     const version = parseWorkflowVersionInput(rawBody);
-    return this.transition(viewer, expenseId, 'pay', version);
+    return this.transition(viewer, expenseId, 'pay', version, undefined, options?.metadata);
   }
 
   private async transition(
@@ -124,7 +134,8 @@ export class WorkflowService {
     expenseId: string,
     action: WorkflowTransitionAction,
     expectedVersion: number,
-    rejectionReason?: string
+    rejectionReason?: string,
+    metadata?: Readonly<Record<string, unknown>>
   ): Promise<ExpenseDto> {
     const updated = await this.db.$transaction(async (tx) => {
       // 1. Read persisted expense (+ lines + attachments) inside the transaction
@@ -181,6 +192,10 @@ export class WorkflowService {
         fromStatus,
         toStatus,
         expenseVersion: nextVersion,
+        metadata: {
+          ...(metadata ?? {}),
+          actorViewer: viewer,
+        },
       };
 
       const orderedHooks = this.hooks.getOrderedHooks();
