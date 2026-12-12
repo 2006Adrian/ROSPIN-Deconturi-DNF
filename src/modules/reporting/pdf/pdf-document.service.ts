@@ -216,7 +216,7 @@ export class PdfDocumentService {
 
     if (options.current && expense.status === ExpenseStatus.PAID) {
       const activeDoc = docs.find((d) => d.lifecycleStatus === DocumentLifecycleStatus.ACTIVE);
-      if (activeDoc && !activeDoc.revisions.some((r) => r.kind === DocumentRevisionKind.FINAL)) {
+      if (!activeDoc || !activeDoc.revisions.some((r) => r.kind === DocumentRevisionKind.FINAL)) {
         throw new AppError(
           409,
           ERROR_CODES.FINAL_DOCUMENT_NOT_GENERATED,

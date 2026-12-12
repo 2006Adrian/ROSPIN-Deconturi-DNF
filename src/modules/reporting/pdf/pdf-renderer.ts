@@ -134,7 +134,7 @@ function formatBucharestDateTime(date: Date | null): string {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   }).format(date);
   return `${formatted} (RO)`;
 }
@@ -368,13 +368,39 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
   y -= 14;
 
   // 3. Metadata summary block
+  // Long fields (UUID / e-mail-like author labels) get a dedicated full-width row so they can
+  // never overlap the neighbouring column or overflow the right page margin.
+  const META_VALUE_LEFT_X = MARGIN_X + 108;
+  const META_COL_MID = MARGIN_X + CONTENT_WIDTH / 2 + 6;
+  const META_VALUE_RIGHT_X = META_COL_MID + 106;
+  const META_RIGHT_EDGE = MARGIN_X + CONTENT_WIDTH;
+  const META_FONT_SIZE = 8.8;
+
+  const drawWrappedMetaValue = (
+    lines: readonly string[],
+    x: number,
+    lineHeight: number,
+    valueFont: PDFFont,
+    size: number,
+    color = COLOR_TEXT
+  ) => {
+    lines.forEach((line, index) => {
+      page.drawText(line, { x, y: y - index * lineHeight, size, font: valueFont, color });
+    });
+  };
+
   const drawMetaRow = (
     leftLabel: string,
     leftValue: string,
     rightLabel: string,
     rightValue: string
   ) => {
-    const colMid = MARGIN_X + CONTENT_WIDTH / 2 + 6;
+    const leftWidth = META_COL_MID - META_VALUE_LEFT_X - 8;
+    const rightWidth = META_RIGHT_EDGE - META_VALUE_RIGHT_X;
+    const lineHeight = META_FONT_SIZE + 1.7;
+    const leftLines = wrapTextToWidth(sReg(leftValue), regularFont, META_FONT_SIZE, leftWidth);
+    const rightLines = wrapTextToWidth(sReg(rightValue), regularFont, META_FONT_SIZE, rightWidth);
+
     page.drawText(sBold(leftLabel), {
       x: MARGIN_X,
       y,
@@ -382,67 +408,74 @@ async function renderSingleVariantPdf(payload: VariantRenderPayload): Promise<Ui
       font: boldFont,
       color: COLOR_MUTED,
     });
-    page.drawText(sReg(leftValue), {
-      x: MARGIN_X + 108,
-      y,
-      size: 8.8,
-      font: regularFont,
-      color: COLOR_TEXT,
-    });
+    drawWrappedMetaValue(leftLines, META_VALUE_LEFT_X, lineHeight, regularFont, META_FONT_SIZE);
+
     page.drawText(sBold(rightLabel), {
-      x: colMid,
+      x: META_COL_MID,
       y,
       size: 8.5,
       font: boldFont,
       color: COLOR_MUTED,
     });
-    page.drawText(sReg(rightValue), {
-      x: colMid + 106,
-      y,
-      size: 8.8,
-      font: regularFont,
-      color: COLOR_TEXT,
-    });
-    y -= 15;
+    drawWrappedMetaValue(rightLines, META_VALUE_RIGHT_X, lineHeight, regularFont, META_FONT_SIZE);
+
+    y -= Math.max(leftLines.length, rightLines.length) * lineHeight + 4.5;
   };
 
+  const drawMetaFullRow = (
+    label: string,
+    value: string,
+    options: { readonly bold?: boolean; readonly size?: number } = {}
+  ) => {
+    const size = options.size ?? META_FONT_SIZE;
+    const valueFont = options.bold ? boldFont : regularFont;
+    const lineHeight = size + 1.7;
+    const lines = wrapTextToWidth(
+      options.bold ? sBold(value) : sReg(value),
+      valueFont,
+      size,
+      META_RIGHT_EDGE - META_VALUE_LEFT_X
+    );
+
+    page.drawText(sBold(label), {
+      x: MARGIN_X,
+      y,
+      size: 8.5,
+      font: boldFont,
+      color: COLOR_MUTED,
+    });
+    drawWrappedMetaValue(lines, META_VALUE_LEFT_X, lineHeight, valueFont, size);
+
+    y -= lines.length * lineHeight + 4.5;
+  };
+
+  drawMetaFullRow('ID Decont:', payload.expenseId);
   drawMetaRow(
-    'ID Decont:',
-    payload.expenseId,
     'Revizie:',
-    `v${payload.revision} — ${KIND_LABELS[payload.kind]}`
-  );
-  drawMetaRow(
+    `v${payload.revision} — ${KIND_LABELS[payload.kind]}`,
     'Stare generare:',
-    payload.statusAtGeneration,
-    'Versiuni:',
-    `Conținut c${payload.expenseContentVersion} / Rând v${payload.expenseRowVersion}`
+    payload.statusAtGeneration
   );
-  drawMetaRow('Proiect:', payload.project ?? '—', 'Filială:', `${branchLabel} (${payload.branch})`);
   drawMetaRow(
-    'Solicitant:',
-    `${payload.authorName} (${payload.authorId})`,
+    'Versiuni:',
+    `Conținut c${payload.expenseContentVersion} / Rând v${payload.expenseRowVersion}`,
+    'Proiect:',
+    payload.project ?? '—'
+  );
+  drawMetaRow(
+    'Filială:',
+    `${branchLabel} (${payload.branch})`,
     'Generat la:',
     formatBucharestDateTime(payload.generatedAt)
   );
+  drawMetaFullRow('Solicitant:', `${payload.authorName} (${payload.authorId})`);
   drawMetaRow('Generat de:', payload.generatedByName, 'Șablon:', PROVISIONAL_TEMPLATE_VERSION);
 
-  // Dedicated IBAN row with full width so long IBANs never collide
-  page.drawText(sBold('IBAN rambursare:'), {
-    x: MARGIN_X,
-    y,
-    size: 8.5,
-    font: boldFont,
-    color: COLOR_MUTED,
-  });
-  page.drawText(sBold(`${payload.ibanDisplay}  (${payload.ibanPolicyNote})`), {
-    x: MARGIN_X + 108,
-    y,
+  // Dedicated full-width IBAN row so long IBANs/policy notes never collide.
+  drawMetaFullRow('IBAN rambursare:', `${payload.ibanDisplay}  (${payload.ibanPolicyNote})`, {
+    bold: true,
     size: 9,
-    font: boldFont,
-    color: COLOR_TEXT,
   });
-  y -= 15;
 
   const timelineSummary =
     `Depus: ${formatBucharestDateTime(payload.submittedAt)} · ` +
@@ -755,9 +788,19 @@ export async function stampVoidedWatermark(
 
   for (const page of pdfDoc.getPages()) {
     const { width, height } = page.getSize();
+    const bannerWrapWidth = width - MARGIN_X * 2 - 16;
+    const bannerLines = wrapTextToWidth(bannerText, boldFont, 8.5, bannerWrapWidth);
+    const reasonLines = reasonText
+      ? wrapTextToWidth(reasonText, regularFont, 7.5, bannerWrapWidth)
+      : [];
 
-    // Top warning banner
-    const bannerHeight = reasonText ? 30 : 20;
+    // Top warning banner (height follows wrapped banner + optional wrapped void reason)
+    const bannerLineHeight = 10;
+    const reasonLineHeight = 9;
+    const bannerHeight =
+      bannerLines.length * bannerLineHeight +
+      (reasonLines.length > 0 ? 4 + reasonLines.length * reasonLineHeight : 0) +
+      10;
     page.drawRectangle({
       x: MARGIN_X,
       y: height - bannerHeight - 8,
@@ -767,21 +810,29 @@ export async function stampVoidedWatermark(
       borderColor: COLOR_VOID_RED,
       borderWidth: 1,
     });
-    page.drawText(bannerText, {
-      x: MARGIN_X + 8,
-      y: height - 21,
-      size: 8.5,
-      font: boldFont,
-      color: COLOR_VOID_RED,
-    });
-    if (reasonText) {
-      page.drawText(reasonText, {
+    let bannerY = height - 18;
+    for (const line of bannerLines) {
+      page.drawText(line, {
         x: MARGIN_X + 8,
-        y: height - 33,
-        size: 7.5,
-        font: regularFont,
+        y: bannerY,
+        size: 8.5,
+        font: boldFont,
         color: COLOR_VOID_RED,
       });
+      bannerY -= bannerLineHeight;
+    }
+    if (reasonLines.length > 0) {
+      bannerY -= 2;
+      for (const line of reasonLines) {
+        page.drawText(line, {
+          x: MARGIN_X + 8,
+          y: bannerY,
+          size: 7.5,
+          font: regularFont,
+          color: COLOR_VOID_RED,
+        });
+        bannerY -= reasonLineHeight;
+      }
     }
 
     // Prominent diagonal VOIDED watermark across the center of the page

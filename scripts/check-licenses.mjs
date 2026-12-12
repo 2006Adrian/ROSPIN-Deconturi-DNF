@@ -119,6 +119,19 @@ if (flagged.length > 0) {
   process.exit(1);
 }
 
+// E16 / E12: bundled local OFL-1.1 fonts must ship with their license text.
+const fontLicensePath = join(process.cwd(), 'assets', 'fonts', 'LICENSE');
+if (!existsSync(fontLicensePath)) {
+  console.error('\nERROR: Bundled font license file is missing: assets/fonts/LICENSE');
+  process.exit(1);
+}
+const fontLicense = readFileSync(fontLicensePath, 'utf8');
+if (!fontLicense.includes('SIL OPEN FONT LICENSE Version 1.1')) {
+  console.error('\nERROR: assets/fonts/LICENSE is not the expected SIL OFL-1.1 text.');
+  process.exit(1);
+}
+
 console.log(
   `\nOK: Verified ${Object.keys(packages).length - 1} locked packages against allowlist.`
 );
+console.log('OK: Bundled OFL-1.1 font license present (assets/fonts/LICENSE).');

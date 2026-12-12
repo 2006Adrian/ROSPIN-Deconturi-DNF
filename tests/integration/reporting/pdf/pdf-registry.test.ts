@@ -390,6 +390,33 @@ describePg(
       expect(directDoc.revisions[0]?.revision).toBe(1);
       expect(directDoc.revisions[0]?.kind).toBe(DocumentRevisionKind.FINAL);
 
+      // 6. A PAID expense that never had ANY document must still return 409 (not 200 []) for current=true
+      const paidWithoutDocs = await createReadyExpense({ status: ExpenseStatus.PAID });
+      const paidWithoutDocsRes = await getExpenseDocuments(
+        new Request(
+          `http://localhost:3000/api/expenses/${paidWithoutDocs.id}/documents?current=true`,
+          { headers: { cookie: fin.cookie } }
+        ),
+        { params: Promise.resolve({ id: paidWithoutDocs.id }) }
+      );
+      expect(paidWithoutDocsRes.status).toBe(409);
+      expect(((await paidWithoutDocsRes.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.FINAL_DOCUMENT_NOT_GENERATED
+      );
+
+      // 7. `revision` + `current=true` is contradictory -> 400 INVALID_QUERY (never a misleading 409)
+      const contradictoryQueryRes = await getDocumentDownload(
+        new Request(
+          `http://localhost:3000/api/documents/${preDoc.id}?variant=full&revision=1&current=true`,
+          { headers: { cookie: fin.cookie } }
+        ),
+        { params: Promise.resolve({ id: preDoc.id }) }
+      );
+      expect(contradictoryQueryRes.status).toBe(400);
+      expect(((await contradictoryQueryRes.json()) as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.INVALID_QUERY
+      );
+
       // AuditLogs contain decont.pdf_generated and ZERO IBAN / PDF bytes
       const docAudits = await client.auditLog.findMany({
         where: { entity: 'ExpenseDocument', entityId: { in: [preDoc.id, directDoc.id] } },

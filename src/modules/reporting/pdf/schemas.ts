@@ -35,7 +35,11 @@ export const DownloadDocumentQuerySchema = z
     revision: PositiveRevisionStringSchema.optional(),
     current: BooleanStringSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => !(value.revision !== undefined && value.current === 'true'), {
+    message: 'Parametrii `revision` și `current=true` nu pot fi combinați.',
+    path: ['current'],
+  });
 
 export interface DownloadDocumentQuery {
   readonly variant: 'full' | 'redacted';

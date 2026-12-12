@@ -183,6 +183,55 @@ describe('G0-06 PDF Fonts, Numbering, Renderer, Redaction & Watermark (E05, E07,
     expect(extracted.text).toContain('DEC-2026-000001');
   });
 
+  it('formats Bucharest midnight as 00:xx (never 24:xx)', async () => {
+    const rendered = await renderExpensePdfPair(
+      buildSampleRenderInput({
+        // 22:05 UTC = 00:05 EET (Europe/Bucharest, winter) on the next calendar day
+        generatedAt: new Date('2026-01-15T22:05:00.000Z'),
+      })
+    );
+
+    const extracted = await extractPdfText(rendered.fullPdfBytes);
+    expect(extracted.text).toContain('00:05');
+    expect(extracted.text).not.toContain('24:05');
+  });
+
+  it('wraps long metadata values and VOIDED reasons instead of overflowing the page columns', async () => {
+    const longUuid = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
+    const longAuthorName =
+      'Demo Coordonator-Voluntar Cluj (AC-3) (seed-user-dual-cluj) — responsabil regional pentru validarea deconturilor';
+    const longVoidReason = 'EXPENSE_REJECTED_FROM_VERIFIED_' + 'motiv'.repeat(40) + '_sfarsit';
+
+    const rendered = await renderExpensePdfPair(
+      buildSampleRenderInput({
+        expenseId: longUuid,
+        authorName: longAuthorName,
+        authorId: 'seed-user-dual-cluj',
+      })
+    );
+    const extracted = await extractPdfText(rendered.fullPdfBytes);
+    const compact = extracted.text.replace(/\s+/g, ' ');
+
+    expect(compact).toContain(longUuid);
+    expect(compact).toContain(longAuthorName);
+    // The full-width Solicitant row wraps at word boundaries: the tail is a separate drawn line.
+    expect(
+      extracted.text.split('\n').some((line) => line.includes('Demo Coordonator-Voluntar Cluj'))
+    ).toBe(true);
+    expect(extracted.text.split('\n').some((line) => line.includes('validarea deconturilor'))).toBe(
+      true
+    );
+
+    const voided = await stampVoidedWatermark(rendered.fullPdfBytes, {
+      documentNumber: 'DEC-2026-000001',
+      voidedAt: new Date('2026-12-12T09:00:00.000Z'),
+      voidReason: longVoidReason,
+    });
+    const voidedText = (await extractPdfText(voided)).text.replace(/\s+/g, ' ');
+    expect(voidedText).toContain('Motiv invalidare:');
+    expect(voidedText.replace(/\s+/g, '')).toContain(longVoidReason.replace(/\s+/g, ''));
+  });
+
   it('validates request body and query parameters strictly with Zod', () => {
     expect(parseGenerateDocumentInput({ version: 3 })).toEqual({ version: 3 });
 
@@ -205,12 +254,10 @@ describe('G0-06 PDF Fonts, Numbering, Renderer, Redaction & Watermark (E05, E07,
       variant: 'redacted',
       current: false,
     });
-    expect(
-      parseDownloadDocumentQuery(new URLSearchParams('variant=full&revision=2&current=true'))
-    ).toEqual({
+    expect(parseDownloadDocumentQuery(new URLSearchParams('variant=full&revision=2'))).toEqual({
       variant: 'full',
       revision: 2,
-      current: true,
+      current: false,
     });
 
     for (const badQs of [
@@ -221,6 +268,7 @@ describe('G0-06 PDF Fonts, Numbering, Renderer, Redaction & Watermark (E05, E07,
       'revision=1.5',
       'current=1',
       'variant=full&variant=redacted',
+      'variant=full&revision=2&current=true',
       'extra=foo',
     ]) {
       try {
