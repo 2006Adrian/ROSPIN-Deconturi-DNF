@@ -28,6 +28,9 @@ describe('G0-10 review guards (role switch, focus, lang, responsive CSS)', () =>
     expect(modal).toMatch(/\}, \[open\]\);/);
     expect(modal).not.toMatch(/\[open, submitting, onCancel\]/);
     expect(modal).toMatch(/!dialogRef\.current\.contains\(active\)/);
+    // `autoFocus` runs before effects and would be saved as the trigger, so focus was lost on close.
+    expect(modal).not.toMatch(/\bautoFocus\b/);
+    expect(modal).toMatch(/reasonRef\.current\?\.focus\(\)/);
   });
 
   it('syncs the document root language with the active locale', () => {
