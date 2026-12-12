@@ -270,7 +270,7 @@ export function ExpenseDetailView({
       ) : (
         <>
           {/* Header summary */}
-          <section className="staff-card" aria-label="Expense summary">
+          <section className="staff-card" aria-label={t.detail.titlePrefix}>
             <div className="staff-expense-row-top" style={{ marginBottom: '0.85rem' }}>
               <div
                 style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}

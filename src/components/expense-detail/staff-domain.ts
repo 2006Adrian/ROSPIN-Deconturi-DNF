@@ -205,9 +205,7 @@ export function getAttachmentUiAccess(
       mode: attachment.sensitivityStatus === 'STANDARD' ? 'ORIGINAL_STANDARD' : 'ORIGINAL_FINANCE',
       downloadUrl: attachment.downloadUrl,
       canFinanceMarkRestricted: attachment.sensitivityStatus !== 'RESTRICTED_SENSITIVE',
-      canFinanceUploadRedacted:
-        attachment.sensitivityStatus === 'RESTRICTED_SENSITIVE' ||
-        attachment.sensitivityStatus === 'UNCLASSIFIED',
+      canFinanceUploadRedacted: attachment.sensitivityStatus === 'RESTRICTED_SENSITIVE',
     };
   }
 

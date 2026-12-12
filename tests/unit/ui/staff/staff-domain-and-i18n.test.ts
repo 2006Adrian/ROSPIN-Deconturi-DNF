@@ -199,7 +199,11 @@ describe('G0-09 Staff Domain Helpers, AC-3/AC-4/E01/E06 & RO/EN i18n', () => {
     expect(finAccess.mode).toBe('ORIGINAL_FINANCE');
     expect(finAccess.downloadUrl).toBe('/api/attachments/att-1');
     expect(finAccess.canFinanceMarkRestricted).toBe(true);
-    expect(finAccess.canFinanceUploadRedacted).toBe(true);
+    expect(finAccess.canFinanceUploadRedacted).toBe(false);
+    expect(
+      getAttachmentUiAccess(makeAttachment({ sensitivityStatus: 'RESTRICTED_SENSITIVE' }), true)
+        .canFinanceUploadRedacted
+    ).toBe(true);
   });
 
   it('clears stale loaded staff data on 401/403/404 authorization or resource failures', () => {
