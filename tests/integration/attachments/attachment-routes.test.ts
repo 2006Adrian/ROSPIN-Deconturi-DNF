@@ -101,10 +101,10 @@ describePg(
     let prevStorageDirEnv: string | undefined;
 
     beforeAll(async () => {
-      await runSeed(client);
       suiteStorageDir = await mkdtemp(join(tmpdir(), 'rospin-att-int-'));
       prevStorageDirEnv = process.env.ATTACHMENTS_STORAGE_DIR;
       process.env.ATTACHMENTS_STORAGE_DIR = suiteStorageDir;
+      await runSeed(client);
     });
 
     afterAll(async () => {
@@ -577,7 +577,35 @@ describePg(
       const coordBuc = await loginAs(SEED_IDS.users.coordinatorBucuresti);
       const volMulti = await loginAs(SEED_IDS.users.voluntarMultiBranch);
 
-      // Seeded RESTRICTED_SENSITIVE denies Coordinator & Volunteer
+      // Seeded STANDARD fixture is physically provisioned and downloadable by scoped Coordinator
+      const seedStdCoordGet = await getAttachment(
+        new Request(
+          `http://localhost:3000/api/attachments/${SEED_IDS.attachments.standardFixture}`,
+          {
+            headers: { cookie: coordCluj.cookie },
+          }
+        ),
+        { params: Promise.resolve({ id: SEED_IDS.attachments.standardFixture }) }
+      );
+      expect(seedStdCoordGet.status).toBe(200);
+      expect(seedStdCoordGet.headers.get('content-type')).toBe('image/png');
+      expect((await seedStdCoordGet.arrayBuffer()).byteLength).toBeGreaterThan(0);
+
+      // Seeded RESTRICTED_SENSITIVE denies Coordinator & Volunteer, but scoped FINANCIAR downloads physical PDF
+      const finClujSeed = await loginAs(SEED_IDS.users.financiarCluj);
+      const seedFinGet = await getAttachment(
+        new Request(
+          `http://localhost:3000/api/attachments/${SEED_IDS.attachments.restrictedFixture}`,
+          {
+            headers: { cookie: finClujSeed.cookie },
+          }
+        ),
+        { params: Promise.resolve({ id: SEED_IDS.attachments.restrictedFixture }) }
+      );
+      expect(seedFinGet.status).toBe(200);
+      expect(seedFinGet.headers.get('content-type')).toBe('application/pdf');
+      expect((await seedFinGet.arrayBuffer()).byteLength).toBeGreaterThan(0);
+
       const seedCoordGet = await getAttachment(
         new Request(
           `http://localhost:3000/api/attachments/${SEED_IDS.attachments.restrictedFixture}`,

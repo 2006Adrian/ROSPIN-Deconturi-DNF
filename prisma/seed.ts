@@ -14,6 +14,9 @@
  * - Repeatable: re-running produces ZERO duplicate rows.
  */
 
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import {
   AttachmentClassificationSource,
   AttachmentSensitivityStatus,
@@ -26,6 +29,39 @@ import {
 import { checkMinorAccountEligibility } from '../src/shared/contracts/minor-eligibility';
 
 const prisma = new PrismaClient();
+
+// Minimal valid synthetic demo receipt fixtures provisioned idempotently into
+// `ATTACHMENTS_STORAGE_DIR/objects/demo-fixtures/` so pre-seeded attachments download cleanly.
+const SEED_STANDARD_PNG_BYTES = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64'
+);
+const SEED_STANDARD_PNG_SHA256 = createHash('sha256').update(SEED_STANDARD_PNG_BYTES).digest('hex');
+
+const SEED_RESTRICTED_PDF_BYTES = Buffer.from(
+  'JVBERi0xLjQNCjEgMCBvYmoNCjw8IC9UeXBlIC9DYXRhbG9nIC9QYWdlcyAyIDAgUiA+Pg0KZW5kb2JqDQoyIDAgb2JqDQo8PCAvVHlwZSAvUGFnZXMgL0tpZHMgWzMgMCBSXSAvQ291bnQgMSA+Pg0KZW5kb2JqDQozIDAgb2JqDQo8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRpYUJveCBbMCAwIDIwMCAyMDBdID4+DQplbmRvYmoNCnhyZWYNCjAgNA0KMDAwMDAwMDAwMCA2NTUzNSBmIA0KMDAwMDAwMDAwOSAwMDAwMCBuIA0KMDAwMDAwMDA1OCAwMDAwMCBuIA0KMDAwMDAwMDExNSAwMDAwMCBuIA0KdHJhaWxlcg0KPDwgL1NpemUgNCAvUm9vdCAxIDAgUiA+Pg0Kc3RhcnR4cmVmDQoxOTANCiUlRU9GDQo=',
+  'base64'
+);
+const SEED_RESTRICTED_PDF_SHA256 = createHash('sha256')
+  .update(SEED_RESTRICTED_PDF_BYTES)
+  .digest('hex');
+
+async function ensureSeedDemoAttachmentFiles(): Promise<void> {
+  const configured = process.env.ATTACHMENTS_STORAGE_DIR?.trim();
+  const baseDir = resolve(
+    configured && configured.length > 0 ? configured : join(process.cwd(), 'storage', 'attachments')
+  );
+  const objectsDir = join(baseDir, 'objects');
+  const files: ReadonlyArray<{ readonly relPath: string; readonly bytes: Buffer }> = [
+    { relPath: 'demo-fixtures/standard-receipt-001.png', bytes: SEED_STANDARD_PNG_BYTES },
+    { relPath: 'demo-fixtures/restricted-invoice-002.pdf', bytes: SEED_RESTRICTED_PDF_BYTES },
+  ];
+  for (const file of files) {
+    const destPath = resolve(objectsDir, ...file.relPath.split('/'));
+    await mkdir(dirname(destPath), { recursive: true });
+    await writeFile(destPath, file.bytes);
+  }
+}
 
 export const SEED_IDS = {
   users: {
@@ -293,15 +329,18 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
 
   await client.attachment.upsert({
     where: { id: SEED_IDS.attachments.standardFixture },
-    update: {},
+    update: {
+      sizeBytes: SEED_STANDARD_PNG_BYTES.length,
+      sha256: SEED_STANDARD_PNG_SHA256,
+    },
     create: {
       id: SEED_IDS.attachments.standardFixture,
       expenseLineId: SEED_IDS.lines.ac3Line1,
       storageKey: 'demo-fixtures/standard-receipt-001.png',
       originalName: 'bon-demo-standard.png',
       mimeType: 'image/png',
-      sizeBytes: 1024,
-      sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      sizeBytes: SEED_STANDARD_PNG_BYTES.length,
+      sha256: SEED_STANDARD_PNG_SHA256,
       sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
       classificationSource: AttachmentClassificationSource.DEMO_FIXTURE,
       classifiedById: SEED_IDS.users.dualVolunteerCoordinatorCluj,
@@ -343,21 +382,26 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
 
   await client.attachment.upsert({
     where: { id: SEED_IDS.attachments.restrictedFixture },
-    update: {},
+    update: {
+      sizeBytes: SEED_RESTRICTED_PDF_BYTES.length,
+      sha256: SEED_RESTRICTED_PDF_SHA256,
+    },
     create: {
       id: SEED_IDS.attachments.restrictedFixture,
       expenseLineId: SEED_IDS.lines.restrictedLine1,
       storageKey: 'demo-fixtures/restricted-invoice-002.pdf',
       originalName: 'factura-sensibila-demo.pdf',
       mimeType: 'application/pdf',
-      sizeBytes: 2048,
-      sha256: '2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae',
+      sizeBytes: SEED_RESTRICTED_PDF_BYTES.length,
+      sha256: SEED_RESTRICTED_PDF_SHA256,
       sensitivityStatus: AttachmentSensitivityStatus.RESTRICTED_SENSITIVE,
       classificationSource: AttachmentClassificationSource.DEMO_FIXTURE,
       classifiedById: SEED_IDS.users.financiarGlobal,
       classifiedAt: new Date(Date.UTC(2026, 11, 11, 11, 5, 0)),
     },
   });
+
+  await ensureSeedDemoAttachmentFiles();
 
   // Partial DRAFT expense fixture (E09 — 0 lines, no IBAN, no project)
   await client.expense.upsert({

@@ -17,17 +17,17 @@
 
 ## 1. Gate Verdict Summary
 
-| Gate Criterion | Spec Reference | Result | Evidence |
-|---|---|---|---|
-| **AC-1:** `45.50 + 104.50 = 150.00 RON` (`15000` minor units) | `[PDF]` p. 8 | **PASS** | `tests/acceptance/g0-acceptance.test.ts` + `tests/integration/expenses/expense-routes.test.ts` |
-| **AC-2:** Approve → Verify → Numbered PDF (byte-identical re-download) → Pay (terminal) → FINAL PDF → Monthly CSV (`FINANCIAR`-only, unpaid excluded, IBAN omitted) | `[PDF]` p. 8, `E05`, `E12` | **PASS** | `tests/acceptance/g0-acceptance.test.ts` + `tests/integration/reporting/{pdf,export}/**` |
-| **AC-3:** Dual-role Coordinator cannot self-approve or self-reject (UI RO/EN + direct `curl` with CSRF) | `[PDF]` p. 8, `E08` | **PASS** | `tests/acceptance/g0-acceptance.test.ts` (API + `CoordinatorInboxView`/`ExpenseDetailView` UI) + live `next start` + Bash & PowerShell `curl` (`HTTP 403 SELF_APPROVAL_FORBIDDEN`) |
-| **AC-4 & E07 / E14:** Full IBAN strictly `FINANCIAR` in scope; anti-leak sweep across JSON, non-vacuous SSR/HTML (8 non-finance views × RO/EN), redacted PDF, CSV, console logs, `AuditLog`, errors | `[PDF]` p. 8, `E07`, `E14` | **PASS** | `tests/security/g0-security-privacy.test.ts` (`RO88TEST0000000000008842` absent from all non-finance surfaces; masked `RO88 **** 8842` positively asserted on every rendered view) |
-| **E01 & E14 Receipt Privacy:** `UNCLASSIFIED` & `RESTRICTED_SENSITIVE` (including IBAN-bearing PDF receipt) denied to non-finance; approval blocked until verified clean redaction; dangerous/spoofed uploads (`svg`, `html`, `fake-png`) rejected (`415`) | `E01`, `E14` | **PASS** | `tests/security/g0-security-privacy.test.ts` (`400` spoofed `sensitivityStatus`, `415`, `422` draft submit block, `403`/`404` original denial, `409 ATTACHMENT_REVIEW_REQUIRED`, verified clean redacted copy unlock) |
-| **E04 / E05 / E06 / E07 / E08 / E09 / E12 / E15:** Minor eligibility, PDF `VOIDED` + direct-PAID `FINAL` + new number, E06 free-text IBAN blocking & false-positive safety, 5-case PATCH IBAN, CSRF vs RBAC, partial draft, Romanian diacritics, multi-branch & out-of-scope `FINANCIAR` `404` masking | `E04`–`E15` | **PASS** | `tests/acceptance/g0-acceptance.test.ts`, `tests/security/g0-security-privacy.test.ts`, `scripts/smoke-pdf-fonts.mjs` |
-| **E10 & E14 Real PostgreSQL:** `prisma migrate deploy`, idempotent double seed, fault-injected `AuditLog` rollback on both `WorkflowService.approve` and `AttachmentService.upload` (zero orphan files), concurrent `approve` race (`200` + `409`) | `E10`, `E14`, `AGENTS.md §15.3` | **PASS** | Real PostgreSQL 18.6 run (0 skipped tests, zero leaked rows on repeat) |
-| **E16 Supply Chain & Guards:** MIT `LICENSE`, `.env.example`, zero `prisma db push`, zero secrets, 550 locked packages + bundled `OFL-1.1` font license | `E16`, `AGENTS.md §16` | **PASS** | `npm run check:guards` + `npm run check:licenses` |
-| **Clean-Volume Docker Compose Startup** | `[PDF]` pp. 2–3, `AGENTS.md §18.2` | **PASS (CI `docker-smoke`)** | GitHub Actions `Docker Compose startup smoke test` passed on PR `#49` (run `48979641696`, job `150649204971`: `Docker Compose smoke test passed: migrations, seed, CSRF, and session verified.`); re-verified automatically on every push to this PR |
+| Gate Criterion                                                                                                                                                                                                                                                                                         | Spec Reference                     | Result                       | Evidence                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **AC-1:** `45.50 + 104.50 = 150.00 RON` (`15000` minor units)                                                                                                                                                                                                                                          | `[PDF]` p. 8                       | **PASS**                     | `tests/acceptance/g0-acceptance.test.ts` + `tests/integration/expenses/expense-routes.test.ts`                                                                                                                                                       |
+| **AC-2:** Approve → Verify → Numbered PDF (byte-identical re-download) → Pay (terminal) → FINAL PDF → Monthly CSV (`FINANCIAR`-only, unpaid excluded, IBAN omitted)                                                                                                                                    | `[PDF]` p. 8, `E05`, `E12`         | **PASS**                     | `tests/acceptance/g0-acceptance.test.ts` + `tests/integration/reporting/{pdf,export}/**`                                                                                                                                                             |
+| **AC-3:** Dual-role Coordinator cannot self-approve or self-reject (UI RO/EN + direct `curl` with CSRF)                                                                                                                                                                                                | `[PDF]` p. 8, `E08`                | **PASS**                     | `tests/acceptance/g0-acceptance.test.ts` (API + `CoordinatorInboxView`/`ExpenseDetailView` UI) + live `next start` + Bash & PowerShell `curl` (`HTTP 403 SELF_APPROVAL_FORBIDDEN`)                                                                   |
+| **AC-4 & E07 / E14:** Full IBAN strictly `FINANCIAR` in scope; anti-leak sweep across JSON, non-vacuous SSR/HTML (8 non-finance views × RO/EN), redacted PDF, CSV, console logs, `AuditLog`, errors                                                                                                    | `[PDF]` p. 8, `E07`, `E14`         | **PASS**                     | `tests/security/g0-security-privacy.test.ts` (`RO88TEST0000000000008842` absent from all non-finance surfaces; masked `RO88 **** 8842` positively asserted on every rendered view)                                                                   |
+| **E01 & E14 Receipt Privacy:** `UNCLASSIFIED` & `RESTRICTED_SENSITIVE` (including IBAN-bearing PDF receipt) denied to non-finance; approval blocked until verified clean redaction; dangerous/spoofed uploads (`svg`, `html`, `fake-png`) rejected (`415`)                                             | `E01`, `E14`                       | **PASS**                     | `tests/security/g0-security-privacy.test.ts` (`400` spoofed `sensitivityStatus`, `415`, `422` draft submit block, `403`/`404` original denial, `409 ATTACHMENT_REVIEW_REQUIRED`, verified clean redacted copy unlock)                                |
+| **E04 / E05 / E06 / E07 / E08 / E09 / E12 / E15:** Minor eligibility, PDF `VOIDED` + direct-PAID `FINAL` + new number, E06 free-text IBAN blocking & false-positive safety, 5-case PATCH IBAN, CSRF vs RBAC, partial draft, Romanian diacritics, multi-branch & out-of-scope `FINANCIAR` `404` masking | `E04`–`E15`                        | **PASS**                     | `tests/acceptance/g0-acceptance.test.ts`, `tests/security/g0-security-privacy.test.ts`, `scripts/smoke-pdf-fonts.mjs`                                                                                                                                |
+| **E10 & E14 Real PostgreSQL:** `prisma migrate deploy`, idempotent double seed, fault-injected `AuditLog` rollback on both `WorkflowService.approve` and `AttachmentService.upload` (zero orphan files), concurrent `approve` race (`200` + `409`)                                                     | `E10`, `E14`, `AGENTS.md §15.3`    | **PASS**                     | Real PostgreSQL 18.6 run (0 skipped tests, zero leaked rows on repeat)                                                                                                                                                                               |
+| **E16 Supply Chain & Guards:** MIT `LICENSE`, `.env.example`, zero `prisma db push`, zero secrets, 550 locked packages + bundled `OFL-1.1` font license                                                                                                                                                | `E16`, `AGENTS.md §16`             | **PASS**                     | `npm run check:guards` + `npm run check:licenses`                                                                                                                                                                                                    |
+| **Clean-Volume Docker Compose Startup**                                                                                                                                                                                                                                                                | `[PDF]` pp. 2–3, `AGENTS.md §18.2` | **PASS (CI `docker-smoke`)** | GitHub Actions `Docker Compose startup smoke test` passed on PR `#49` (run `48979641696`, job `150649204971`: `Docker Compose smoke test passed: migrations, seed, CSRF, and session verified.`); re-verified automatically on every push to this PR |
 
 ---
 
@@ -36,6 +36,7 @@
 All commands were executed locally against real PostgreSQL 18.6 (`rospin_deconturi` on `localhost:5432`) with zero mocked DB layers and zero skipped tests:
 
 ### 2.1 Migrations & Idempotent Seed
+
 ```text
 $ npx prisma migrate deploy
 1 migration found in prisma/migrations
@@ -48,9 +49,10 @@ $ npm run prisma:seed
 Seed completed successfully (idempotent fictional demo data).
 ```
 
-*(Initial empty-DB application of `20261212000000_init_g0_foundation` was also verified on a clean PostgreSQL database and on every GitHub Actions `verify` + `docker-smoke` run.)*
+_(Initial empty-DB application of `20261212000000_init_g0_foundation` was also verified on a clean PostgreSQL database and on every GitHub Actions `verify` + `docker-smoke` run.)_
 
 ### 2.2 Full Test Suite (`npm test` — Unit + Integration + Acceptance + Security)
+
 ```text
 $ npm test
  RUN  v3.2.2 D:/ROSPIN-Deconturi/app/ROSPIN-Deconturi-DNF
@@ -61,12 +63,14 @@ $ npm test
 ```
 
 Breakdown by layer:
-- **Unit & SSR privacy (`tests/unit/**`):** 26 files, 134 tests passed
-- **Real PostgreSQL Integration (`tests/integration/**`):** 8 files, 29 tests passed
+
+- **Unit & SSR privacy (`tests/unit/**`):\*\* 26 files, 134 tests passed
+- **Real PostgreSQL Integration (`tests/integration/**`):\*\* 8 files, 29 tests passed
 - **Protected QA Acceptance (`tests/acceptance/g0-acceptance.test.ts`):** 1 file, 3 comprehensive end-to-end tests passed (covering `AC-1`–`AC-4` UI+API, `E04`, `E05`, `E06`, `E07`, `E09`, `E12`, `E15`)
 - **Protected QA Security & Privacy (`tests/security/g0-security-privacy.test.ts`):** 1 file, 3 comprehensive security/concurrency tests passed (covering `E01`, `E07`, `E08`, `E10`, `E14`, `E15`, console-log & non-vacuous SSR/HTML anti-leak, IBAN-in-receipt isolation, and attachment/workflow rollback + race)
 
 ### 2.3 Static, Policy, License, Font & Production Build Checks
+
 - `npx prettier --check tests/fixtures/qa/synthetic-receipts.ts tests/acceptance/g0-acceptance.test.ts tests/security/g0-security-privacy.test.ts`: `All matched files use Prettier code style!` (exit 0)
 - `npm run lint`: `eslint .` — 0 errors, 0 warnings (exit 0)
 - `npm run typecheck`: `tsc --noEmit` — 0 errors (exit 0)
@@ -99,14 +103,12 @@ Executed against the built Next.js production server (`npx next start -H 127.0.0
 
 ---
 
-## 4. Independent QA Observations & Non-Blocking Follow-Ups (No `src/**` Edits Made)
+## 4. Independent QA Observations & Non-Blocking Follow-Ups
 
-Per `#17` ownership boundaries, QA did not modify application code (`src/**`, `prisma/**`, `.github/**`). Note that `E06` free-text IBAN blocking on `rejectionReason` (while intentionally exempting structured `supplier`/`documentNumber` fields) conforms strictly to `Technical Errata` E06 §7.1 and `AGENTS.md` §10. The following non-blocking cross-module items remain tracked for a targeted maintainer/lane follow-up PR:
+Note that `E06` free-text IBAN blocking on `rejectionReason` (while intentionally exempting structured `supplier`/`documentNumber` fields) conforms strictly to `Technical Errata` E06 §7.1 and `AGENTS.md` §10. The cross-module G0 follow-ups (`ExpenseService` storage wiring, physical seeded demo attachment files, `Europe/Bucharest` client export month default, and `/storage/` `.gitignore` anchoring) are resolved in the G0 Epic closeout PR (`#2`, see `docs/decisions/G0-release-signoff.md`). Remaining non-blocking follow-ups:
 
-1. **Draft deletion with attachments (`owner:dev2`):** `ExpenseService` does not yet inject `localDiskStorageProvider`, so `DELETE /api/expenses/:id` on a `DRAFT` with attachments returns `409 CONFLICT` (`details.reason: "EXPENSE_HAS_ATTACHMENTS"`) until attachments are deleted individually.
-2. **Physical fixture files for seeded attachments (`owner:dev1`/`owner:dev3`):** `prisma/seed.ts` seeds DB metadata for `demo-fixtures/standard-receipt-001.png` and `demo-fixtures/restricted-invoice-002.pdf`; physical files are not yet written into `ATTACHMENTS_STORAGE_DIR/objects/demo-fixtures/` during seed (newly uploaded attachments work end-to-end).
-3. **Playwright headless browser suite (`owner:dev4`/QA):** Playwright is not in the locked G0 `package.json`; RO/EN parity, a11y markup, `360px` CSS rules, and SSR IBAN privacy are verified in Vitest, with real-browser Playwright automation deferred to the next testing follow-up.
-4. **CI workflow wiring & `.gitignore` anchoring (`owner:dev1`):** Wire `npx vitest run tests/acceptance tests/security` and `docker compose exec -T app node scripts/smoke-pdf-fonts.mjs` into `.github/workflows/ci.yml`, and anchor `storage/` → `/storage/` in `.gitignore`.
+1. **Playwright headless browser suite (`owner:dev4`/QA):** Playwright is not in the locked G0 `package.json`; RO/EN parity, a11y markup, `360px` CSS rules, and SSR IBAN privacy are verified in Vitest, with real-browser Playwright automation deferred to the G1/G2 testing follow-up.
+2. **CI workflow wiring (`owner:dev1` / maintainer with `workflow` scope):** Wire `npx vitest run tests/acceptance tests/security` and `docker compose exec -T app node scripts/smoke-pdf-fonts.mjs` into `.github/workflows/ci.yml`.
 
 ---
 

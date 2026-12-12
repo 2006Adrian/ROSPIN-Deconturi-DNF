@@ -14,15 +14,15 @@ This document records the explicit boundaries, demo-only assumptions, open ROSPI
 
 All optional extensions are strictly disabled by default (`false` in `.env.example` and `docker-compose.yml`) so G0 remains self-contained and auditable:
 
-| Flag | G0 Default | Phase / Issue | Status in G0 |
-|---|---:|---|---|
-| `OCR_ENABLED` | `false` | G1 (`#21` / `#23`) | Not yet implemented; manual receipt entry is primary |
-| `PDF_EXTRACTION_ENABLED` | `false` | G1 (`#21`) | Not yet implemented |
-| `DUPLICATE_REVIEW_ENABLED` | `false` | G1 (`#22` / `#23`) | Not yet implemented |
-| `PROJECT_BUDGETS_ENABLED` | `false` | G1 (`#19` / `#24`) | Not yet implemented; activation blocked on policy `#36` |
-| `ADVANCES_ENABLED` | `false` | G1 (`#20` / `#24`) | Not yet implemented; activation blocked on policy `#37` |
-| `XLSX_EXPORT_ENABLED` | `false` | G2 (`#28`) | Not yet implemented; G0 provides formula-safe CSV export |
-| `NOTIFICATIONS_ENABLED` | `false` | G2 (`#27` / `#29`) | Not yet implemented |
+| Flag                       | G0 Default | Phase / Issue      | Status in G0                                             |
+| -------------------------- | ---------: | ------------------ | -------------------------------------------------------- |
+| `OCR_ENABLED`              |    `false` | G1 (`#21` / `#23`) | Not yet implemented; manual receipt entry is primary     |
+| `PDF_EXTRACTION_ENABLED`   |    `false` | G1 (`#21`)         | Not yet implemented                                      |
+| `DUPLICATE_REVIEW_ENABLED` |    `false` | G1 (`#22` / `#23`) | Not yet implemented                                      |
+| `PROJECT_BUDGETS_ENABLED`  |    `false` | G1 (`#19` / `#24`) | Not yet implemented; activation blocked on policy `#36`  |
+| `ADVANCES_ENABLED`         |    `false` | G1 (`#20` / `#24`) | Not yet implemented; activation blocked on policy `#37`  |
+| `XLSX_EXPORT_ENABLED`      |    `false` | G2 (`#28`)         | Not yet implemented; G0 provides formula-safe CSV export |
+| `NOTIFICATIONS_ENABLED`    |    `false` | G2 (`#27` / `#29`) | Not yet implemented                                      |
 
 ## 3. Open ROSPIN Policy Clarifications (`BLOCKED_POLICY`)
 
@@ -35,13 +35,10 @@ G0 operates with safe, documented technical defaults where mentor confirmation i
 - **`#39` (`BP-07`):** Accounting export reference date, columns, IBAN omission, and rejection matrix — G0 exports `PAID` expenses filtered by `paidAt` in `Europe/Bucharest`, omits IBAN, and applies formula-injection protection.
 - **`#36` (`BP-04`) & `#37` (`BP-05`):** Project budget and advance accounting rules — required before enabling G1 financial flags.
 
-## 4. Known Technical Follow-Ups Identified During Pre-Merge & QA Review
+## 4. Remaining Non-Blocking Technical Follow-Ups
 
-The following minor cross-module items on `main` are intentionally tracked for a targeted follow-up PR (without modifying application code during `#16`/`#17`):
+Cross-module G0 integration items (`ExpenseService` storage wiring for draft deletion, physical seeded demo attachment files, `Europe/Bucharest` client export month default, and `/storage/` `.gitignore` anchoring) were resolved in the G0 closeout PR (`#2`). The remaining non-blocking items are tracked for maintainer/G1–G2 follow-up:
 
-1. **Draft deletion with attached files (`ExpenseService` ↔ `LocalDiskStorageProvider` wiring):** `src/modules/expenses/expense.service.ts` currently instantiates `ExpenseService` without injecting `localDiskStorageProvider`, so `DELETE /api/expenses/:id` on a `DRAFT` that still has attachments returns `409 CONFLICT` (`details.reason: "EXPENSE_HAS_ATTACHMENTS"`) until attachments are removed individually via `DELETE /api/attachments/:id`.
-2. **Seeded attachment binary files:** `prisma/seed.ts` seeds metadata rows for `demo-fixtures/standard-receipt-001.png` and `demo-fixtures/restricted-invoice-002.pdf`; downloading those two pre-seeded fixtures requires physical files in `ATTACHMENTS_STORAGE_DIR/objects/demo-fixtures/`, whereas every attachment uploaded through the API/UI stores and serves its binary file immediately.
-3. **Playwright real-browser E2E suite:** Playwright is not installed in the locked G0 `package.json`. Accessibility, RO/EN catalog parity, `360px` CSS rules, SSR/RSC IBAN anti-leak, and API/PostgreSQL acceptance gates are covered in Vitest (`tests/unit/ui/**`, `tests/acceptance/**`, `tests/security/**`); headless browser viewport automation is planned for the G1/G2 testing follow-up.
-4. **CI workflow wiring & `.gitignore` anchoring:** Adding `npx vitest run tests/acceptance tests/security` and `docker compose exec -T app node scripts/smoke-pdf-fonts.mjs` to `.github/workflows/ci.yml`, plus anchoring `storage/` → `/storage/` in `.gitignore`, remain small maintainer follow-ups (`.github/**` is protected outside `#16`/`#17`).
-5. **Client default export month timezone:** `getDefaultExportMonth()` in `src/components/expense-detail/staff-domain.ts` uses browser local time instead of `Europe/Bucharest` near month-end midnight (server-side filtering in `GET /api/reports/export` already uses `Europe/Bucharest` accurately).
-6. **SSR `<html lang>` on `/en/*`:** Initial server HTML renders `<html lang="ro">` with an inner `<div lang="en">`, and `LocaleProvider` synchronizes `document.documentElement.lang = 'en'` on hydration.
+1. **Playwright real-browser E2E suite:** Playwright is not installed in the locked G0 `package.json`. Accessibility, RO/EN catalog parity, `360px` CSS rules, SSR/RSC IBAN anti-leak, and API/PostgreSQL acceptance gates are covered in Vitest (`tests/unit/ui/**`, `tests/acceptance/**`, `tests/security/**`); headless browser viewport automation is planned for the G1/G2 testing follow-up.
+2. **CI workflow wiring (requires `workflow` token scope):** Adding `npx vitest run tests/acceptance tests/security` and `docker compose exec -T app node scripts/smoke-pdf-fonts.mjs` into `.github/workflows/ci.yml` remains a small maintainer-side workflow update (`.github/**` is untouched by feature/QA tokens without `workflow` scope).
+3. **SSR `<html lang>` on `/en/*`:** Initial server HTML renders `<html lang="ro">` with an inner `<div lang="en">`, and `LocaleProvider` synchronizes `document.documentElement.lang = 'en'` on hydration.
