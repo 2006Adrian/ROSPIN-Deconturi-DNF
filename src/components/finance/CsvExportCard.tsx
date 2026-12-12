@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { useOperationsSettings } from '@/components/operations/OperationsSettings';
+import { operationsMessages } from '@/lib/client/operations';
 import { getG0DemoProjects } from '@/shared/contracts/projects';
 import { buildCsvExportUrl, getDefaultExportMonth } from '@/components/expense-detail/staff-domain';
 import { getStaffMessages, type StaffLocale } from '@/components/expense-detail/staff-i18n';
@@ -12,6 +14,7 @@ export interface CsvExportCardProps {
 
 export function CsvExportCard({ locale, defaultMonth }: CsvExportCardProps) {
   const t = getStaffMessages(locale);
+  const { xlsx } = useOperationsSettings();
   const projects = getG0DemoProjects();
   const [project, setProject] = useState<string>('');
   const [month, setMonth] = useState<string>(defaultMonth ?? getDefaultExportMonth());
@@ -72,6 +75,16 @@ export function CsvExportCard({ locale, defaultMonth }: CsvExportCardProps) {
           </button>
         )}
 
+        {xlsx &&
+          (isMonthValid ? (
+            <a href={`${exportUrl}&format=xlsx`} className="staff-btn" download>
+              {operationsMessages(locale).xlsx}
+            </a>
+          ) : (
+            <button type="button" className="staff-btn" disabled>
+              {operationsMessages(locale).xlsx}
+            </button>
+          ))}
         <p style={{ fontSize: '0.76rem', color: 'var(--staff-text-muted)', margin: 0 }}>
           {t.finance.csvNote}
         </p>

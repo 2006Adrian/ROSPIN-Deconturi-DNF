@@ -142,6 +142,13 @@ export class StaffApiClient {
     return (await response.json()) as T;
   }
 
+  async markNotificationRead(id: string): Promise<void> {
+    await this.requestJson(`/api/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+      requiresCsrf: true,
+    });
+  }
+
   async getSession(): Promise<ViewerSessionDto | null> {
     try {
       const data = await this.requestJson<{ user?: ViewerSessionDto }>('/api/session', {
