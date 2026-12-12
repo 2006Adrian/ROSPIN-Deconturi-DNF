@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import type {
   DuplicateReviewDto,
@@ -33,6 +33,9 @@ export function DuplicateReviewPanel({
   const decisionHeading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const request = useRef(0);
+  const mounted = useRef(true);
+  const checkAbort = useRef<AbortController | null>(null);
+  const prevExpenseId = useRef(expenseId);
   const [results, setResults] = useState<DuplicateReviewListDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'loadError' | 'decisionError' | 'ibanForbidden' | null>(null);
@@ -42,41 +45,77 @@ export function DuplicateReviewPanel({
   const [saving, setSaving] = useState(false);
   const expensePath = `/${locale}${staff ? '' : '/volunteer'}/expenses`;
 
+  useEffect(() => {
+    mounted.current = true;
+    if (prevExpenseId.current !== expenseId) {
+      prevExpenseId.current = expenseId;
+      setResults(null);
+      setBusy(false);
+      setError(null);
+      setSelected(null);
+      setSaving(false);
+    }
+    const dialogEl = dialog.current;
+    return () => {
+      mounted.current = false;
+      request.current += 1;
+      checkAbort.current?.abort();
+      checkAbort.current = null;
+      if (dialogEl?.open) {
+        dialogEl.close();
+      }
+    };
+  }, [expenseId]);
+
   async function check() {
+    checkAbort.current?.abort();
+    const controller = new AbortController();
+    checkAbort.current = controller;
     const active = ++request.current;
     setBusy(true);
     setError(null);
     setResults(null);
     try {
-      const next = await apiClient.listDuplicateReviews(expenseId);
-      if (request.current !== active) return;
+      const next = await apiClient.listDuplicateReviews(expenseId, { signal: controller.signal });
+      if (!mounted.current || request.current !== active || controller.signal.aborted) return;
       setResults(next);
     } catch {
-      if (request.current === active) setError('loadError');
+      if (mounted.current && request.current === active && !controller.signal.aborted) {
+        setError('loadError');
+      }
     } finally {
-      if (request.current === active) setBusy(false);
+      if (checkAbort.current === controller) {
+        checkAbort.current = null;
+      }
+      if (mounted.current && request.current === active) {
+        setBusy(false);
+      }
     }
   }
 
   async function save() {
     if (!selected || !reason.trim() || saving) return;
+    const active = request.current;
+    const targetId = selected.id;
     setSaving(true);
     setError(null);
     try {
-      const { review } = await apiClient.resolveDuplicateReview(selected.id, {
+      const { review } = await apiClient.resolveDuplicateReview(targetId, {
         version: selected.version,
         resolution,
         reason: reason.trim(),
       });
+      if (!mounted.current || request.current !== active) return;
       setResults(
         (current) =>
           current && {
             ...current,
-            reviews: current.reviews.map((entry) => (entry.id === selected.id ? review : entry)),
+            reviews: current.reviews.map((entry) => (entry.id === targetId ? review : entry)),
           }
       );
       dialog.current?.close();
     } catch (cause) {
+      if (!mounted.current || request.current !== active) return;
       if (
         cause instanceof ClientApiError &&
         cause.code === ERROR_CODES.SENSITIVE_DATA_FORBIDDEN_IN_TEXT
@@ -86,7 +125,9 @@ export function DuplicateReviewPanel({
         setError('decisionError');
       }
     } finally {
-      setSaving(false);
+      if (mounted.current && request.current === active) {
+        setSaving(false);
+      }
     }
   }
 

@@ -1687,7 +1687,7 @@ export function ExpenseFormView({
 
             {expense && viewer && receiptFeatures?.duplicates ? (
               <DuplicateReviewPanel
-                key={`${viewer.id}:${expense.id}:${expense.version}`}
+                key={`duplicates:${viewer.id}:${expense.id}:${expense.version}`}
                 expenseId={expense.id}
                 locale={locale}
                 apiClient={apiClient}
