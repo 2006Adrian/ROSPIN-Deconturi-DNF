@@ -20,6 +20,7 @@ All direct dependencies, transitive locked dependencies, and bundled assets were
 | `@hyzyla/pdfium` | `3.0.1` | `MIT` | Local WASM PDF text extraction & page rasterization (PDFium BSD-3-Clause / Apache-2.0) |
 | `jpeg-js` | `0.4.4` | `BSD-3-Clause` | Bounded local JPEG decoding for OCR & duplicate image hashing |
 | `pngjs` | `7.0.0` | `MIT` | Bounded local PNG decoding for OCR & duplicate image hashing |
+| `xlsx` | `0.20.3` | `Apache-2.0` | Formula-safe multi-sheet XLSX accounting export (official SheetJS 0.20.3 tarball) |
 
 ## 2. Direct Development & Tooling Dependencies (`package.json`)
 
@@ -41,12 +42,12 @@ All direct dependencies, transitive locked dependencies, and bundled assets were
 
 ## 3. Transitive Locked Packages Summary (`package-lock.json`)
 
-Actual output from `npm run check:licenses` (`566` locked packages inspected, zero unreviewed or unknown licenses):
+Actual output from `npm run check:licenses` (`567` locked packages inspected, zero unreviewed or unknown licenses):
 
 | License Expression | Locked Package Count | Allowlist Status |
 |---|---:|---|
 | `MIT` | 456 | Allowlisted |
-| `Apache-2.0` | 44 | Allowlisted |
+| `Apache-2.0` | 45 | Allowlisted |
 | `ISC` | 15 | Allowlisted |
 | `MPL-2.0` | 12 | Allowlisted |
 | `LGPL-3.0-or-later` | 10 | Reviewed optional exception (`@img/sharp-*`, see below) |
