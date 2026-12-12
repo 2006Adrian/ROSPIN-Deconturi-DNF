@@ -49,23 +49,55 @@ const EvidenceListSchema = z
   )
   .max(5);
 
+const IsoCurrencyCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, 'Codul monedei trebuie să fie un cod ISO-4217 din 3 litere (ex: RON, EUR).');
+
+export const AUTO_REDACTION_DETECTED_KINDS = ['IBAN', 'CNP'] as const;
+export type AutoRedactionDetectedKind = (typeof AUTO_REDACTION_DETECTED_KINDS)[number];
+
+/**
+ * Validated category codes persisted in `Attachment.autoRedactionDetectedKinds` (#69 / #70 / BP-03).
+ * Stores ONLY category codes (never raw IBAN/CNP values).
+ */
+export const AutoRedactionDetectedKindsSchema = z
+  .array(z.enum(AUTO_REDACTION_DETECTED_KINDS))
+  .max(10)
+  .refine((kinds) => new Set(kinds).size === kinds.length, {
+    message: 'DUPLICATE_AUTO_REDACTION_KINDS',
+  });
+
 export const ReceiptExtractionSuggestionsSchema = z
   .object({
     supplier: ibanFreeText(200).nullable(),
+    supplierCui: ibanFreeText(32).nullable().optional(),
     documentDate: IsoDateSchema.nullable(),
     documentType: z.nativeEnum(DocumentType).nullable(),
     documentNumber: ibanFreeText(100).nullable(),
     amountMinor: z.number().int().positive().max(MAX_LINE_AMOUNT_MINOR).nullable(),
     beneficiaryCui: ibanFreeText(20).nullable(),
+    detectedCurrency: IsoCurrencyCodeSchema.nullable().optional(),
+    foreignAmountMinor: z
+      .number()
+      .int()
+      .positive()
+      .max(MAX_LINE_AMOUNT_MINOR)
+      .nullable()
+      .optional(),
     warnings: z.array(ibanFreeText(200)).max(20),
     evidence: z
       .object({
         supplier: EvidenceListSchema,
+        supplierCui: EvidenceListSchema,
         documentDate: EvidenceListSchema,
         documentType: EvidenceListSchema,
         documentNumber: EvidenceListSchema,
         amountMinor: EvidenceListSchema,
         beneficiaryCui: EvidenceListSchema,
+        detectedCurrency: EvidenceListSchema,
+        foreignAmountMinor: EvidenceListSchema,
         warnings: EvidenceListSchema,
       })
       .partial()

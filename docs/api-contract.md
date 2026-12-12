@@ -134,3 +134,12 @@ All paginated reads default to page 1 and 25 entries, with a maximum of 100 per 
 | GET `/api/expenses` | Optional paginated staff queue filters `page`, `pageSize`, `status`, `branch`, `q`, `sort`, `direction` | Scope precedes pagination. Sort by `createdAt` or `totalMinor` with ID tie-breaker. Existing unpaginated callers retain their response. |
 
 Both G2 feature flags default to false. #27 and #28 implement the services on these contracts.
+
+## 6. Post-Mentor Additive Contracts (`#69` / `G1-09`, ADR-0004)
+
+- **Feature flag:** `AUTO_REDACTION_ENABLED` defaults to `false` in `.env.example`, `docker-compose.yml`, and `getFeatureFlags()`. `PROJECT_BUDGETS_ENABLED` and `ADVANCES_ENABLED` remain `false`; `MAX_UPLOAD_SIZE_BYTES` remains `10485760` (10 MiB).
+- **Opt-in OCR-first demo profile (post-QA `#25` Track 1):** `OCR_ENABLED=true`, `PDF_EXTRACTION_ENABLED=true`, `DUPLICATE_REVIEW_ENABLED=true`, `AUTO_REDACTION_ENABLED=true`.
+- **Official ROSPIN project catalog (`src/shared/contracts/projects.ts`):** adds `ROSPIN_SAT_1`, `FAST_EXPO`, `ADMIN_HQ`, `RIVER_ROVER`, `ROSPIN_SCHOOL`, `FILIALA_CLUJ_NAPOCA`, and `OTHER` while retaining `ROSDC`, `MASTERCLASS`, and `ROSPIN_ACADEMY`.
+- **Additive `ExpenseLine` inputs (`DraftExpenseLineInputSchema` / `parseDraftExpenseLineInput`):** optional `supplierCui`, `description` (E06 free-text IBAN blocked -> `400 SENSITIVE_DATA_FORBIDDEN_IN_TEXT`), and coherent foreign-currency fields (`originalCurrency`, `originalAmountMinor`, integer `exchangeRateMicros` × 1,000,000, `exchangeRateDate`, `exchangeRateSource`). `exchangeRateVerifiedById`/`exchangeRateVerifiedAt` are server-set only by scoped `FINANCIAR` (`actorId !== authorId`).
+- **Auto-redaction metadata (`Attachment`):** `AttachmentClassificationSource.AUTO_OCR_REDACTION`, `autoRedactionStatus` (`NONE | REDACTED | FAILED`, default `NONE`), and `autoRedactionDetectedKinds` (`["IBAN", "CNP"]` category codes only; never raw values). Client requests cannot arbitrarily set `sensitivityStatus` or `autoRedactionStatus`.
+- **OCR hints (`ReceiptExtractionResult` / `ReceiptExtractionSuggestionsSchema`):** optional `supplierCui`, `detectedCurrency`, and `foreignAmountMinor`.

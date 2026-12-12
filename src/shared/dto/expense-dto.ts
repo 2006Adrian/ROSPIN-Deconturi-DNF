@@ -7,6 +7,7 @@
  */
 
 import type {
+  AttachmentAutoRedactionStatus,
   AttachmentClassificationSource,
   AttachmentSensitivityStatus,
   Branch,
@@ -33,6 +34,8 @@ export interface AttachmentSource {
   readonly classifiedAt: Date | null;
   readonly redactedStorageKey?: string | null;
   readonly redactionVerifiedAt: Date | null;
+  readonly autoRedactionStatus?: AttachmentAutoRedactionStatus;
+  readonly autoRedactionDetectedKinds?: unknown;
   readonly createdAt: Date;
 }
 
@@ -41,9 +44,18 @@ export interface ExpenseLineSource {
   readonly expenseId: string;
   readonly date: Date | null;
   readonly supplier: string | null;
+  readonly supplierCui?: string | null;
+  readonly description?: string | null;
   readonly documentType: DocumentType | null;
   readonly documentNumber: string | null;
   readonly amountMinor: number | null;
+  readonly originalCurrency?: string | null;
+  readonly originalAmountMinor?: number | null;
+  readonly exchangeRateMicros?: number | null;
+  readonly exchangeRateDate?: Date | null;
+  readonly exchangeRateSource?: string | null;
+  readonly exchangeRateVerifiedById?: string | null;
+  readonly exchangeRateVerifiedAt?: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly attachments?: readonly AttachmentSource[];
@@ -84,6 +96,8 @@ export interface AttachmentDto {
   readonly classificationSource: AttachmentClassificationSource;
   readonly classifiedAt: string | null;
   readonly hasVerifiedRedaction: boolean;
+  readonly autoRedactionStatus?: AttachmentAutoRedactionStatus;
+  readonly autoRedactionDetectedKinds?: readonly string[] | null;
   readonly createdAt: string;
   readonly downloadUrl: string;
 }
@@ -93,9 +107,18 @@ export interface ExpenseLineDto {
   readonly expenseId: string;
   readonly date: string | null;
   readonly supplier: string | null;
+  readonly supplierCui?: string | null;
+  readonly description?: string | null;
   readonly documentType: DocumentType | null;
   readonly documentNumber: string | null;
   readonly amountMinor: number | null;
+  readonly originalCurrency?: string | null;
+  readonly originalAmountMinor?: number | null;
+  readonly exchangeRateMicros?: number | null;
+  readonly exchangeRateDate?: string | null;
+  readonly exchangeRateSource?: string | null;
+  readonly exchangeRateVerifiedById?: string | null;
+  readonly exchangeRateVerifiedAt?: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly attachments?: readonly AttachmentDto[];
@@ -131,6 +154,12 @@ function toIsoDateOnly(date: Date | null): string | null {
   return date.toISOString().slice(0, 10);
 }
 
+function toSafeDetectedKinds(raw: unknown): readonly string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const safe = raw.filter((item): item is string => item === 'IBAN' || item === 'CNP');
+  return safe;
+}
+
 function toAttachmentDto(att: AttachmentSource): AttachmentDto {
   // Never expose physical `storageKey` or `redactedStorageKey` to client (E10)
   return {
@@ -145,6 +174,12 @@ function toAttachmentDto(att: AttachmentSource): AttachmentDto {
     classificationSource: att.classificationSource,
     classifiedAt: att.classifiedAt ? att.classifiedAt.toISOString() : null,
     hasVerifiedRedaction: hasVerifiedRedactedCopy(att),
+    ...(att.autoRedactionStatus !== undefined
+      ? { autoRedactionStatus: att.autoRedactionStatus }
+      : {}),
+    ...(att.autoRedactionDetectedKinds !== undefined
+      ? { autoRedactionDetectedKinds: toSafeDetectedKinds(att.autoRedactionDetectedKinds) }
+      : {}),
     createdAt: att.createdAt.toISOString(),
     downloadUrl: `/api/attachments/${encodeURIComponent(att.id)}`,
   };
@@ -156,9 +191,41 @@ function toExpenseLineDto(line: ExpenseLineSource): ExpenseLineDto {
     expenseId: line.expenseId,
     date: toIsoDateOnly(line.date),
     supplier: line.supplier,
+    ...(line.supplierCui !== undefined ? { supplierCui: line.supplierCui } : {}),
+    ...(line.description !== undefined
+      ? {
+          description:
+            line.description && detectForbiddenIbanInText(line.description).detected
+              ? '•••'
+              : line.description,
+        }
+      : {}),
     documentType: line.documentType,
     documentNumber: line.documentNumber,
     amountMinor: line.amountMinor,
+    ...(line.originalCurrency !== undefined ? { originalCurrency: line.originalCurrency } : {}),
+    ...(line.originalAmountMinor !== undefined
+      ? { originalAmountMinor: line.originalAmountMinor }
+      : {}),
+    ...(line.exchangeRateMicros !== undefined
+      ? { exchangeRateMicros: line.exchangeRateMicros }
+      : {}),
+    ...(line.exchangeRateDate !== undefined
+      ? { exchangeRateDate: toIsoDateOnly(line.exchangeRateDate) }
+      : {}),
+    ...(line.exchangeRateSource !== undefined
+      ? { exchangeRateSource: line.exchangeRateSource }
+      : {}),
+    ...(line.exchangeRateVerifiedById !== undefined
+      ? { exchangeRateVerifiedById: line.exchangeRateVerifiedById }
+      : {}),
+    ...(line.exchangeRateVerifiedAt !== undefined
+      ? {
+          exchangeRateVerifiedAt: line.exchangeRateVerifiedAt
+            ? line.exchangeRateVerifiedAt.toISOString()
+            : null,
+        }
+      : {}),
     createdAt: line.createdAt.toISOString(),
     updatedAt: line.updatedAt.toISOString(),
     ...(line.attachments !== undefined

@@ -9,11 +9,14 @@ import type { DocumentType } from '@prisma/client';
 
 export interface ReceiptExtractionResult {
   supplier: string | null;
+  supplierCui?: string | null;
   documentDate: string | null;
   documentType: DocumentType | null;
   documentNumber: string | null;
   amountMinor: number | null;
   beneficiaryCui: string | null;
+  detectedCurrency?: string | null;
+  foreignAmountMinor?: number | null;
   warnings: string[];
 }
 

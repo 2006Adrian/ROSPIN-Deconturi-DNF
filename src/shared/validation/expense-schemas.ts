@@ -153,15 +153,29 @@ function validateProvidedIbanString(raw: string): string {
   return normalizeIban(raw);
 }
 
+/** Maximum integer scaled exchange rate × 1,000,000 (1,000.000000 RON per foreign unit, INT4-safe). */
+export const MAX_EXCHANGE_RATE_MICROS = 1_000_000_000;
+
+export const CurrencyCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, 'Moneda trebuie să fie un cod ISO-4217 din 3 litere (ex: RON, EUR, USD).');
+
 /**
- * [DECISION] E09 — Partial DRAFT creation / line input.
+ * [DECISION] E09 & ADR-0004 (#69 / #72) — Partial DRAFT creation / line input.
  * Allows empty lines, incomplete fields, missing project, and missing IBAN.
- * Forbids client-supplied `status`, `authorId`, `totalMinor`.
+ * Supports additive ROSPIN Google Form fields (`supplierCui`, `description`) and coherent
+ * foreign-currency conversion metadata (`originalCurrency`, `originalAmountMinor`,
+ * `exchangeRateMicros`, `exchangeRateDate`, `exchangeRateSource`).
+ * Forbids client-supplied `status`, `authorId`, `totalMinor`, and `exchangeRateVerified*`.
  */
 export const DraftExpenseLineInputSchema = z
   .object({
     date: IsoCalendarDateSchema.nullable().optional(),
     supplier: z.string().trim().max(200).nullable().optional(),
+    supplierCui: z.string().trim().max(32).nullable().optional(),
+    description: z.string().trim().max(500).nullable().optional(),
     documentType: DocumentTypeSchema.nullable().optional(),
     documentNumber: z.string().trim().max(100).nullable().optional(),
     amountMinor: z
@@ -171,10 +185,87 @@ export const DraftExpenseLineInputSchema = z
       .max(MAX_LINE_AMOUNT_MINOR, `Suma liniei nu poate depăși ${MAX_LINE_AMOUNT_MINOR} bani`)
       .nullable()
       .optional(),
+    originalCurrency: CurrencyCodeSchema.nullable().optional(),
+    originalAmountMinor: z
+      .number()
+      .int('Suma în moneda originală trebuie să fie un întreg (unități minore)')
+      .positive('Suma în moneda originală trebuie să fie strict pozitivă')
+      .max(
+        MAX_LINE_AMOUNT_MINOR,
+        `Suma în moneda originală nu poate depăși ${MAX_LINE_AMOUNT_MINOR} unități minore`
+      )
+      .nullable()
+      .optional(),
+    exchangeRateMicros: z
+      .number()
+      .int('Cursul de schimb trebuie să fie un întreg scalat (× 1.000.000)')
+      .positive('Cursul de schimb trebuie să fie strict pozitiv')
+      .max(MAX_EXCHANGE_RATE_MICROS, 'Cursul de schimb depășește limita tehnică admisă')
+      .nullable()
+      .optional(),
+    exchangeRateDate: IsoCalendarDateSchema.nullable().optional(),
+    exchangeRateSource: z.string().trim().min(1).max(120).nullable().optional(),
   })
   .strict();
 
 export type DraftExpenseLineInput = z.infer<typeof DraftExpenseLineInputSchema>;
+
+/**
+ * Validates cross-field foreign-currency coherence for an `ExpenseLine` input (#69 / ADR-0004).
+ * Kept separate from `DraftExpenseLineInputSchema` so downstream modules can `.extend()` the base ZodObject.
+ */
+export function validateForeignCurrencyLineCoherence(line: DraftExpenseLineInput): z.ZodIssue[] {
+  const issues: z.ZodIssue[] = [];
+  const isForeign = typeof line.originalCurrency === 'string' && line.originalCurrency !== 'RON';
+  const hasAnyForeignMeta =
+    line.originalAmountMinor != null ||
+    line.exchangeRateMicros != null ||
+    line.exchangeRateDate != null ||
+    line.exchangeRateSource != null;
+
+  if (!isForeign && hasAnyForeignMeta) {
+    issues.push({
+      code: z.ZodIssueCode.custom,
+      path: ['originalCurrency'],
+      message:
+        'Metadatele de curs valutar pot fi furnizate doar când moneda originală este diferită de RON.',
+    });
+    return issues;
+  }
+
+  if (isForeign) {
+    if (line.originalAmountMinor == null) {
+      issues.push({
+        code: z.ZodIssueCode.custom,
+        path: ['originalAmountMinor'],
+        message: 'Suma în moneda originală este obligatorie pentru cheltuieli în valută.',
+      });
+    }
+    if (line.exchangeRateMicros == null) {
+      issues.push({
+        code: z.ZodIssueCode.custom,
+        path: ['exchangeRateMicros'],
+        message: 'Cursul de schimb (micros) este obligatoriu pentru cheltuieli în valută.',
+      });
+    }
+    if (line.exchangeRateDate == null) {
+      issues.push({
+        code: z.ZodIssueCode.custom,
+        path: ['exchangeRateDate'],
+        message: 'Data cursului de schimb este obligatorie pentru cheltuieli în valută.',
+      });
+    }
+    if (line.exchangeRateSource == null || line.exchangeRateSource.trim().length === 0) {
+      issues.push({
+        code: z.ZodIssueCode.custom,
+        path: ['exchangeRateSource'],
+        message: 'Sursa cursului de schimb este obligatorie pentru cheltuieli în valută.',
+      });
+    }
+  }
+
+  return issues;
+}
 
 export const DraftExpenseInputSchema = z
   .object({
@@ -192,7 +283,14 @@ export const DraftExpenseInputSchema = z
   .superRefine((data, ctx) => {
     if (!data.lines) return;
     let total = 0;
-    for (const line of data.lines) {
+    for (let i = 0; i < data.lines.length; i++) {
+      const line = data.lines[i]!;
+      for (const issue of validateForeignCurrencyLineCoherence(line)) {
+        ctx.addIssue({
+          ...issue,
+          path: ['lines', i, ...issue.path],
+        });
+      }
       if (typeof line.amountMinor === 'number') {
         total += line.amountMinor;
         if (total > MAX_EXPENSE_TOTAL_MINOR) {
@@ -209,6 +307,39 @@ export const DraftExpenseInputSchema = z
 
 export type DraftExpenseInput = z.infer<typeof DraftExpenseInputSchema>;
 
+/**
+ * Validates a single line input and enforces E06 IBAN-in-free-text prohibition
+ * (`400 SENSITIVE_DATA_FORBIDDEN_IN_TEXT`) on `description`, `supplierCui`, and `exchangeRateSource`.
+ */
+export function parseDraftExpenseLineInput(raw: unknown): DraftExpenseLineInput {
+  const parsed = DraftExpenseLineInputSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Date invalide pentru linia de decont.', {
+      issues: parsed.error.issues,
+    });
+  }
+  const currencyIssues = validateForeignCurrencyLineCoherence(parsed.data);
+  if (currencyIssues.length > 0) {
+    throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Metadate valutare invalide.', {
+      issues: currencyIssues,
+    });
+  }
+  assertLineFreeTextSafe(parsed.data);
+  return parsed.data;
+}
+
+function assertLineFreeTextSafe(line: DraftExpenseLineInput): void {
+  if (typeof line.description === 'string' && line.description.length > 0) {
+    assertNoForbiddenIbanInFreeText(line.description, 'description');
+  }
+  if (typeof line.supplierCui === 'string' && line.supplierCui.length > 0) {
+    assertNoForbiddenIbanInFreeText(line.supplierCui, 'supplierCui');
+  }
+  if (typeof line.exchangeRateSource === 'string' && line.exchangeRateSource.length > 0) {
+    assertNoForbiddenIbanInFreeText(line.exchangeRateSource, 'exchangeRateSource');
+  }
+}
+
 export function parseDraftExpenseInput(raw: unknown): DraftExpenseInput {
   const parsed = DraftExpenseInputSchema.safeParse(raw);
   if (!parsed.success) {
@@ -219,6 +350,11 @@ export function parseDraftExpenseInput(raw: unknown): DraftExpenseInput {
   const data = { ...parsed.data };
   if (typeof data.iban === 'string') {
     data.iban = validateProvidedIbanString(data.iban);
+  }
+  if (data.lines) {
+    for (const line of data.lines) {
+      assertLineFreeTextSafe(line);
+    }
   }
   return data;
 }

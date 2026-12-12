@@ -62,8 +62,9 @@ model User {
   pointTransactions     PointTransaction[]
   expenses              Expense[]                 @relation("ExpenseAuthor")
   classifiedAttachments Attachment[]              @relation("AttachmentClassifier")
-  verifiedRedactions    Attachment[]              @relation("AttachmentRedactionVerifier")
-  generatedDocuments    ExpenseDocumentRevision[] @relation("DocumentGenerator")
+  verifiedRedactions             Attachment[]              @relation("AttachmentRedactionVerifier")
+  verifiedExchangeRates          ExpenseLine[]             @relation("ExpenseLineExchangeRateVerifier")
+  generatedDocuments             ExpenseDocumentRevision[] @relation("DocumentGenerator")
   // G1 back-relations (#18) — virtual, no column is added to the common User table
   advances              Advance[]                 @relation("AdvanceAuthor")
   budgetEntries         BudgetEntry[]             @relation("BudgetEntryActor")
@@ -149,6 +150,14 @@ enum AttachmentClassificationSource {
   UPLOADER_ATTESTATION
   FINANCE_REVIEW
   DEMO_FIXTURE
+  AUTO_OCR_REDACTION
+}
+
+// [DECISION] ADR-0004 (#69 / #70 / BP-03) — Automatic local OCR sensitive-data redaction state
+enum AttachmentAutoRedactionStatus {
+  NONE
+  REDACTED
+  FAILED
 }
 
 // [DECISION] E05 — Numbered PDF registry & VOIDED lifecycle (registry status only)
@@ -268,21 +277,35 @@ model Notification {
   @@index([recipientId, readAt, createdAt])
 }
 
+// SQL: "ExpenseLine_foreign_currency_coherent", "ExpenseLine_exchange_rate_verification_coherent"
 model ExpenseLine {
-  id             String        @id @default(cuid())
-  expenseId      String
+  id                       String        @id @default(cuid())
+  expenseId                String
   // Nullable in DRAFT per [DECISION] E09; required on submit/resubmit
-  date           DateTime?     @db.Date
-  supplier       String?
-  documentType   DocumentType?
-  documentNumber String?
-  // [PDF] p. 7 — Integer minor units (bani), NEVER float
-  amountMinor    Int?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  date                     DateTime?     @db.Date
+  supplier                 String?
+  // [DECISION] ADR-0004 (#69 / #72) — Additive official ROSPIN Google Form & foreign currency fields
+  supplierCui              String?
+  description              String?
+  documentType             DocumentType?
+  documentNumber           String?
+  // [PDF] p. 7 — Authoritative RON integer minor units (bani), NEVER float
+  amountMinor              Int?
+  // Foreign currency metadata (nullable; coherent all-or-null when originalCurrency != 'RON')
+  originalCurrency         String?
+  originalAmountMinor      Int?
+  // Deterministic integer scaled exchange rate × 1,000,000 (NEVER float)
+  exchangeRateMicros       Int?
+  exchangeRateDate         DateTime?     @db.Date
+  exchangeRateSource       String?
+  exchangeRateVerifiedById String?
+  exchangeRateVerifiedAt   DateTime?
+  createdAt                DateTime      @default(now())
+  updatedAt                DateTime      @updatedAt
 
-  expense     Expense      @relation(fields: [expenseId], references: [id], onDelete: Cascade)
-  attachments Attachment[]
+  expense                Expense      @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  exchangeRateVerifiedBy User?        @relation("ExpenseLineExchangeRateVerifier", fields: [exchangeRateVerifiedById], references: [id], onDelete: Restrict)
+  attachments            Attachment[]
 
   @@index([expenseId])
 }
@@ -301,10 +324,14 @@ model Attachment {
   classifiedById        String?
   classifiedAt          DateTime?
   redactedStorageKey    String?                        @unique
-  redactedSha256        String?
-  redactionVerifiedById String?
-  redactionVerifiedAt   DateTime?
-  createdAt             DateTime                       @default(now())
+  redactedSha256             String?
+  redactionVerifiedById      String?
+  redactionVerifiedAt        DateTime?
+  // [DECISION] ADR-0004 (#69 / #70 / BP-03) — Automatic local OCR redaction metadata
+  // SQL: "Attachment_autoRedactionDetectedKinds_safe" (category codes only, no raw IBAN/CNP)
+  autoRedactionStatus        AttachmentAutoRedactionStatus  @default(NONE)
+  autoRedactionDetectedKinds Json?
+  createdAt                  DateTime                       @default(now())
 
   expenseLine                 ExpenseLine                @relation(fields: [expenseLineId], references: [id], onDelete: Cascade)
   classifiedBy                User?                      @relation("AttachmentClassifier", fields: [classifiedById], references: [id], onDelete: Restrict)

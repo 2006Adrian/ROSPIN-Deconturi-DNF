@@ -15,6 +15,7 @@ describe('G0-01 Frozen Contracts', () => {
       OCR_ENABLED: false,
       PDF_EXTRACTION_ENABLED: false,
       DUPLICATE_REVIEW_ENABLED: false,
+      AUTO_REDACTION_ENABLED: false,
       PROJECT_BUDGETS_ENABLED: false,
       ADVANCES_ENABLED: false,
       XLSX_EXPORT_ENABLED: false,
