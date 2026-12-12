@@ -15,7 +15,7 @@ import {
 } from '@/shared/contracts/duplicates';
 import type { ReceiptExtractionSuggestions, ReceiptExtractionV2 } from '@/shared/contracts/ocr';
 import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
-import { MAX_LINE_AMOUNT_MINOR } from './expense-schemas';
+import { CurrencyCodeSchema, MAX_LINE_AMOUNT_MINOR } from './expense-schemas';
 
 /** Longest evidence fragment that may be stored for one field. */
 export const MAX_EVIDENCE_SNIPPET_LENGTH = 160;
@@ -49,12 +49,6 @@ const EvidenceListSchema = z
   )
   .max(5);
 
-const IsoCurrencyCodeSchema = z
-  .string()
-  .trim()
-  .toUpperCase()
-  .regex(/^[A-Z]{3}$/, 'Codul monedei trebuie să fie un cod ISO-4217 din 3 litere (ex: RON, EUR).');
-
 export const AUTO_REDACTION_DETECTED_KINDS = ['IBAN', 'CNP'] as const;
 export type AutoRedactionDetectedKind = (typeof AUTO_REDACTION_DETECTED_KINDS)[number];
 
@@ -78,7 +72,7 @@ export const ReceiptExtractionSuggestionsSchema = z
     documentNumber: ibanFreeText(100).nullable(),
     amountMinor: z.number().int().positive().max(MAX_LINE_AMOUNT_MINOR).nullable(),
     beneficiaryCui: ibanFreeText(20).nullable(),
-    detectedCurrency: IsoCurrencyCodeSchema.nullable().optional(),
+    detectedCurrency: CurrencyCodeSchema.nullable().optional(),
     foreignAmountMinor: z
       .number()
       .int()
@@ -103,7 +97,19 @@ export const ReceiptExtractionSuggestionsSchema = z
       .partial()
       .strict(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (
+      data.foreignAmountMinor != null &&
+      (data.detectedCurrency == null || data.detectedCurrency === 'RON')
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['foreignAmountMinor'],
+        message: 'FOREIGN_AMOUNT_REQUIRES_NON_RON_CURRENCY',
+      });
+    }
+  });
 
 /**
  * Converts an extractor result into the exact object stored in `ReceiptExtraction.suggestions`.

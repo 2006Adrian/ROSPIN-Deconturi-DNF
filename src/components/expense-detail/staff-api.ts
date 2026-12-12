@@ -233,7 +233,7 @@ export class StaffApiClient {
     version: number
   ): Promise<ExpenseDto> {
     const data = await this.requestJson<{ expense?: ExpenseDto }>(
-      `/api/expenses/${encodeURIComponent(expenseId)}/lines/${encodeURIComponent(lineId)}/verify-currency`,
+      `/api/expenses/${encodeURIComponent(expenseId)}/lines/${encodeURIComponent(lineId)}/verify-exchange-rate`,
       {
         method: 'POST',
         body: { version },

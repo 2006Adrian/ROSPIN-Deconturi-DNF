@@ -8,9 +8,61 @@
  */
 
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
-import { MAX_LINE_AMOUNT_MINOR, sumExpenseLinesMinor } from '@/shared/validation/expense-schemas';
+import {
+  MAX_EXCHANGE_RATE_MICROS,
+  MAX_LINE_AMOUNT_MINOR,
+  convertForeignAmountToRonMinor,
+  sumExpenseLinesMinor,
+} from '@/shared/validation/expense-schemas';
 
 const DECIMAL_MONEY_RE = /^\d+(?:[.,]\d{1,2})?$/;
+
+/**
+ * Converts an integer foreign-currency minor amount into integer RON minor units (bani)
+ * using the single shared `BigInt` half-up rounding helper from `@/shared/validation/expense-schemas`.
+ * Never uses floating-point arithmetic and enforces PostgreSQL INT4-safe line bounds.
+ */
+export function convertForeignMinorToRonMinor(
+  originalAmountMinor: number,
+  exchangeRateMicros: number
+): number {
+  if (
+    !Number.isInteger(originalAmountMinor) ||
+    !Number.isSafeInteger(originalAmountMinor) ||
+    originalAmountMinor <= 0 ||
+    originalAmountMinor > MAX_LINE_AMOUNT_MINOR
+  ) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      `Suma în moneda originală trebuie să fie un întreg între 1 și ${MAX_LINE_AMOUNT_MINOR}.`
+    );
+  }
+
+  if (
+    !Number.isInteger(exchangeRateMicros) ||
+    !Number.isSafeInteger(exchangeRateMicros) ||
+    exchangeRateMicros <= 0 ||
+    exchangeRateMicros > MAX_EXCHANGE_RATE_MICROS
+  ) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      `Cursul de schimb (micros) trebuie să fie un întreg între 1 și ${MAX_EXCHANGE_RATE_MICROS}.`
+    );
+  }
+
+  const converted = convertForeignAmountToRonMinor(originalAmountMinor, exchangeRateMicros);
+  if (converted === null || converted <= 0 || converted > MAX_LINE_AMOUNT_MINOR) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      `Suma convertită în RON trebuie să fie un întreg între 1 și ${MAX_LINE_AMOUNT_MINOR} bani.`
+    );
+  }
+
+  return converted;
+}
 
 /**
  * Parses a decimal string (`"45.50"`, `"45,50"`, `"150"`) or positive integer minor units

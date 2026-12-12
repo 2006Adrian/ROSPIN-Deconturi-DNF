@@ -589,7 +589,10 @@ export function mergeRefreshedLineDrafts(
  *   (computed server-side from BOTH non-empty `redactedStorageKey` AND non-null `redactionVerifiedAt`).
  */
 export function isAttachmentReadyForSubmit(
-  attachment: Pick<ClientAttachmentDto, 'sensitivityStatus' | 'hasVerifiedRedaction'>
+  attachment: Pick<
+    ClientAttachmentDto,
+    'sensitivityStatus' | 'hasVerifiedRedaction' | 'autoRedactionStatus'
+  >
 ): boolean {
   return isAttachmentDtoReadyForCoordinatorReview(attachment);
 }

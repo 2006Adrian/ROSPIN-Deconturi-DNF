@@ -38,6 +38,23 @@ describe('G0-07 CSV Export Query Validation (Zod)', () => {
       month: '2026-03',
     });
 
+    for (const officialProject of [
+      'ROSPIN_SAT_1',
+      'FAST_EXPO',
+      'ADMIN_HQ',
+      'RIVER_ROVER',
+      'ROSPIN_SCHOOL',
+      'FILIALA_CLUJ_NAPOCA',
+      'OTHER',
+    ]) {
+      expect(
+        parseCsvExportSearchParams(new URLSearchParams(`project=${officialProject}&month=2026-12`))
+      ).toEqual({
+        project: officialProject,
+        month: '2026-12',
+      });
+    }
+
     // Finance UI "All projects" omits `project` param
     expect(parseCsvExportSearchParams(new URLSearchParams('month=2026-12'))).toEqual({
       month: '2026-12',

@@ -126,6 +126,9 @@ jobs:
       - name: Verify the bundled PDF fonts
         run: docker compose exec -T app node scripts/smoke-pdf-fonts.mjs
 
+      - name: Verify bundled local OCR and PDFium in container (E13)
+        run: docker compose exec -T app node scripts/smoke-ocr-docker.mjs
+
       - name: Check liveness and readiness
         run: |
           curl -fsS http://localhost:3000/api/health

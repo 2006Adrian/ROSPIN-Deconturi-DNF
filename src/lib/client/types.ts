@@ -40,8 +40,12 @@ export type AttachmentClassificationSourceCode =
   | 'UPLOADER_ATTESTATION'
   | 'FINANCE_OVERRIDE'
   | 'FINANCE_REVIEW'
-  | 'DEMO_FIXTURE'
-  | 'AUTO_OCR_REDACTION';
+  | 'AUTO_OCR_REDACTION'
+  | 'DEMO_FIXTURE';
+
+export type AutoRedactionStatusCode = 'NONE' | 'REDACTED' | 'FAILED';
+
+export type DetectedSensitiveKindCode = 'IBAN' | 'CNP';
 
 export interface ViewerRoleGrantDto {
   readonly role: RoleCode;
@@ -74,6 +78,8 @@ export interface ClientAttachmentDto {
   readonly classificationSource: AttachmentClassificationSourceCode;
   readonly classifiedAt: string | null;
   readonly hasVerifiedRedaction: boolean;
+  readonly autoRedactionStatus?: AutoRedactionStatusCode;
+  readonly autoRedactionDetectedKinds?: readonly DetectedSensitiveKindCode[] | null;
   readonly createdAt: string;
   readonly downloadUrl: string;
 }

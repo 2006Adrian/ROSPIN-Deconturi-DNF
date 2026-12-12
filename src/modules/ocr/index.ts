@@ -9,3 +9,16 @@ export {
   RECEIPT_PARSER_VERSION,
 } from './limits';
 export { EXTRACTION_WARNINGS, type ExtractionWarning, receiptExtractionV2Schema } from './schema';
+export {
+  LocalDocumentRedactor,
+  localDocumentRedactor,
+  type DocumentRedactorOptions,
+} from './redaction/document-redactor';
+export { detectPiiOnPages, isValidRomanianCnp } from './redaction/pii-detector';
+export type {
+  DocumentRedactionResult,
+  NormalizedCharBox,
+  PiiDetectionResult,
+  PositionedWord,
+  RedactionBox,
+} from './redaction/types';
