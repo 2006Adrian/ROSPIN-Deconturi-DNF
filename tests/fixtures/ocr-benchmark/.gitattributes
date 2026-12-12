@@ -1,0 +1,4 @@
+# Fixtures are checked against the SHA-256 in labels.json.
+*.jpg binary
+*.png binary
+*.pdf binary
