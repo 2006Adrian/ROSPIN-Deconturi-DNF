@@ -38,12 +38,17 @@ describe('G2-04 Operations UI helpers, i18n parity, and flag gating (#29)', () =
     );
     expect(g0Html).not.toContain('format=xlsx');
 
+    const SettingsProvider = OperationsSettings as React.ComponentType<{
+      readonly enabled: boolean;
+      readonly xlsx: boolean;
+      readonly children?: React.ReactNode;
+    }>;
     const g2Html = renderToStaticMarkup(
-      React.createElement(OperationsSettings, {
-        enabled: true,
-        xlsx: true,
-        children: React.createElement(CsvExportCard, { locale: 'en', defaultMonth: '2026-12' }),
-      })
+      React.createElement(
+        SettingsProvider,
+        { enabled: true, xlsx: true },
+        React.createElement(CsvExportCard, { locale: 'en', defaultMonth: '2026-12' })
+      )
     );
     expect(g2Html).toContain('/api/reports/export?month=2026-12&amp;format=xlsx');
     expect(g2Html).toContain('Download XLSX');
