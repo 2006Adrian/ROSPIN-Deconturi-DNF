@@ -13,15 +13,15 @@ in the form, and people make every decision after that. All people, IBANs and re
 2. Open `http://localhost:3000`. It redirects to `/ro/login`.
 3. Have these two files ready in a file picker, from `tests/fixtures/ocr-benchmark/files`:
 
-   | File | Supplier | Date | Number | Amount |
-   |---|---|---|---|---|
-   | `dev-01-clear.png` | SC CAFENEA DEMO SRL | 2026-11-05 | 0123 | 45.50 RON |
-   | `dev-02-clear.jpg` | PAPETĂRIE DEMO ȘI FIICA SRL | 2026-11-07 | 0457 | 104.50 RON |
+   | File               | Supplier                    | Date       | Number | Amount     |
+   | ------------------ | --------------------------- | ---------- | ------ | ---------- |
+   | `dev-01-clear.png` | SC CAFENEA DEMO SRL         | 2026-11-05 | 0123   | 45.50 RON  |
+   | `dev-02-clear.jpg` | PAPETĂRIE DEMO ȘI FIICA SRL | 2026-11-07 | 0457   | 104.50 RON |
 
 4. Open a terminal with the `AC-3` commands from the
    [README](../README.md#ac-3-direct-curl-verification-cookie--csrf--403-self_approval_forbidden).
-5. Rehearse once, then reset the data with `docker compose down -v` and start again. Otherwise the
-   second run shows duplicate warnings from the first.
+5. Rehearse once, then reset the data with `docker compose down -v` and start again with the demo
+   command in step 1. Otherwise the second run shows duplicate warnings from the first.
 
 ## Five-minute flow
 
@@ -47,17 +47,24 @@ in the form, and people make every decision after that. All people, IBANs and re
 
 ### 2:00–2:45 — The coordinator decides (`AC-4`)
 
-1. Switch to **`Demo Coordonator Cluj`**, open **`Notificări`** and then the expense.
+1. Switch to **`Demo Coordonator Cluj`** with **`Rol test`** in the top bar, open **`Notificări`** and then the expense.
 2. The IBAN is masked: `RO00 **** 1234`.
-3. Click **`Verifică duplicatele`**. Warnings inform the coordinator and never block or reject.
-4. Click **`Aprobă decontul`**.
+3. Click **`Verifică duplicatele`**. On fresh data it finds no warnings. A warning would inform the
+   coordinator and never block or reject. `Comparația vizuală a fost incompletă.` is expected here
+   because the seeded sensitive receipt in Cluj (`RESTRICTED_SENSITIVE`) is excluded from visual
+   comparison.
+4. In **`Listă de verificare`**, `CUI beneficiar ROSPIN (45667935)` shows **`Avertizare`**. The
+   second receipt was issued to another, fictional tax ID (`9999990014`) and the application noticed.
+   The warning does not block approval; the coordinator decides.
+5. Click **`Aprobă decontul`**.
 
 ### 2:45–3:45 — Finance verifies and pays (`AC-2`)
 
-1. Switch to **`Demo Financiar Cluj`** and open the same expense. Finance sees the full fictional IBAN.
-2. Click **`Marchează verificat`**, then **`Generează PDF PRE_PAYMENT`** and show the numbered PDF
-   (`Asociația Romanian Space Initiative · CIF/CUI 45667935`, 3-column signature block, full IBAN
-   only for Finance).
+1. Switch to **`Demo Financiar Cluj`** (using **`Rol test`** keeps you on the same expense; otherwise
+   open it from **`Financiar`**). Finance sees the full fictional IBAN.
+2. Click **`Marchează verificat`**, then **`Generează PDF PRE_PAYMENT`** and open **`Descarcă PDF complet (FINANCIAR)`**
+   to show the numbered PDF (`Asociația Romanian Space Initiative · CIF/CUI 45667935`, 3-column
+   signature block, full IBAN only for Finance).
 3. Click **`Înregistrează plata`** and **`Confirmă PAID`**. The payment itself happens outside the
    application (Finance can also click **`Generează PDF FINAL`** for `v2` under the same document
    number).
@@ -78,12 +85,13 @@ in the form, and people make every decision after that. All people, IBANs and re
 
 ## If something goes wrong
 
-| Problem | What to do |
-|---|---|
-| Reading takes too long or fails | Click **`Sari / completează manual`** and type the values from the table above |
-| A field is wrong | Correct it. Manual edits are kept, and this is a good moment to show human control |
-| Duplicate warning on a first upload | Data from a rehearsal is still there. Explain the warning and continue |
-| No upload reading, XLSX or notifications | The G0 profile is running. Restart with the command above |
+| Problem                                                          | What to do                                                                         |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Reading takes too long or fails                                  | Click **`Sari / completează manual`** and type the values from the table above     |
+| A field is wrong                                                 | Correct it. Manual edits are kept, and this is a good moment to show human control |
+| `CUI-ul beneficiarului lipsește` after reading the first receipt | Expected. That receipt has no buyer tax ID. Continue                               |
+| Duplicate warning on a first upload                              | Data from a rehearsal is still there. Explain the warning and continue             |
+| No upload reading, XLSX or notifications                         | The G0 profile is running. Restart with the command above                          |
 
 ---
 
