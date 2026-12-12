@@ -6,19 +6,29 @@ export {
   type ExpenseWithDetails,
 } from './expense.service';
 export { jsonError, jsonOk, readJsonBody } from './http';
-export { formatMinorToRon, parseMoneyToMinor, previewTotalMinor } from './money';
+export {
+  convertForeignMinorToRonMinor,
+  formatMinorToRon,
+  parseMoneyToMinor,
+  previewTotalMinor,
+} from './money';
 export {
   AddLineInputSchema,
+  ExpenseRevisionSnapshotWithCurrencySchema,
   ListExpensesQuerySchema,
   PatchLineInputSchema,
+  VerifyLineCurrencyInputSchema,
   VersionQuerySchema,
   parseAddLineInput,
   parseListExpensesQuery,
   parsePatchLineInput,
+  parseVerifyLineCurrencyInput,
   parseVersionQuery,
   type AddLineInput,
+  type ExpenseRevisionSnapshotWithCurrency,
   type ListExpensesQuery,
   type PatchLineInput,
+  type VerifyLineCurrencyInput,
 } from './schemas';
 export {
   buildSubmitSnapshot,

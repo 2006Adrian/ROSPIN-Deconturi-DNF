@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canAutoExtractAttachment,
+  getAttachmentAutoRedactionDisplay,
+  getAttachmentSafeDownloadForVolunteer,
+  mergeOcrSuggestionsRespectingUserEdits,
   receiptReviewMessages,
   reviewableAttachments,
+  snapshotReceiptDraft,
   toReceiptDraft,
 } from '@/lib/client/receipt-review';
 import type { EditableLineDraft } from '@/lib/client/iban-client';
@@ -26,8 +31,24 @@ function makeAttachment(overrides: Partial<ClientAttachmentDto> = {}): ClientAtt
   };
 }
 
+const SAMPLE_EXTRACTION: ReceiptExtractionV2 = {
+  supplier: 'Papetărie Demo SRL',
+  documentDate: '2026-12-10',
+  documentType: 'FISCAL_RECEIPT',
+  documentNumber: 'BF-2026-0042',
+  amountMinor: 4550,
+  beneficiaryCui: '45667935',
+  warnings: ['DATE_LOW_CONFIDENCE'],
+  evidence: {
+    supplier: [{ page: 1, snippet: 'PAPETARIE DEMO SRL', confidence: 'HIGH', ruleId: 'test-sup' }],
+    amountMinor: [{ page: 1, snippet: 'TOTAL 45,50 LEI', confidence: 'HIGH', ruleId: 'test-amt' }],
+  },
+  engineVersion: 'e1',
+  parserVersion: 'p1',
+};
+
 describe('G1-06 Receipt Review helpers & RO/EN i18n parity (#23)', () => {
-  it('filters reviewable attachments strictly by E01 sensitivity and PDF extraction flag', () => {
+  it('filters reviewable attachments strictly by E01 sensitivity, auto-redaction failure, and PDF extraction flag', () => {
     const attachments: ClientAttachmentDto[] = [
       makeAttachment({ id: 'std-png', mimeType: 'image/png', sensitivityStatus: 'STANDARD' }),
       makeAttachment({ id: 'std-pdf', mimeType: 'application/pdf', sensitivityStatus: 'STANDARD' }),
@@ -41,7 +62,17 @@ describe('G1-06 Receipt Review helpers & RO/EN i18n parity (#23)', () => {
         id: 'restricted-with-redaction',
         mimeType: 'image/png',
         sensitivityStatus: 'RESTRICTED_SENSITIVE',
+        classificationSource: 'AUTO_OCR_REDACTION',
+        autoRedactionStatus: 'REDACTED',
+        autoRedactionDetectedKinds: ['IBAN'],
         hasVerifiedRedaction: true,
+      }),
+      makeAttachment({
+        id: 'failed-auto-redaction',
+        mimeType: 'image/png',
+        sensitivityStatus: 'STANDARD',
+        autoRedactionStatus: 'FAILED',
+        hasVerifiedRedaction: false,
       }),
       makeAttachment({
         id: 'unclassified',
@@ -60,6 +91,23 @@ describe('G1-06 Receipt Review helpers & RO/EN i18n parity (#23)', () => {
       'std-pdf',
       'restricted-with-redaction',
     ]);
+  });
+
+  it('decides auto-extract eligibility strictly from feature flags and E01 readiness', () => {
+    const stdPng = makeAttachment({ id: 'a1', mimeType: 'image/png' });
+    const stdPdf = makeAttachment({ id: 'a2', mimeType: 'application/pdf' });
+    const failedAuto = makeAttachment({
+      id: 'a3',
+      mimeType: 'image/png',
+      autoRedactionStatus: 'FAILED',
+      hasVerifiedRedaction: false,
+    });
+
+    expect(canAutoExtractAttachment(stdPng, { ocr: false, pdf: true })).toBe(false);
+    expect(canAutoExtractAttachment(stdPng, { ocr: true, pdf: false })).toBe(true);
+    expect(canAutoExtractAttachment(stdPdf, { ocr: true, pdf: false })).toBe(false);
+    expect(canAutoExtractAttachment(stdPdf, { ocr: true, pdf: true })).toBe(true);
+    expect(canAutoExtractAttachment(failedAuto, { ocr: true, pdf: true })).toBe(false);
   });
 
   it('applies non-null OCR suggestions to a line draft without clobbering existing fields on null', () => {
@@ -91,6 +139,86 @@ describe('G1-06 Receipt Review helpers & RO/EN i18n parity (#23)', () => {
       documentType: 'FISCAL_RECEIPT',
       documentNumber: 'FAC-1',
       amountInput: '45.50',
+    });
+  });
+
+  it('preserves manually edited fields when a late OCR response arrives (stale-result guard)', () => {
+    const baseline = snapshotReceiptDraft({
+      localKey: 'k1',
+      persistedId: 'line-1',
+      date: '',
+      supplier: '',
+      documentType: 'FISCAL_RECEIPT',
+      documentNumber: '',
+      amountInput: '',
+    });
+
+    // Volunteer typed supplier and amount while OCR was running in the background
+    const current = {
+      ...baseline,
+      supplier: 'Librărie Manuală SRL',
+      amountInput: '99.90',
+    };
+
+    const merged = mergeOcrSuggestionsRespectingUserEdits(SAMPLE_EXTRACTION, current, baseline);
+
+    expect(merged.patch).toEqual({
+      date: '2026-12-10',
+      documentType: 'FISCAL_RECEIPT',
+      documentNumber: 'BF-2026-0042',
+    });
+    expect(merged.appliedFields).toEqual(['date', 'documentType', 'documentNumber']);
+    expect(merged.preservedUserFields).toEqual(['supplier', 'amountInput']);
+  });
+
+  it('derives accurate auto-redaction display states and E01-safe volunteer download URLs', () => {
+    const autoRedacted = makeAttachment({
+      id: 'att-auto',
+      sensitivityStatus: 'RESTRICTED_SENSITIVE',
+      classificationSource: 'AUTO_OCR_REDACTION',
+      hasVerifiedRedaction: true,
+      autoRedactionStatus: 'REDACTED',
+      autoRedactionDetectedKinds: ['IBAN', 'CNP', 'IBAN'],
+    });
+    expect(getAttachmentAutoRedactionDisplay(autoRedacted)).toEqual({
+      kind: 'AUTO_REDACTED',
+      detectedKinds: ['IBAN', 'CNP'],
+      readyForCoordinator: true,
+    });
+    expect(getAttachmentSafeDownloadForVolunteer(autoRedacted)).toEqual({
+      href: '/api/attachments/att-1?variant=redacted',
+      isRedactedCopy: true,
+    });
+
+    const failedAuto = makeAttachment({
+      id: 'att-fail',
+      sensitivityStatus: 'RESTRICTED_SENSITIVE',
+      hasVerifiedRedaction: false,
+      autoRedactionStatus: 'FAILED',
+      autoRedactionDetectedKinds: ['CNP'],
+    });
+    expect(getAttachmentAutoRedactionDisplay(failedAuto)).toEqual({
+      kind: 'AUTO_REDACTION_FAILED',
+      detectedKinds: ['CNP'],
+      readyForCoordinator: false,
+    });
+    expect(getAttachmentSafeDownloadForVolunteer(failedAuto)).toBeNull();
+
+    const unclassified = makeAttachment({
+      id: 'att-unclass',
+      sensitivityStatus: 'UNCLASSIFIED',
+      hasVerifiedRedaction: false,
+    });
+    expect(getAttachmentSafeDownloadForVolunteer(unclassified)).toBeNull();
+
+    const standard = makeAttachment({
+      id: 'att-std',
+      sensitivityStatus: 'STANDARD',
+      downloadUrl: '/api/attachments/att-std',
+    });
+    expect(getAttachmentSafeDownloadForVolunteer(standard)).toEqual({
+      href: '/api/attachments/att-std',
+      isRedactedCopy: false,
     });
   });
 

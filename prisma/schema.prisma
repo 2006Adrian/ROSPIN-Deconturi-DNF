@@ -62,9 +62,9 @@ model User {
   pointTransactions     PointTransaction[]
   expenses              Expense[]                 @relation("ExpenseAuthor")
   classifiedAttachments Attachment[]              @relation("AttachmentClassifier")
-  verifiedRedactions             Attachment[]              @relation("AttachmentRedactionVerifier")
-  verifiedExchangeRates          ExpenseLine[]             @relation("ExpenseLineExchangeRateVerifier")
-  generatedDocuments             ExpenseDocumentRevision[] @relation("DocumentGenerator")
+  verifiedRedactions    Attachment[]              @relation("AttachmentRedactionVerifier")
+  verifiedExchangeRates ExpenseLine[]             @relation("ExpenseLineExchangeRateVerifier")
+  generatedDocuments    ExpenseDocumentRevision[] @relation("DocumentGenerator")
   // G1 back-relations (#18) — virtual, no column is added to the common User table
   advances              Advance[]                 @relation("AdvanceAuthor")
   budgetEntries         BudgetEntry[]             @relation("BudgetEntryActor")
@@ -311,19 +311,19 @@ model ExpenseLine {
 }
 
 model Attachment {
-  id                    String                         @id @default(cuid())
-  expenseLineId         String
-  storageKey            String                         @unique
-  originalName          String
-  mimeType              String
-  sizeBytes             Int
-  sha256                String?
+  id                         String                         @id @default(cuid())
+  expenseLineId              String
+  storageKey                 String                         @unique
+  originalName               String
+  mimeType                   String
+  sizeBytes                  Int
+  sha256                     String?
   // [DECISION] E01 sensitivity classification fields
-  sensitivityStatus     AttachmentSensitivityStatus    @default(UNCLASSIFIED)
-  classificationSource  AttachmentClassificationSource @default(UPLOADER_ATTESTATION)
-  classifiedById        String?
-  classifiedAt          DateTime?
-  redactedStorageKey    String?                        @unique
+  sensitivityStatus          AttachmentSensitivityStatus    @default(UNCLASSIFIED)
+  classificationSource       AttachmentClassificationSource @default(UPLOADER_ATTESTATION)
+  classifiedById             String?
+  classifiedAt               DateTime?
+  redactedStorageKey         String?                        @unique
   redactedSha256             String?
   redactionVerifiedById      String?
   redactionVerifiedAt        DateTime?

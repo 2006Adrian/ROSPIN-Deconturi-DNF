@@ -235,6 +235,14 @@ export interface VolunteerMessages {
     readonly chooseFileFirst: string;
     readonly mutuallyExclusiveError: string;
     readonly selectedFileLabel: string;
+    readonly downloadRedactedLink: string;
+    readonly restrictedPreviewBlocked: string;
+    readonly autoRedactedBadge: string;
+    readonly autoRedactedHint: string;
+    readonly autoRedactionFailedBadge: string;
+    readonly autoRedactionFailedHint: string;
+    readonly financeRedactedBadge: string;
+    readonly autoOcrUploadHint: string;
   };
   readonly errors: Record<ErrorCode, string> & {
     readonly NETWORK_ERROR: string;

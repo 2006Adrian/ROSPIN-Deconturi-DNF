@@ -52,8 +52,11 @@ ALTER TABLE "ExpenseLine" ADD CONSTRAINT "ExpenseLine_foreign_currency_coherent"
     AND "originalCurrency" ~ '^[A-Z]{3}$'
     AND "originalAmountMinor" IS NOT NULL
     AND "originalAmountMinor" > 0
+    AND "originalAmountMinor" <= 1000000000
     AND "exchangeRateMicros" IS NOT NULL
     AND "exchangeRateMicros" > 0
+    AND "exchangeRateMicros" <= 1000000000
+    AND (("originalAmountMinor"::bigint * "exchangeRateMicros"::bigint + 500000) / 1000000) BETWEEN 1 AND 1000000000
     AND "exchangeRateDate" IS NOT NULL
     AND "exchangeRateSource" IS NOT NULL
     AND length(btrim("exchangeRateSource")) > 0
@@ -71,16 +74,21 @@ ALTER TABLE "Attachment"
   ADD COLUMN "autoRedactionStatus" "AttachmentAutoRedactionStatus" NOT NULL DEFAULT 'NONE',
   ADD COLUMN "autoRedactionDetectedKinds" JSONB;
 
--- Defence in depth: category codes ONLY (e.g. ["IBAN", "CNP"]); reject raw IBAN or 13-digit CNP strings
+-- Strict allowlist: deduplicated category codes ONLY ("IBAN", "CNP"), rejecting raw IBAN/CNP values
+-- in any format, arbitrary strings, non-string JSON elements, and duplicates.
 ALTER TABLE "Attachment" ADD CONSTRAINT "Attachment_autoRedactionDetectedKinds_safe" CHECK (
   "autoRedactionDetectedKinds" IS NULL
   OR (
     jsonb_typeof("autoRedactionDetectedKinds") = 'array'
-    AND jsonb_array_length("autoRedactionDetectedKinds") <= 10
-    AND octet_length("autoRedactionDetectedKinds"::text) <= 256
-    AND regexp_replace("autoRedactionDetectedKinds"::text, '\\[nrtbf]', ' ', 'g')
-      !~* '\m[A-Z]{2}[0-9]{2}[ -]?[A-Z0-9]{4}[ -]?[A-Z0-9]{4}[ -]?[A-Z0-9]{4,22}\M'
-    AND "autoRedactionDetectedKinds"::text !~ '[0-9]{13}'
+    AND jsonb_array_length("autoRedactionDetectedKinds") <= 2
+    AND NOT jsonb_path_exists(
+      "autoRedactionDetectedKinds",
+      'strict $[*] ? (!(@.type() == "string" && (@ == "IBAN" || @ == "CNP")))'
+    )
+    AND (
+      jsonb_array_length("autoRedactionDetectedKinds") < 2
+      OR "autoRedactionDetectedKinds"->0 <> "autoRedactionDetectedKinds"->1
+    )
   )
 );
 

@@ -36,6 +36,7 @@ COPY --from=builder /app/src/modules/ocr/worker ./src/modules/ocr/worker
 COPY --from=builder /app/src/modules/ocr/assets ./src/modules/ocr/assets
 COPY --from=builder /app/assets ./assets
 COPY --from=builder /app/scripts/smoke-pdf-fonts.mjs ./scripts/smoke-pdf-fonts.mjs
+COPY --from=builder /app/scripts/smoke-ocr-docker.mjs ./scripts/smoke-ocr-docker.mjs
 COPY --from=builder /app/scripts/backup-reconcile-storage.ts ./scripts/backup-reconcile-storage.ts
 COPY --from=builder /app/src/infrastructure/storage/local-disk-storage.provider.ts ./src/infrastructure/storage/local-disk-storage.provider.ts
 COPY --from=builder /app/docker-entrypoint.sh ./docker-entrypoint.sh
