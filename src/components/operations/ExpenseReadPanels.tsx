@@ -133,6 +133,7 @@ type QueueResult = Paginated & {
 export function StaffQueueSearch({ locale }: { readonly locale: SupportedLocale }) {
   const t = operationsMessages(locale);
   const { statuses } = getVolunteerMessages(locale);
+  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('createdAt');
@@ -144,10 +145,15 @@ export function StaffQueueSearch({ locale }: { readonly locale: SupportedLocale 
     direction: 'desc',
   });
   if (search) params.set('q', search);
-  const { result, retry } = useOperationsRead<QueueResult>(`/api/expenses?${params}`);
+  const { result, retry } = useOperationsRead<QueueResult>(open ? `/api/expenses?${params}` : null);
 
   return (
-    <details className="rospin-card">
+    <details
+      className="rospin-card"
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+      }}
+    >
       <summary>{t.queue}</summary>
       <div className={styles.stack}>
         <form

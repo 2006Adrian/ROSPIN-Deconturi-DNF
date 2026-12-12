@@ -8,6 +8,8 @@ import { isSupportedLocale } from '@/lib/client/volunteer-i18n';
 import { getFeatureFlags } from '@/shared/contracts/feature-flags';
 import { OperationsSettings } from '@/components/operations/OperationsSettings';
 
+export const dynamic = 'force-dynamic';
+
 const MESSAGE_CATALOGS = {
   ro: roCatalog,
   en: enCatalog,
