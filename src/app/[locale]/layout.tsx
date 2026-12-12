@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { NextIntlClientProvider } from 'next-intl';
+import { LocaleProvider } from '@/components/shared/LocaleProvider';
 import type { ReactNode } from 'react';
 import enCatalog from '../../../messages/en.json';
 import roCatalog from '../../../messages/ro.json';
@@ -39,10 +39,10 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
   const messages = MESSAGE_CATALOGS[locale];
 
   return (
-    <NextIntlClientProvider locale={locale} messages={messages} timeZone="Europe/Bucharest">
+    <LocaleProvider locale={locale} messages={messages} timeZone="Europe/Bucharest">
       <div lang={locale} data-active-locale={locale}>
         {children}
       </div>
-    </NextIntlClientProvider>
+    </LocaleProvider>
   );
 }
