@@ -35,15 +35,18 @@ export function extractPageText(page) {
   if (count <= 0) return null;
   if (count > MAX_CHARS_PER_PAGE) throw new EngineError('DOCUMENT_TOO_COMPLEX');
 
-  const rotation = module._FPDFPage_GetRotation(pageIdx);
+  const rawRotation = module._FPDFPage_GetRotation(pageIdx);
+  const rotation = rawRotation >= 0 && rawRotation <= 3 ? rawRotation : 0;
   const { originalWidth: width, originalHeight: height } = page.getOriginalSize();
+  if (!(width > 0 && height > 0)) throw new EngineError('CORRUPT_FILE');
   // Character boxes ignore the page's /Rotate; undo it so that rows are horizontal.
   const toVisual = {
     0: (x, y) => [x, height - y],
     1: (x, y) => [y, x],
     2: (x, y) => [width - x, y],
-    3: (x, y) => [width - y, height - x],
+    3: (x, y) => [height - y, width - x],
   }[rotation];
+  const visualWidth = rotation === 1 || rotation === 3 ? height : width;
 
   const pointer = module.wasmExports.malloc(32);
   const words = [];
@@ -96,7 +99,7 @@ export function extractPageText(page) {
   }
 
   if (readable < MIN_TEXT_CHARS || unreadable > readable * 0.1) return null;
-  return wordsToLines(words, width);
+  return wordsToLines(words, visualWidth);
 }
 
 /** Renders a page in grayscale at up to `targetDpi`, never above the pixel budget. */

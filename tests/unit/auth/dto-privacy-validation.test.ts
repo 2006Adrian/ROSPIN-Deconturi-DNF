@@ -617,6 +617,10 @@ describe('G0-02 Partial DRAFT vs Server-Authoritative Submit Snapshot (E09) & IB
       'Trimite banii în DE89 3704 0044 0532 0130 00 vă rog',
       'IBAN greșit RO99-ABCD-1234-5678-9012-3456 în motiv',
       'Cont demo RO00TEST0000000000001234 inclus accidental',
+      'Cont demo RO 00TEST0000000000001234 inclus accidental',
+      'Cont demo IBANRO00TEST0000000000001234 inclus accidental',
+      'Cont demo RO00.TEST.0000.0000.0000.1234 inclus accidental',
+      'Cont demo RO00  TEST\u00a00000\n0000 0000 1234 inclus accidental',
     ];
 
     for (const reason of positiveCases) {

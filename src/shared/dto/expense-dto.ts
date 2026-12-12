@@ -18,6 +18,7 @@ import { resolveVolunteerBranches } from '@/modules/auth/branch-scope';
 import { canViewFullIban } from '@/modules/auth/rbac';
 import type { AuthenticatedViewer, ViewerRoleGrant } from '@/modules/auth/types';
 import { hasVerifiedRedactedCopy } from '@/shared/privacy/attachment-e01';
+import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
 import { maskIban } from '@/shared/privacy/iban-mask';
 
 export interface AttachmentSource {
@@ -135,7 +136,9 @@ function toAttachmentDto(att: AttachmentSource): AttachmentDto {
   return {
     id: att.id,
     expenseLineId: att.expenseLineId,
-    originalName: att.originalName,
+    originalName: detectForbiddenIbanInText(att.originalName).detected
+      ? 'attachment'
+      : att.originalName,
     mimeType: att.mimeType,
     sizeBytes: att.sizeBytes,
     sensitivityStatus: att.sensitivityStatus,
@@ -185,7 +188,10 @@ export function toExpenseDto(expense: ExpenseSource, viewer: AuthenticatedViewer
     totalMinor: expense.totalMinor,
     version: expense.version,
     expenseContentVersion: expense.expenseContentVersion,
-    rejectionReason: expense.rejectionReason,
+    rejectionReason:
+      expense.rejectionReason && detectForbiddenIbanInText(expense.rejectionReason).detected
+        ? '•••'
+        : expense.rejectionReason,
     submittedAt: expense.submittedAt ? expense.submittedAt.toISOString() : null,
     approvedAt: expense.approvedAt ? expense.approvedAt.toISOString() : null,
     verifiedAt: expense.verifiedAt ? expense.verifiedAt.toISOString() : null,

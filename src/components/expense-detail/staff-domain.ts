@@ -205,9 +205,7 @@ export function getAttachmentUiAccess(
       mode: attachment.sensitivityStatus === 'STANDARD' ? 'ORIGINAL_STANDARD' : 'ORIGINAL_FINANCE',
       downloadUrl: attachment.downloadUrl,
       canFinanceMarkRestricted: attachment.sensitivityStatus !== 'RESTRICTED_SENSITIVE',
-      canFinanceUploadRedacted:
-        attachment.sensitivityStatus === 'RESTRICTED_SENSITIVE' ||
-        attachment.sensitivityStatus === 'UNCLASSIFIED',
+      canFinanceUploadRedacted: attachment.sensitivityStatus === 'RESTRICTED_SENSITIVE',
     };
   }
 
@@ -268,8 +266,14 @@ export function buildCsvExportUrl(params: {
 }
 
 export function getDefaultExportMonth(now: Date = new Date()): string {
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Bucharest',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(now);
+  const year = parts.find((p) => p.type === 'year')?.value ?? String(now.getUTCFullYear());
+  const month =
+    parts.find((p) => p.type === 'month')?.value ?? String(now.getUTCMonth() + 1).padStart(2, '0');
   return `${year}-${month}`;
 }
 

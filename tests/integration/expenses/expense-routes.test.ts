@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   AttachmentClassificationSource,
   AttachmentSensitivityStatus,
@@ -19,9 +22,10 @@ import {
   PATCH as patchLine,
 } from '@/app/api/expenses/[id]/lines/[lineId]/route';
 import { GET as listExpenses, POST as createExpense } from '@/app/api/expenses/route';
+import { LocalDiskStorageProvider } from '@/infrastructure/storage/local-disk-storage.provider';
 import { loadViewerById } from '@/modules/auth/session';
 import { ExpenseService } from '@/modules/expenses/expense.service';
-import { ERROR_CODES } from '@/shared/contracts/errors';
+import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
 import type { StorageProvider } from '@/shared/contracts/storage';
 import type { ExpenseDto } from '@/shared/dto/expense-dto';
 import { SEED_IDS, runSeed } from '../../../prisma/seed';
@@ -444,24 +448,100 @@ describePg('G0-03 Expense & ExpenseLine CRUD Integration (real PostgreSQL)', () 
     createdExpenseIds.push(draftWithAttachment.id);
 
     // Without StorageProvider -> 409 CONFLICT (EXPENSE_HAS_ATTACHMENTS), draft preserved
-    const blockedDelRes = await deleteExpense(
-      new Request(`http://localhost:3000/api/expenses/${draftWithAttachment.id}?version=1`, {
-        method: 'DELETE',
-        headers: volCluj.jsonHeaders(),
-      }),
-      { params: Promise.resolve({ id: draftWithAttachment.id }) }
-    );
-    expect(blockedDelRes.status).toBe(409);
-    const blockedBody = (await blockedDelRes.json()) as {
-      error: { code: string; details?: { reason?: string } };
-    };
-    expect(blockedBody.error.code).toBe(ERROR_CODES.CONFLICT);
-    expect(blockedBody.error.details?.reason).toBe('EXPENSE_HAS_ATTACHMENTS');
+    const volViewer = await loadViewerById(SEED_IDS.users.voluntarCluj, client);
+    const serviceWithoutStorage = new ExpenseService({ db: client });
+    try {
+      await serviceWithoutStorage.remove(volViewer!, draftWithAttachment.id, 1);
+      throw new Error('Expected EXPENSE_HAS_ATTACHMENTS conflict');
+    } catch (err) {
+      expect(err).toBeInstanceOf(AppError);
+      const appErr = err as AppError;
+      expect(appErr.status).toBe(409);
+      expect(appErr.code).toBe(ERROR_CODES.CONFLICT);
+      expect((appErr.details as { reason?: string } | undefined)?.reason).toBe(
+        'EXPENSE_HAS_ATTACHMENTS'
+      );
+    }
     expect(
       await client.expense.findUnique({ where: { id: draftWithAttachment.id } })
     ).not.toBeNull();
 
-    // With StorageProvider injected -> atomic DB delete + post-commit cleanup of both original & redacted keys
+    // Wired route DELETE /api/expenses/:id uses localDiskStorageProvider -> atomic DB delete + disk cleanup
+    const tempStorageDir = mkdtempSync(join(tmpdir(), 'rospin-exp-del-'));
+    const prevStorageEnv = process.env.ATTACHMENTS_STORAGE_DIR;
+    process.env.ATTACHMENTS_STORAGE_DIR = tempStorageDir;
+    try {
+      const diskProvider = new LocalDiskStorageProvider({ baseDir: tempStorageDir });
+      const stagedOrig = await diskProvider.stage(Buffer.from('orig-bytes'), 'image/png');
+      await diskProvider.finalize(stagedOrig.storageKey);
+      const stagedRed = await diskProvider.stage(Buffer.from('red-bytes'), 'image/png');
+      await diskProvider.finalize(stagedRed.storageKey);
+
+      await client.attachment.updateMany({
+        where: { expenseLine: { expenseId: draftWithAttachment.id } },
+        data: {
+          storageKey: stagedOrig.storageKey,
+          redactedStorageKey: stagedRed.storageKey,
+        },
+      });
+
+      const delWithAttRes = await deleteExpense(
+        new Request(`http://localhost:3000/api/expenses/${draftWithAttachment.id}?version=1`, {
+          method: 'DELETE',
+          headers: volCluj.jsonHeaders(),
+        }),
+        { params: Promise.resolve({ id: draftWithAttachment.id }) }
+      );
+      expect(delWithAttRes.status).toBe(200);
+      expect(await client.expense.findUnique({ where: { id: draftWithAttachment.id } })).toBeNull();
+      expect(await diskProvider.exists(stagedOrig.storageKey)).toBe(false);
+      expect(await diskProvider.exists(stagedRed.storageKey)).toBe(false);
+    } finally {
+      if (prevStorageEnv === undefined) {
+        delete process.env.ATTACHMENTS_STORAGE_DIR;
+      } else {
+        process.env.ATTACHMENTS_STORAGE_DIR = prevStorageEnv;
+      }
+      rmSync(tempStorageDir, { recursive: true, force: true });
+    }
+
+    // With custom StorageProvider injected -> atomic DB delete + post-commit cleanup of both original & redacted keys
+    const draftWithAttachment2 = await client.expense.create({
+      data: {
+        authorId: SEED_IDS.users.voluntarCluj,
+        project: 'ROSDC',
+        branch: Branch.CLUJ_NAPOCA,
+        status: ExpenseStatus.DRAFT,
+        iban: TEST_IBAN_1,
+        totalMinor: 4550,
+        version: 1,
+        expenseContentVersion: 1,
+        lines: {
+          create: [
+            {
+              date: new Date(Date.UTC(2026, 11, 10)),
+              supplier: 'Papetărie Demo SRL',
+              documentType: DocumentType.FISCAL_RECEIPT,
+              documentNumber: 'BF-ATT-DEL-2',
+              amountMinor: 4550,
+              attachments: {
+                create: {
+                  storageKey: origKey,
+                  redactedStorageKey: redactedKey,
+                  originalName: 'bon-orphan-guard-2.png',
+                  mimeType: 'image/png',
+                  sizeBytes: 1024,
+                  sensitivityStatus: AttachmentSensitivityStatus.STANDARD,
+                  classificationSource: AttachmentClassificationSource.UPLOADER_ATTESTATION,
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+    createdExpenseIds.push(draftWithAttachment2.id);
+
     const deletedKeys: string[] = [];
     const fakeStorage: StorageProvider = {
       async stage() {
@@ -481,11 +561,10 @@ describePg('G0-03 Expense & ExpenseLine CRUD Integration (real PostgreSQL)', () 
         return [];
       },
     };
-    const volViewer = await loadViewerById(SEED_IDS.users.voluntarCluj, client);
     const serviceWithStorage = new ExpenseService({ db: client, storage: fakeStorage });
-    await serviceWithStorage.remove(volViewer!, draftWithAttachment.id, 1);
+    await serviceWithStorage.remove(volViewer!, draftWithAttachment2.id, 1);
 
-    expect(await client.expense.findUnique({ where: { id: draftWithAttachment.id } })).toBeNull();
+    expect(await client.expense.findUnique({ where: { id: draftWithAttachment2.id } })).toBeNull();
     expect(deletedKeys.sort()).toEqual([origKey, redactedKey].sort());
   });
 

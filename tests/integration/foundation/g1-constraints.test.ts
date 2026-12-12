@@ -254,9 +254,10 @@ describePg('G1-01 PostgreSQL integrity constraints (E02, E03, E14)', () => {
       await expect(client.budgetEntry.create({ data: entry })).rejects.toMatchObject({
         code: 'P2002',
       });
-      await expect(
-        client.projectBudget.delete({ where: { id: budget.id } })
-      ).rejects.toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+      await expect(client.projectBudget.delete({ where: { id: budget.id } })).rejects.toThrow(
+        /BudgetEntry_budgetId_fkey|Foreign key constraint|restrict/i
+      );
+      expect(await client.projectBudget.count({ where: { id: budget.id } })).toBe(1);
     });
   });
 

@@ -35,11 +35,17 @@ export function mapG1ConstraintError(err: unknown): unknown {
     );
   }
 
+  const target = err instanceof Prisma.PrismaClientKnownRequestError ? err.meta?.target : undefined;
+  const isPrimaryKeyTarget =
+    (Array.isArray(target) && target.length === 1 && target[0] === 'id') ||
+    target === 'AdvanceSettlement_pkey';
+
   const isActiveLinkConflict =
     ACTIVE_LINK_INDEXES.some((name) => err.message.includes(name)) ||
     (err instanceof Prisma.PrismaClientKnownRequestError &&
       err.code === 'P2002' &&
-      err.meta?.modelName === 'AdvanceSettlement');
+      err.meta?.modelName === 'AdvanceSettlement' &&
+      !isPrimaryKeyTarget);
   if (isActiveLinkConflict) {
     return new AppError(
       409,

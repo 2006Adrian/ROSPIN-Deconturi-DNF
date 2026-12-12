@@ -7,7 +7,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import type { PageHashes } from '@/shared/contracts/duplicates';
 import type { StorageProvider } from '@/shared/contracts/storage';
 import { PageHashesSchema } from '@/shared/validation/g1-schemas';
@@ -52,7 +52,9 @@ export class PageHashStore {
     const result = new Map<string, PageHashes>();
     if (this.algorithmVersion === null || attachments.length === 0) return result;
 
-    const contentHashes = new Map(attachments.map((a) => [a.id, a.sha256]));
+    const contentHashes = new Map(
+      attachments.map((a) => [a.id, a.sha256 ? a.sha256.toLowerCase() : null])
+    );
     const rows = await client.attachmentPerceptualHash.findMany({
       where: {
         attachmentId: { in: [...contentHashes.keys()] },
@@ -82,11 +84,12 @@ export class PageHashStore {
     let decodes = 0;
     for (const attachment of attachments) {
       if (decodes >= MAX_DECODES_PER_REQUEST) break;
-      if (attachment.sha256 === null || result.has(attachment.id)) continue;
+      const expectedHash = attachment.sha256?.toLowerCase() ?? null;
+      if (expectedHash === null || result.has(attachment.id)) continue;
 
       const file = await this.storage.read(attachment.storageKey).catch(() => null);
       // A missing or altered file has nothing trustworthy to hash.
-      if (file === null || sha256Hex(file) !== attachment.sha256) continue;
+      if (file === null || sha256Hex(file) !== expectedHash) continue;
 
       decodes += 1;
       let pageHashes: PageHashes;
@@ -101,7 +104,7 @@ export class PageHashStore {
       result.set(attachment.id, pageHashes);
       created.push({
         attachmentId: attachment.id,
-        contentHash: attachment.sha256,
+        contentHash: expectedHash,
         algorithmVersion: this.algorithmVersion,
         pageHashes: PageHashesSchema.parse(pageHashes) as Prisma.InputJsonValue,
       });
@@ -117,10 +120,29 @@ export class PageHashStore {
       select: { id: true },
     });
     const ids = new Set(existing.map((row) => row.id));
-    await this.db.attachmentPerceptualHash.createMany({
-      data: rows.filter((row) => ids.has(row.attachmentId)),
-      skipDuplicates: true,
-    });
+    const surviving = rows.filter((row) => ids.has(row.attachmentId));
+    if (surviving.length === 0) return;
+    try {
+      await this.db.attachmentPerceptualHash.createMany({
+        data: surviving,
+        skipDuplicates: true,
+      });
+    } catch (err) {
+      if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2003') {
+        throw err;
+      }
+      // Concurrent delete between findMany and createMany: persist each still-existing row safely.
+      for (const row of surviving) {
+        await this.db.attachmentPerceptualHash
+          .createMany({ data: [row], skipDuplicates: true })
+          .catch((inner: unknown) => {
+            if (inner instanceof Prisma.PrismaClientKnownRequestError && inner.code === 'P2003') {
+              return;
+            }
+            throw inner;
+          });
+      }
+    }
   }
 }
 

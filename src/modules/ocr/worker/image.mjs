@@ -21,7 +21,13 @@ export function readImageSize(bytes, mimeType) {
       return { height: view.getUint16(offset + 5), width: view.getUint16(offset + 7) };
     }
     if (marker === 0xd9 || marker === 0xda) break;
-    offset += 2 + view.getUint16(offset + 2);
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+      offset += 2;
+      continue;
+    }
+    const segmentLength = view.getUint16(offset + 2);
+    if (segmentLength < 2) throw new EngineError('CORRUPT_FILE');
+    offset += 2 + segmentLength;
   }
   throw new EngineError('CORRUPT_FILE');
 }
@@ -32,8 +38,18 @@ export function readJpegOrientation(bytes) {
   let offset = 2;
   try {
     while (view.getUint8(offset) === 0xff && view.getUint8(offset + 1) !== 0xda) {
+      const marker = view.getUint8(offset + 1);
+      if (marker === 0xff) {
+        offset += 1;
+        continue;
+      }
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+        offset += 2;
+        continue;
+      }
       const length = view.getUint16(offset + 2);
-      if (view.getUint8(offset + 1) === 0xe1 && view.getUint32(offset + 4) === 0x45786966) {
+      if (length < 2) return 1;
+      if (marker === 0xe1 && view.getUint32(offset + 4) === 0x45786966) {
         const tiff = offset + 10;
         const little = view.getUint16(tiff) === 0x4949;
         const ifd = tiff + view.getUint32(tiff + 4, little);

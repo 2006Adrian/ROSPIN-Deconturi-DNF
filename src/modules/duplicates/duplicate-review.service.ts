@@ -193,9 +193,10 @@ function isFresh(row: ReviewRow, pair: EvaluatedPair): boolean {
 }
 
 function toExpenseWhere(scope: DuplicateCandidateScope): Prisma.ExpenseWhereInput {
-  const conditions: Prisma.ExpenseWhereInput[] = [{ branch: { in: [...scope.branches] } }];
+  const conditions: Prisma.ExpenseWhereInput[] = [];
+  if (scope.branches.length > 0) conditions.push({ branch: { in: [...scope.branches] } });
   if (scope.ownAuthorId !== null) conditions.push({ authorId: scope.ownAuthorId });
-  return { OR: conditions };
+  return conditions.length === 1 ? conditions[0]! : { OR: conditions };
 }
 
 function notFound(): AppError {
@@ -261,6 +262,14 @@ export class DuplicateReviewService {
       take: MAX_SUBJECT_ATTACHMENTS + 1,
     });
     const subjectAttachments = subjectRows.slice(0, MAX_SUBJECT_ATTACHMENTS);
+    if (subjectAttachments.length === 0) {
+      return {
+        reviews: [],
+        insufficientMetadata: [],
+        truncated: false,
+        visualComparison: this.pageHashes.isAvailable ? 'COMPLETE' : 'UNAVAILABLE',
+      };
+    }
     const subjectIds = subjectAttachments.map((s) => s.id);
 
     const [exact, sameMetadata, recent, current, decided] = await Promise.all([
