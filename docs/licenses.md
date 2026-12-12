@@ -65,11 +65,13 @@ Actual output from `npm run check:licenses` (`550` locked packages inspected, ze
 
 The PDF generator bundles local TrueType fonts so generated „Decont de cheltuieli” PDFs render Romanian diacritics (`ă â î ș ț Ă Â Î Ș Ț`) with **zero runtime CDN or network fetches** (`E12`):
 
-| File | Family & Release | License | SHA-256 |
+| File | Family & Release | License | Committed Git Blob SHA-256 |
 |---|---|---|---|
 | `assets/fonts/NotoSans-Regular.ttf` | Noto Sans Regular (`notofonts/latin-greek-cyrillic` `NotoSans-v2.015`) | `OFL-1.1` (SIL Open Font License 1.1) | `478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823` |
 | `assets/fonts/NotoSans-Bold.ttf` | Noto Sans Bold (`notofonts/latin-greek-cyrillic` `NotoSans-v2.015`) | `OFL-1.1` (SIL Open Font License 1.1) | `1df075a380fc7cb898acf64c1f7b3b4dd780de3caa860178bf929de35817a913` |
-| `assets/fonts/LICENSE` | SIL Open Font License 1.1 full text | `OFL-1.1` | `cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a` |
+| `assets/fonts/LICENSE` | SIL Open Font License 1.1 full text (`OFL.txt`, CRLF in Git) | `OFL-1.1` | `bf51547e7634b219e85d0391a5836850696497e0cef079857978f286b5d9377f` |
+
+> **Line-ending note:** `assets/fonts/LICENSE` is stored in Git with CRLF line endings (4,489 bytes, SHA-256 `bf51547e7634b219e85d0391a5836850696497e0cef079857978f286b5d9377f`); the LF-normalized upstream `OFL.txt` text (4,396 bytes) hashes to `cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a`.
 
 `OFL-1.1` permits bundling and embedding fonts inside MIT-licensed software and generated PDFs provided the font copyright and `LICENSE` file are preserved and the font files are not sold standalone. `scripts/check-licenses.mjs` verifies that `assets/fonts/LICENSE` is present on every CI run.
 

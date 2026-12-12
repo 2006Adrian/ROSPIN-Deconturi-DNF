@@ -1,10 +1,14 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import fontkit from '@pdf-lib/fontkit';
+import { PDFDocument } from 'pdf-lib';
 import { GET as getCsrf } from '@/app/api/csrf/route';
-import { POST as postSession } from '@/app/api/session/route';
+import { DELETE as deleteSession, POST as postSession } from '@/app/api/session/route';
 import { CSRF_HEADER_NAME } from '@/modules/auth/csrf';
 
 const RECEIPTS_DIR = resolve(process.cwd(), 'tests', 'fixtures', 'receipts');
+const BUNDLED_FONT_PATH = resolve(process.cwd(), 'assets', 'fonts', 'NotoSans-Regular.ttf');
 
 /**
  * Strictly synthetic QA test IBANs containing the mandatory `TEST` bank marker (V1 §4.3).
@@ -16,10 +20,46 @@ export const QA_MASKED_IBAN_AC1 = 'RO99 **** 9999';
 export const QA_SYNTHETIC_IBAN_SWEEP = 'RO88TEST0000000000008842';
 export const QA_MASKED_IBAN_SWEEP = 'RO88 **** 8842';
 
-export function loadQaReceiptFixture(
-  filename: 'valid-receipt.png' | 'valid-receipt.pdf' | 'evil-xss.svg' | 'fake-png.png'
-): Buffer {
+export const QA_SYNTHETIC_IBAN_MULTI = 'RO77TEST0000000000007731';
+export const QA_MASKED_IBAN_MULTI = 'RO77 **** 7731';
+
+export type QaReceiptFixtureName =
+  | 'valid-receipt.png'
+  | 'valid-receipt.jpg'
+  | 'valid-receipt.pdf'
+  | 'evil-xss.svg'
+  | 'evil-page.html'
+  | 'fake-png.png';
+
+export function loadQaReceiptFixture(filename: QaReceiptFixtureName): Buffer {
   return readFileSync(resolve(RECEIPTS_DIR, filename));
+}
+
+export function sha256Hex(data: Buffer | Uint8Array): string {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+/**
+ * Generates a minimal valid PDF in memory containing the requested Unicode text using the bundled
+ * Noto Sans TrueType font (so `extractPdfText()` extracts exact text via ToUnicode CMap).
+ * Used by E14/E01 security tests to verify that a synthetic IBAN embedded inside an uploaded
+ * restricted receipt cannot leak to non-finance callers.
+ */
+export async function createSyntheticPdfWithText(lines: readonly string[]): Promise<Buffer> {
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.registerFontkit(fontkit);
+  const fontBytes = readFileSync(BUNDLED_FONT_PATH);
+  const font = await pdfDoc.embedFont(fontBytes, { subset: true });
+  const page = pdfDoc.addPage([595.28, 841.89]);
+  lines.forEach((line, idx) => {
+    page.drawText(line, {
+      x: 48,
+      y: 780 - idx * 22,
+      size: 12,
+      font,
+    });
+  });
+  return Buffer.from(await pdfDoc.save());
 }
 
 export interface QaHttpSession {
@@ -117,6 +157,15 @@ export async function loginQaUser(seedUserId: string): Promise<QaHttpSession> {
       };
     },
   };
+}
+
+export async function logoutQaUser(session: QaHttpSession): Promise<Response> {
+  return deleteSession(
+    new Request('http://localhost:3000/api/session', {
+      method: 'DELETE',
+      headers: session.jsonHeaders(true),
+    })
+  );
 }
 
 export function formatBucharestYearMonth(date: Date): string {
