@@ -1,8 +1,8 @@
-# ROSPIN Platform — Module 3: Deconturi (G0 Core MVP)
+# ROSPIN Platform — Module 3: Deconturi
 
 Local-first demo web application for volunteer expense reimbursements (**Deconturi**) built for **ROSPIN (Cluj-Napoca branch)** under the **MIT License**.
 
-> **Demo-Only Notice:** This repository delivers the **G0 Core MVP** for local evaluation and demonstration. It uses **strictly fictional seed data** (`@example.com` emails, synthetic `TEST` IBANs, synthetic receipts) and a demo **„Intră ca…”** user switcher. It is **not** production-ready, does **not** integrate with real ROSPIN systems or bank accounts, and does **not** carry GDPR or accounting certification. See [docs/limitations.md](docs/limitations.md).
+> **Demo-Only Notice:** This repository is for local evaluation and demonstration. It uses **strictly fictional seed data** (`@example.com` emails, synthetic `TEST` IBANs, synthetic receipts) and a demo **„Intră ca…”** user switcher. It is **not** production-ready, does **not** integrate with real ROSPIN systems or bank accounts, and does **not** carry GDPR or accounting certification. See [docs/limitations.md](docs/limitations.md).
 
 ---
 
@@ -38,6 +38,14 @@ From a clean checkout of this repository, run:
 ```bash
 docker compose up --build
 ```
+
+This starts the G0 profile, with every extension off. To start the **OCR-first demo profile**, with local receipt reading, duplicate warnings, notifications and XLSX export, run:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
+```
+
+Both commands use the same data volumes, so you can switch between profiles. The [five-minute demo](docs/demo-guide.md) uses the second one. Neither needs an API key.
 
 What happens automatically on startup (`docker-entrypoint.sh`):
 
@@ -75,6 +83,7 @@ Copy `.env.example` to `.env` for local host development (`.env` is gitignored �
 | `OCR_ENABLED` | `false` | G1 extension flag (disabled in G0) |
 | `PDF_EXTRACTION_ENABLED` | `false` | G1 extension flag (disabled in G0) |
 | `DUPLICATE_REVIEW_ENABLED` | `false` | G1 extension flag (disabled in G0) |
+| `AUTO_REDACTION_ENABLED` | `false` | G1 extension flag (disabled until `#70` passes its security gate) |
 | `PROJECT_BUDGETS_ENABLED` | `false` | G1 extension flag (disabled in G0; gated on `#36`) |
 | `ADVANCES_ENABLED` | `false` | G1 extension flag (disabled in G0; gated on `#37`) |
 | `XLSX_EXPORT_ENABLED` | `false` | G2 extension flag (disabled in G0) |
@@ -99,7 +108,10 @@ For the delivery profile and the timed technical handover, see [ROSPIN technical
 - **Monthly CSV Export (`AC-2`):** `FINANCIAR`-scoped export (`GET /api/reports/export?project=...&month=YYYY-MM`) filtered by `paidAt` in `Europe/Bucharest`, IBAN omitted, CSV formula-injection neutralized.
 - **RO/EN Localization, Responsive `360px` Layout & Accessibility:** Romanian default (`/ro/*`), English (`/en/*`), external JSON catalogs (`messages/{ro,en}.json`), keyboard-accessible modals and focus rings.
 
-### Disabled in G0 (All Flags `false`)
+### Disabled in G0, Enabled by `docker-compose.demo.yml` Where Noted
+
+`docker-compose.demo.yml` turns on `OCR_ENABLED`, `PDF_EXTRACTION_ENABLED`, `DUPLICATE_REVIEW_ENABLED`, `XLSX_EXPORT_ENABLED` and `NOTIFICATIONS_ENABLED`. Automatic redaction, budgets and advances stay off in both profiles.
+
 - **G1 Optional Extensions:** Local OCR, PDF extraction, duplicate review, and the human confirmation UI (`#21`–`#23`) are integrated behind flags (`false` by default in G0). Project budget and advance schemas are migrated (`#18`), while their workflow flows await policy decisions `#36` and `#37`.
 - **G2 Product Maturity:** Submitted revision history with retained attachment references (`ADR-0002`), deterministic verification checklist, scoped notification inbox, role dashboards/searchable queues, mobile review steps, and scoped XLSX workbooks (`#26`–`#29`) are integrated behind default-off flags. Runtime probes (`GET /api/health`, `GET /api/ready`) and verified local Compose backup/restore/reconcile scripts (`#30`) are documented in [docs/decisions/G2-operations.md](docs/decisions/G2-operations.md).
 
@@ -316,5 +328,5 @@ Real observed execution results for the G0 release gate are recorded in [docs/qa
 
 - **5-minute live demo script & 15-minute handover guide:** [docs/demo-guide.md](docs/demo-guide.md)
 - **Known limitations, disabled G1/G2 flags & open ROSPIN policy clarifications:** [docs/limitations.md](docs/limitations.md)
-- **Independent G0 QA gate report:** [docs/qa-reports/G0-gate-report.md](docs/qa-reports/G0-gate-report.md)
+- **QA gate reports:** [G0](docs/qa-reports/G0-gate-report.md), [G1 Track 1](docs/qa-reports/G1-gate-report.md)
 - **ROSPIN Platform contacts (`docs/ROSPIN 3.docx.pdf` p. 8):** Simonel David (ROSPIN Platform lead); Maria Podea & Larisa Vlasiu (ROSPIN Cluj-Napoca mentors) — `cluj-napoca@rospin.org` · `rospin.org`.

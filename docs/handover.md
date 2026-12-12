@@ -1,7 +1,8 @@
 # ROSPIN Deconturi technical handover
 
-The delivery candidate uses the G0 profile. Run the [five-minute demo](demo-guide.md) on fictional data
-and use the [README](../README.md) for a clean start and the four official acceptance checks.
+The default start uses the G0 profile. The [five-minute demo](demo-guide.md) uses the OCR-first demo
+profile from `docker-compose.demo.yml`, on fictional data. Budgets, advances and automatic redaction
+are off in both. Use the [README](../README.md) for a clean start and the four official acceptance checks.
 The [G0 release sign-off](decisions/G0-release-signoff.md) and [G0 gate report](qa-reports/G0-gate-report.md)
 record the sign-off and verification evidence. Record the final commit, reviewer, and date with each
 subsequent gate report.
@@ -21,9 +22,9 @@ subsequent gate report.
 | Area | G0 delivery | Follow-up |
 |---|---|---|
 | Expense workflow | Active. Manual receipt entry, approval, verification, payment marking, PDF registry and monthly CSV. | Keep `AC-1`–`AC-4` green when evaluating extensions. |
-| Local receipt intelligence | Server-side OCR/PDF extraction, duplicate review, and the human confirmation UI (`#21`–`#23`) are integrated behind flags (`false` by default in G0). | Repeat the offline OCR smoke test and obtain independent G1 acceptance before enabling in a delivery profile. The benchmark uses fictional documents. |
+| Local receipt intelligence | Server-side OCR/PDF extraction, duplicate review, and the human confirmation UI (`#21`–`#23`) are integrated behind flags (`false` by default in G0). | On in the demo profile. [G1 Track 1](qa-reports/G1-gate-report.md) passed; the `#25` addendum follows `#70`, `#71` and `#73`. The benchmark uses fictional documents. |
 | Budgets and advances | Additive schema migrated (`#18`); flags remain off. | Await the two accounting decisions documented in `#36` and `#37` before implementing/enabling financial behavior. |
-| XLSX, revisions, notifications, and operations | Revision snapshots with historical attachment retention (`ADR-0002`), deterministic checklist, notifications inbox, workflow dashboards/queues, and scoped XLSX export (`#26`–`#29`) are integrated behind default-off flags. Liveness/readiness probes (`/api/health`, `/api/ready`) and verified Compose backup/restore/reconcile scripts (`#30`) are active. | Run the integrated release matrix and independent G2 acceptance before activating G2 flags in a delivery profile. |
+| XLSX, revisions, notifications, and operations | Revision snapshots with historical attachment retention (`ADR-0002`), deterministic checklist, notifications inbox, workflow dashboards/queues, and scoped XLSX export (`#26`–`#29`) are integrated behind default-off flags. Liveness/readiness probes (`/api/health`, `/api/ready`) and verified Compose backup/restore/reconcile scripts (`#30`) are active. | On in the demo profile for presentation. Independent G2 acceptance (`#31`) is required before a delivery profile uses them. |
 
 ## Release record
 

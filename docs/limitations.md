@@ -1,10 +1,10 @@
-# Known Limitations & Scope Boundaries (G0 Core MVP)
+# Known Limitations & Scope Boundaries
 
-This document records the explicit boundaries, demo-only assumptions, open ROSPIN policy clarifications, and known technical follow-ups for the **G0 Core MVP** release of ROSPIN Platform — Module 3: Deconturi.
+This document records the explicit boundaries, demo-only assumptions, open ROSPIN policy clarifications, and known technical follow-ups for ROSPIN Platform — Module 3: Deconturi.
 
 ## 1. Non-Production / Demo-Only Disclaimers
 
-- **Not production-ready:** This build is a hackathon G0 MVP intended for local demonstration and mentor evaluation. It must **not** be deployed to handle real volunteer data, real IBANs, real CNPs, or real accounting submissions.
+- **Not production-ready:** This build is a hackathon project intended for local demonstration and mentor evaluation. It must **not** be deployed to handle real volunteer data, real IBANs, real CNPs, or real accounting submissions.
 - **No real authentication / SSO:** Authentication uses a demo-only **„Intră ca…”** user switcher backed by HMAC-signed `HttpOnly` session cookies and seeded fictional users (`@example.com`). Production deployment requires replacing the session bootstrap with ROSPIN's real identity provider while preserving server-side RBAC, branch scoping, and CSRF enforcement.
 - **No real bank transfers or accounting ERP integration:** Marking an expense `PAID` records an internal workflow transition and audit entry only; no bank API, SEPA transfer, or external ERP call occurs.
 - **No GDPR / legal compliance certification:** Privacy safeguards (masked IBAN outside `FINANCIAR`, E01 restricted attachment gating, `Cache-Control: private, no-store`, synthetic-only test fixtures) are engineering controls, not legal or GDPR certification.
@@ -12,9 +12,25 @@ This document records the explicit boundaries, demo-only assumptions, open ROSPI
 
 ## 2. G0 Active Scope vs Disabled G1/G2 Extensions
 
-All optional extensions are strictly disabled by default (`false` in `.env.example` and `docker-compose.yml`) so G0 remains self-contained and auditable:
+All optional extensions are disabled by default (`false` in `.env.example` and `docker-compose.yml`) so G0 remains self-contained and auditable. The optional `docker-compose.demo.yml` turns five of them on for the OCR-first demo:
 
-| Flag                       | G0 Default | Phase / Issue            | Status in G0                                                                                       |
+| Flag | Demo profile | Release evidence |
+|---|---|---|
+| `OCR_ENABLED`, `PDF_EXTRACTION_ENABLED`, `DUPLICATE_REVIEW_ENABLED` | On | Passed in the [G1 Track 1 report](qa-reports/G1-gate-report.md); `#25` still needs its addendum |
+| `XLSX_EXPORT_ENABLED`, `NOTIFICATIONS_ENABLED` | On | Automated checks pass; independent sign-off is open in `#31` |
+| `AUTO_REDACTION_ENABLED` | Off | Waits for `#70` and its security gate in `#25` |
+| `PROJECT_BUDGETS_ENABLED`, `ADVANCES_ENABLED` | Off | Not implemented; wait for `#36` and `#37` |
+
+Known limits of the receipt flow:
+
+- OCR accuracy was measured only on fictional documents. Accuracy on real phone photos has not been measured, so a person has to check every value.
+- The volunteer saves a draft and an empty line before uploading the receipt that fills it in.
+- Duplicate results are warnings. The visual comparison can be reported as incomplete while some documents have not been processed.
+- Foreign-currency support (`#72`) uses an exchange rate typed in by a person and checked by Finance. The reference date for the BNR rate is not confirmed by ROSPIN, and the form fields arrive with `#73`.
+
+Implementation status per flag:
+
+| Flag                       | G0 Default | Phase / Issue            | Status                                                                                             |
 | -------------------------- | ---------: | ------------------------ | -------------------------------------------------------------------------------------------------- |
 | `OCR_ENABLED`              |    `false` | G1 (`#21` / `#23`)       | Local server extraction & human review UI implemented behind flag; manual entry is primary in G0   |
 | `PDF_EXTRACTION_ENABLED`   |    `false` | G1 (`#21` / `#23`)       | Local text and scanned PDF extraction implemented behind flag                                      |
