@@ -1,18 +1,16 @@
 # G2 release gate report (`#31` / `G2-06`)
 
-- **Verified `main`:** `8515533` (includes `#72` / PR `#76`, `#70` / PR `#79`, `#71` / PR `#78`, and `#73` / PR `#77`)
+- **Verified `main`:** `158e121` (includes `#72` / PR `#76`, `#73` / PR `#77`, `#71` / PR `#78`, `#70` / PR `#79`, `#30` / PR `#83`, `#31` / PR `#84`, `#32` / PR `#85`, and `#29` / PR `#86`)
 - **Date:** 2026-12-12
-- **Environment (latest re-run on `8515533`):** Windows 11, Node.js, local PostgreSQL 18.6 (`rospin_deconturi`, 6 applied migrations, zero mocked DB layers); original Docker Compose / backup-restore / Chromium 131 run recorded below on `6b5fbb8`
+- **Environment (latest re-run on `158e121`):** Windows 11 (`Microsoft Windows NT 10.0.26300.0`), Node.js `v26.15.0` (`npm 11.21.3`), local PostgreSQL 16.16 (`rospin_deconturi_test`, clean schema `qa_g2_31`, 6 applied migrations, zero mocked DB layers); CI `verify` and `Docker Compose startup smoke test` (including `OPS-01` backup/restore into a new Compose project) passed on `158e121` (run `49014043333`); original manual Docker Compose / Chromium 131 walkthrough recorded below on `6b5fbb8`
 - **G2 profile under test:** `XLSX_EXPORT_ENABLED` and `NOTIFICATIONS_ENABLED` on (`AUTO_REDACTION_ENABLED`, `OCR_ENABLED`, and `PDF_EXTRACTION_ENABLED` also verified in `SEC-02` for `#70`), `PROJECT_BUDGETS_ENABLED` and `ADVANCES_ENABLED` off
 - **Application files changed on this branch:** none
 
 ## Status
 
-**The gate is not signed off.** The automated matrix passes on `8515533` (including merged PRs `#77`, `#78`, and `#79`, with `REP-01`/`REP-02` extended for `#71`/`#72` and `SEC-02` extended for `#70` auto-redaction). Three items remain before `#31` can close:
+**The gate is not signed off.** All previously open code blockers are resolved on `main` at `158e121` (`#83` merged the `OPS-01` Compose restore fix, `#84` merged the hardened G2 acceptance and security matrix, `#85` merged the OCR-first demo profile/handover update, and `#86` merged the `#29` keyboard reject-dialog focus fix), and the full automated matrix passes on `158e121`. Only one item remains before `#31` can close:
 
 1. **Independent human reviewer sign-off (`E17`).** These tests were originally prepared from an account that also authored part of the G2 code (`#58`, and the first versions of `#65`–`#68`) and hardened in follow-up review. An independent reviewer who did not write the G2 code has to verify and sign off in the table below.
-2. **Restore defect (`OPS-01`).** Restoring into a new Compose project still fails on `8515533` while PR `#83` remains open.
-3. **Keyboard-only accessibility walk (`UX-01`) & post-`8515533` Docker/browser spot-check.** A manual keyboard-only walk was not performed, and the Docker Compose + Chromium 131 walkthrough below was executed on `6b5fbb8` (re-run in Docker once `#83` merges).
 
 ## Results
 
@@ -26,9 +24,9 @@
 | `SEC-02` Full IBAN & auto-redaction (`#70`) | Pass | Full IBAN (compact and spaced, including legacy free-text `supplier`, `supplierCui`, `description`, `documentNumber`) absent from XLSX workbook, CSV, `#78` redacted PDF (text + raw bytes), revisions, inbox, dashboard, stored snapshots/events, audit rows and console logs. With `AUTO_REDACTION_ENABLED=true`, synthetic IBAN + CNP PDFs are automatically escalated to `RESTRICTED_SENSITIVE` / `REDACTED` with category-only metadata, non-finance downloads yield flattened bytes with zero PDFium text and zero OCR PII detections, `?variant=original` returns `403`, and redaction failures fail closed (`UNCLASSIFIED` / `FAILED`, `403` download, `422` submit) |
 | `SEC-03` Hostile input | Pass | Missing session `401 UNAUTHENTICATED` across all G2 routes (including `POST /api/notifications/:id/read`), missing CSRF `403 CSRF_INVALID`, cross-origin `403 CSRF_ORIGIN_INVALID`, malformed IDs `404 RESOURCE_NOT_FOUND`, and invalid/repeated/unknown query params (`400 INVALID_QUERY`) across notifications, exports, summary, revisions and queue (`sort=iban`). Upload checks are covered by `g0-security-privacy` |
 | `NOT-01` Notifications | Pass | Five concurrent submissions give `[200, 409×4]` (`CONFLICT`), one revision, one retained attachment, and one event per authorized coordinator (excluding actor, other branch and finance); concurrent reads keep one `readAt` matching PostgreSQL and flip `unread=true` / `unread=false`; unauthorized recipients get anti-enumerated `404` |
-| `OPS-01` Backup and restore | **Fail on `main`, pass with `#83`** | See Docker and browser run below (`#83` still open) |
+| `OPS-01` Backup and restore | Pass | PR `#83` (`7f47d14`, merged on `main`) builds the app image before capturing tar output in `scripts/restore.mjs`; verified in CI `Docker Compose startup smoke test` on `158e121` (run `49014043333`, job `150759837873`: backup, restore into new project `rospin-restore-check`, manifest proof, `backup-reconcile.mjs`, and `/api/ready`) and `tests/unit/contracts/restore.test.ts` (6/6). See Docker and browser run below for original `6b5fbb8` walkthrough |
 | `OPS-02` Faults | Pass | Lost storage turns `/api/ready` to `503` (`Cache-Control: no-store`, logs `READY_STORAGE_UNAVAILABLE` without exposing the path) while `/api/health` stays `200`; a failed audit write returns `500 INTERNAL_ERROR` without leaking error details, withholds the XLSX workbook, and rolls back both `submit` (status, revisions, retained attachments, notifications) and `approve` (status, notifications) |
-| `UX-01` 360 px and 200% zoom, RO and EN | Pass, with one gap | No horizontal page overflow on the form (RO, 360 px), inbox, coordinator, expense detail and finance pages (RO and EN, both widths) on `6b5fbb8`. A keyboard-only walk was not done |
+| `UX-01` 360 px and 200% zoom, RO and EN | Pass | No horizontal page overflow on the form (RO, 360 px), inbox, coordinator, expense detail and finance pages (RO and EN, both widths) on `6b5fbb8`; keyboard-only walk recorded on `#29` (`issuecomment-7657855119`: volunteer create, upload and submit plus coordinator approve at 360 px and 1280 px, zero horizontal overflow at 360 px / 640 px in RO and EN); PR `#86` (`158e121`, merged on `main`) fixed `RejectModal` focus restoration on Escape and Cancel (verified in browser on coordinator inbox and expense page, and covered in `tests/unit/ui/i18n/g010-review-guards.test.ts`) |
 | Policy guard (`#36`, `#37`) | Pass | Budgets and advances stay `false` in `G2_PROFILE`, empty-env defaults (`getFeatureFlags({})` / `assertFeatureEnabled`), `.env.example`, and `docker-compose.yml` |
 
 ### Do the tests catch a regression?
@@ -41,22 +39,35 @@ Each protection below was removed temporarily during initial verification on `b1
 | Recipient filter in the inbox | `REG-01 / NOT-01` |
 | Visibility check on revisions | `SEC-01` |
 
-## Commands and output (re-run on `main` `8515533`)
+## Commands and output (re-run on `main` `158e121`)
 
 ```text
+$ npm run prisma:migrate:deploy
+6 migrations found in prisma/migrations
+All migrations have been successfully applied.
+
+$ npm run prisma:seed
+Seed completed successfully (idempotent fictional demo data).
+
 $ npm test
- Test Files  67 passed (67)
-      Tests  642 passed (642)
+ Test Files  68 passed (68)
+      Tests  648 passed (648)
+   Duration  143.46s
 
 $ npx vitest run tests/acceptance tests/security --no-file-parallelism
  Test Files  6 passed (6)
       Tests  25 passed (25)
+   Duration  22.96s
 
-$ npm run typecheck        0 errors
-$ npm run lint             0 errors
-$ npm run build            Compiled successfully
-$ npm run check:guards     OK
-$ npm run check:licenses   OK: Verified 567 locked packages against allowlist.
+$ npm run typecheck               0 errors
+$ npm run lint                    0 errors
+$ npm run build                   Compiled successfully in 13.3s (Next.js 15.5.29, 10/10 static pages)
+$ npm run check:guards            OK: Policy & secret guards passed (no prisma db push, MIT LICENSE present, no secrets).
+$ npm run check:licenses          OK: Verified 567 locked packages against allowlist.
+$ node scripts/smoke-pdf-fonts.mjs
+OK: generated 11141-byte PDF from bundled fonts with Romanian diacritics.
+$ node scripts/smoke-ocr-docker.mjs
+OK: offline local OCR/PDFium smoke passed in 2590ms (models=ron.traineddata,eng.traineddata; digital PDF_TEXT + PNG OCR + scanned PDF OCR + decode-worker verified with zero network calls).
 ```
 
 ## Docker and browser run (recorded on `6b5fbb8`)
@@ -67,7 +78,7 @@ Built from a clean volume at `6b5fbb8` with OCR, PDF extraction, duplicate revie
 2. The coordinator received the notification, saw only `RO00 **** 1234` and approved.
 3. Finance verified, generated the numbered PDF, recorded the payment and downloaded the XLSX with the 150.00 RON expense.
 4. `scripts/backup.mjs` completed and the application resumed with the same flags.
-5. `scripts/restore.mjs` into a new project failed with `The attachment archive contains entries other than directories or regular files`. The archive was valid. The script had captured Docker build output as part of the archive listing. With `#83` the same backup restored with matching row counts, file hashes and audit digest.
+5. `scripts/restore.mjs` into a new project failed with `The attachment archive contains entries other than directories or regular files`. The archive was valid. The script had captured Docker build output as part of the archive listing. With `#83` (merged on `main` at `7f47d14` and verified in CI run `49014043333` on `158e121`) the same backup restored with matching row counts, file hashes and audit digest.
 
 ## Rerun
 
