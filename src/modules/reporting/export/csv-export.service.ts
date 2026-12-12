@@ -45,6 +45,19 @@ export interface CsvExportServiceDeps {
   readonly audit?: AuditService;
 }
 
+export function paidExpensesForExport(
+  query: CsvExportQuery,
+  scopedBranches: readonly Branch[]
+): Prisma.ExpenseWhereInput {
+  const { startUtc, endExclusiveUtc } = getBucharestMonthBounds(query.month);
+  return {
+    status: ExpenseStatus.PAID,
+    branch: { in: [...scopedBranches] },
+    paidAt: { gte: startUtc, lt: endExclusiveUtc },
+    ...(query.project !== undefined ? { project: query.project } : {}),
+  };
+}
+
 function buildReportAuditEntityId(query: CsvExportQuery): string {
   const projectKey = query.project ?? 'ALL';
   return query.branch
@@ -84,17 +97,7 @@ export class CsvExportService {
         : parseCsvExportQuery(rawQuery);
 
     const scopedBranches = assertCanExportReports(viewer, query.branch);
-    const { startUtc, endExclusiveUtc } = getBucharestMonthBounds(query.month);
-
-    const where: Prisma.ExpenseWhereInput = {
-      status: ExpenseStatus.PAID,
-      branch: { in: [...scopedBranches] },
-      paidAt: {
-        gte: startUtc,
-        lt: endExclusiveUtc,
-      },
-      ...(query.project !== undefined ? { project: query.project } : {}),
-    };
+    const where = paidExpensesForExport(query, scopedBranches);
 
     const expenses = await this.db.$transaction(async (tx) => {
       // Never select `iban` so full IBAN cannot enter export memory or audit paths (AC-4 / E07)

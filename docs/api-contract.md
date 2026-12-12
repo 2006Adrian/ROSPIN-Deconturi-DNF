@@ -117,3 +117,20 @@ Request and response details are completed by the owning issue.
 | `POST`           | `/api/attachments/:id/extract`                    | `#21` | `OCR_ENABLED`; PDF input also `PDF_EXTRACTION_ENABLED` |
 | `GET`            | `/api/expenses/:id/duplicate-reviews`             | `#22` | `DUPLICATE_REVIEW_ENABLED` |
 | `POST`           | `/api/duplicate-reviews/:id/resolve`              | `#22` | `DUPLICATE_REVIEW_ENABLED`; body `ResolveDuplicateReviewInputSchema` |
+
+## 5. G2 request contracts (#26)
+
+The schemas in `src/shared/validation/g2-schemas.ts` define the endpoints below.
+Access is evaluated from the current session, role grants and branch scope for every request.
+All paginated reads default to page 1 and 25 entries, with a maximum of 100 per page.
+
+| Method and endpoint | Inputs | Contract |
+| ------------------- | ------ | -------- |
+| GET `/api/expenses/:id/revisions` | Expense ID, optional `page`, `pageSize` | Current expense visibility, submitted snapshots ordered by version descending. |
+| GET `/api/reports/summary` | Optional `month`, `project`, `branch` | Scoped counts and totals in integer minor units, with the monthly paid period based on `paidAt` in Europe/Bucharest. |
+| GET `/api/notifications` | Optional `page`, `pageSize`, `unread` | Recipient only, with live visibility of the referenced expense. Requires `NOTIFICATIONS_ENABLED`. |
+| POST `/api/notifications/:id/read` | Notification ID and CSRF token | Recipient and current expense visibility; idempotently sets `readAt`. Requires `NOTIFICATIONS_ENABLED`. |
+| GET `/api/reports/export` | Existing filters plus optional `format=csv\|xlsx` | CSV remains default. XLSX requires `XLSX_EXPORT_ENABLED`; finance scope still applies. |
+| GET `/api/expenses` | Optional paginated staff queue filters `page`, `pageSize`, `status`, `branch`, `q`, `sort`, `direction` | Scope precedes pagination. Sort by `createdAt` or `totalMinor` with ID tie-breaker. Existing unpaginated callers retain their response. |
+
+Both G2 feature flags default to false. #27 and #28 implement the services on these contracts.

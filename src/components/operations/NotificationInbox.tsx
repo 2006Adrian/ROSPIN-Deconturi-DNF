@@ -1,0 +1,125 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { AppShell } from '@/components/shared/AppShell';
+import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
+import {
+  defaultVolunteerApiClient,
+  type SupportedLocale,
+  type ViewerSessionDto,
+} from '@/lib/client';
+import {
+  OPERATIONS_INBOX_UPDATED,
+  operationsMessages,
+  type NotificationItem,
+  type Paginated,
+} from '@/lib/client/operations';
+import { LoadState, PageButtons } from './ExpenseReadPanels';
+import { useOperationsRead } from './useOperationsRead';
+import styles from './Operations.module.css';
+
+type Inbox = Paginated & { notifications: NotificationItem[] };
+
+function InboxList({ locale }: { readonly locale: SupportedLocale }) {
+  const t = operationsMessages(locale);
+  const [page, setPage] = useState(1);
+  const [version, setVersion] = useState(0);
+  const [pending, setPending] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const { result, retry } = useOperationsRead<Inbox>(`/api/notifications?page=${page}`, version);
+  async function mark(id: string) {
+    setPending(id);
+    setFailed(false);
+    try {
+      await defaultStaffApiClient.markNotificationRead(id);
+      setVersion((previous) => previous + 1);
+      window.dispatchEvent(new Event(OPERATIONS_INBOX_UPDATED));
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(null);
+    }
+  }
+  if (!result?.data) return <LoadState locale={locale} error={result?.error} retry={retry} />;
+  return (
+    <div className={styles.stack}>
+      {failed ? <p role="alert">{t.loadError}</p> : null}
+      {!result.data.notifications.length ? <p>{t.empty}</p> : null}
+      <ul className={styles.stack}>
+        {result.data.notifications.map((item) => (
+          <li key={item.id} className={`rospin-card ${styles.stack}`}>
+            <p>
+              <strong>{t[item.type]}</strong>
+              {item.readAt ? '' : ` · ${t.unread}`}
+            </p>
+            <time dateTime={item.createdAt}>
+              {new Date(item.createdAt).toLocaleString(locale, { timeZone: 'Europe/Bucharest' })}
+            </time>
+            <div className={styles.row}>
+              <Link href={`/${locale}/expenses/${encodeURIComponent(item.entityId)}`}>
+                {t.openExpense}
+              </Link>
+              {item.readAt ? null : (
+                <button
+                  className="rospin-btn"
+                  type="button"
+                  disabled={pending !== null}
+                  onClick={() => void mark(item.id)}
+                >
+                  {t.markRead}
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <PageButtons {...result.data} onPage={setPage} locale={locale} />
+    </div>
+  );
+}
+
+export function NotificationInbox({ locale }: { readonly locale: SupportedLocale }) {
+  const t = operationsMessages(locale);
+  const [viewer, setViewer] = useState<ViewerSessionDto | null | undefined>();
+  const [error, setError] = useState<true>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void defaultVolunteerApiClient
+      .getSession()
+      .then((value) => {
+        if (active) {
+          setViewer(value);
+          setError(undefined);
+        }
+      })
+      .catch(() => {
+        if (active) setError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+  return (
+    <AppShell
+      locale={locale}
+      activePath="notifications"
+      currentPathSuffix="/notifications"
+      viewer={viewer ?? null}
+    >
+      <h1>{t.inbox}</h1>
+      {viewer ? (
+        <InboxList key={viewer.id} locale={locale} />
+      ) : viewer === null ? (
+        <p>{t.noSession}</p>
+      ) : (
+        <LoadState
+          locale={locale}
+          error={error}
+          retry={() => setAttempt((previous) => previous + 1)}
+        />
+      )}
+    </AppShell>
+  );
+}

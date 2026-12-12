@@ -4,6 +4,9 @@ import { requireAuth } from '@/modules/auth/session';
 import { expenseService } from '@/modules/expenses/expense.service';
 import { jsonError, jsonOk, readJsonBody } from '@/modules/expenses/http';
 import { parseListExpensesQuery } from '@/modules/expenses/schemas';
+import { listExpenseQueue } from '@/modules/read-models/expense-reads';
+import { parseReadQuery } from '@/modules/read-models/query';
+import { ExpenseQueueQuerySchema } from '@/shared/validation/g2-schemas';
 
 /**
  * GET /api/expenses
@@ -12,7 +15,13 @@ import { parseListExpensesQuery } from '@/modules/expenses/schemas';
 export async function GET(request: Request): Promise<NextResponse> {
   try {
     const { viewer } = await requireAuth(request);
-    const query = parseListExpensesQuery(new URL(request.url).searchParams);
+    const search = new URL(request.url).searchParams;
+    if (['page', 'pageSize', 'branch', 'q', 'sort', 'direction'].some((key) => search.has(key))) {
+      return jsonOk(
+        await listExpenseQueue(viewer, parseReadQuery(request, ExpenseQueueQuerySchema))
+      );
+    }
+    const query = parseListExpensesQuery(search);
     const expenses = await expenseService.list(viewer, query);
     return jsonOk({ expenses }, 200);
   } catch (err) {

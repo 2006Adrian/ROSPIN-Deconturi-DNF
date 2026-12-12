@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/modules/auth/session';
+import { assertCanExportReports } from '@/modules/auth/rbac';
 import { csvExportService } from '@/modules/reporting/export';
-import { AppError, toErrorResponse } from '@/shared/contracts/errors';
+import { exportAccountingWorkbook } from '@/modules/reporting/export/xlsx-export.service';
+import { AppError, ERROR_CODES, toErrorResponse } from '@/shared/contracts/errors';
 import { noStoreHeaders } from '@/shared/privacy/iban-mask';
 
 /**
@@ -14,7 +16,25 @@ import { noStoreHeaders } from '@/shared/privacy/iban-mask';
 export async function GET(request: Request): Promise<NextResponse> {
   try {
     const { viewer } = await requireAuth(request);
-    const result = await csvExportService.exportCsv(viewer, new URL(request.url).searchParams);
+    assertCanExportReports(viewer);
+    const search = new URL(request.url).searchParams;
+    const formats = search.getAll('format');
+    const format = formats[0] ?? 'csv';
+    if (formats.length > 1 || (format !== 'csv' && format !== 'xlsx')) {
+      throw new AppError(400, ERROR_CODES.INVALID_QUERY, 'Format de export invalid.');
+    }
+    search.delete('format');
+    if (format === 'xlsx') {
+      const { workbook, filename } = await exportAccountingWorkbook(viewer, search);
+      return new NextResponse(workbook, {
+        headers: noStoreHeaders({
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'X-Content-Type-Options': 'nosniff',
+        }),
+      });
+    }
+    const result = await csvExportService.exportCsv(viewer, search);
 
     return new NextResponse(result.csv, {
       status: 200,
