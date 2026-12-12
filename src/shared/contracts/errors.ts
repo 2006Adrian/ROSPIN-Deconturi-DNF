@@ -63,7 +63,28 @@ export const G1_ERROR_CODES = {
 
 export type G1ErrorCode = (typeof G1_ERROR_CODES)[keyof typeof G1_ERROR_CODES];
 
-export type ApiErrorCode = ErrorCode | G1ErrorCode;
+/**
+ * Additional codes used by P2 Financial Operations (G4: Budgets & Advances, #95 / ADR-0005).
+ * Kept strictly apart from `ERROR_CODES` so exhaustive G0 UI dictionaries (`messages-parity.test.ts`)
+ * remain 100% valid; P2 UI dictionaries (`messages/p2-{budgets,advances}.{ro,en}.json`) translate them.
+ */
+export const P2_ERROR_CODES = {
+  // 409 Conflict
+  OVERSPEND_JUSTIFICATION_REQUIRED: 'OVERSPEND_JUSTIFICATION_REQUIRED',
+  ALLOCATION_REDUCTION_REASON_REQUIRED: 'ALLOCATION_REDUCTION_REASON_REQUIRED',
+  ADVANCE_ALREADY_SETTLED: 'ADVANCE_ALREADY_SETTLED',
+  ADVANCE_NOT_ISSUED: 'ADVANCE_NOT_ISSUED',
+  ADVANCE_INVALID_STATUS: 'ADVANCE_INVALID_STATUS',
+  ADVANCE_ISSUED_AMOUNT_MISMATCH: 'ADVANCE_ISSUED_AMOUNT_MISMATCH',
+  ADVANCE_FULL_RETURN_BLOCKED_BY_LINKED_EXPENSE: 'ADVANCE_FULL_RETURN_BLOCKED_BY_LINKED_EXPENSE',
+  EXPENSE_HAS_ADVANCE_HISTORY: 'EXPENSE_HAS_ADVANCE_HISTORY',
+  ADVANCE_SETTLEMENT_ACTIVE_WHILE_FLAG_DISABLED: 'ADVANCE_SETTLEMENT_ACTIVE_WHILE_FLAG_DISABLED',
+  BUDGET_NOT_CONFIGURED: 'BUDGET_NOT_CONFIGURED',
+} as const;
+
+export type P2ErrorCode = (typeof P2_ERROR_CODES)[keyof typeof P2_ERROR_CODES];
+
+export type ApiErrorCode = ErrorCode | G1ErrorCode | P2ErrorCode;
 
 export interface ErrorResponseBody {
   error: {

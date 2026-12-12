@@ -59,3 +59,95 @@ export function assertFeatureEnabled(
     );
   }
 }
+
+/**
+ * Configurable P2 Financial Operations defaults (`[TEAM_DEFAULT]`, ADR-0005, #95).
+ * NOT statutory Romanian rules — reversible operational parameters for synthetic MVP & demos.
+ */
+export interface P2FinancialConfig {
+  /** Ascending unique percentage thresholds triggering WARN_ONLY budget alerts (default `[80, 90, 100]`). */
+  readonly BUDGET_WARNING_THRESHOLDS: readonly number[];
+  /** Calendar days after `issuedTransactionDate` to persist `Advance.settlementDueDate` (default `30`). */
+  readonly ADVANCE_DEFAULT_SETTLEMENT_DAYS: number;
+  /** Descending unique day offsets before `settlementDueDate` for upcoming reminders (default `[7, 3]`). */
+  readonly ADVANCE_REMINDER_DAYS_BEFORE: readonly number[];
+}
+
+export const DEFAULT_BUDGET_WARNING_THRESHOLDS: readonly number[] = [80, 90, 100];
+export const DEFAULT_ADVANCE_SETTLEMENT_DAYS = 30;
+export const DEFAULT_ADVANCE_REMINDER_DAYS_BEFORE: readonly number[] = [7, 3];
+
+function parsePositiveIntList(
+  raw: string | undefined,
+  min: number,
+  max: number,
+  order: 'asc' | 'desc',
+  fallback: readonly number[]
+): readonly number[] {
+  if (!raw || raw.trim().length === 0) {
+    return [...fallback];
+  }
+  const parts = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  if (parts.length === 0) {
+    return [...fallback];
+  }
+  const unique = new Set<number>();
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) {
+      return [...fallback];
+    }
+    const parsed = Number.parseInt(part, 10);
+    if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+      return [...fallback];
+    }
+    unique.add(parsed);
+  }
+  const sorted = Array.from(unique).sort((a, b) => (order === 'asc' ? a - b : b - a));
+  return sorted.length > 0 ? sorted : [...fallback];
+}
+
+function parsePositiveInt(
+  raw: string | undefined,
+  min: number,
+  max: number,
+  fallback: number
+): number {
+  if (!raw || !/^\d+$/.test(raw.trim())) {
+    return fallback;
+  }
+  const parsed = Number.parseInt(raw.trim(), 10);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    return fallback;
+  }
+  return parsed;
+}
+
+export function getP2FinancialConfig(
+  env: Record<string, string | undefined> = process.env
+): P2FinancialConfig {
+  return {
+    BUDGET_WARNING_THRESHOLDS: parsePositiveIntList(
+      env.BUDGET_WARNING_THRESHOLDS,
+      1,
+      1000,
+      'asc',
+      DEFAULT_BUDGET_WARNING_THRESHOLDS
+    ),
+    ADVANCE_DEFAULT_SETTLEMENT_DAYS: parsePositiveInt(
+      env.ADVANCE_DEFAULT_SETTLEMENT_DAYS,
+      1,
+      365,
+      DEFAULT_ADVANCE_SETTLEMENT_DAYS
+    ),
+    ADVANCE_REMINDER_DAYS_BEFORE: parsePositiveIntList(
+      env.ADVANCE_REMINDER_DAYS_BEFORE,
+      1,
+      365,
+      'desc',
+      DEFAULT_ADVANCE_REMINDER_DAYS_BEFORE
+    ),
+  };
+}
