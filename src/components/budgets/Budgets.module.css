@@ -1,0 +1,174 @@
+.stack {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.stack > * {
+  margin: 0;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.head > * {
+  margin: 0;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.track {
+  height: 0.6rem;
+  border: 1px solid var(--rospin-border-strong);
+  border-radius: 9999px;
+  background: var(--rospin-surface);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  background: var(--rospin-green);
+}
+
+.fill[data-level='WARNING'] {
+  background: var(--rospin-yellow);
+}
+
+.fill[data-level='EXCEEDED'] {
+  background: var(--rospin-red);
+}
+
+/* Doubled class: must win over .rospin-badge whatever order the stylesheets load in. */
+.badgeWarn.badgeWarn {
+  border-color: var(--rospin-yellow);
+  color: var(--rospin-yellow);
+}
+
+.badgeDanger.badgeDanger {
+  border-color: var(--rospin-red);
+  color: #fecaca;
+}
+
+.negative {
+  color: #fecaca;
+  font-weight: 800;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.table caption {
+  padding-block-end: 0.35rem;
+  color: var(--rospin-text-muted);
+  font-size: 0.8rem;
+  text-align: start;
+}
+
+.table th,
+.table td {
+  padding: 0.4rem 0.35rem;
+  border-bottom: 1px solid var(--rospin-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.table .amount {
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.textarea {
+  width: 100%;
+  min-height: 5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--rospin-border-strong);
+  border-radius: var(--rospin-radius-sm);
+  background: var(--rospin-surface);
+  color: var(--rospin-text);
+  font: inherit;
+  resize: vertical;
+}
+
+.textarea[aria-invalid='true'] {
+  border-color: var(--rospin-red);
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.76);
+  overflow-y: auto;
+}
+
+.dialog {
+  width: 100%;
+  max-width: 34rem;
+  margin: auto;
+  padding: 1.25rem;
+  border: 1px solid var(--rospin-border-strong);
+  border-radius: var(--rospin-radius);
+  background: var(--rospin-card);
+  color: var(--rospin-text);
+}
+
+/* Wide tables become one labelled block per row, so nothing scrolls sideways at 360px. */
+@media (max-width: 640px) {
+  .cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .cards,
+  .cards caption,
+  .cards tbody,
+  .cards tr {
+    display: block;
+  }
+
+  .cards tr {
+    padding-block: 0.4rem;
+    border-bottom: 1px solid var(--rospin-border-strong);
+  }
+
+  .cards th[scope='row'],
+  .cards td,
+  .cards .amount {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.2rem 0;
+    border: 0;
+    text-align: end;
+  }
+
+  .cards [data-label]::before {
+    content: attr(data-label);
+    color: var(--rospin-text-muted);
+    font-weight: 400;
+    text-align: start;
+  }
+}
