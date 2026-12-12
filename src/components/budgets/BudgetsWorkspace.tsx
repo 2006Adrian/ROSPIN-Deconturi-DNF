@@ -1,33 +1,38 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { getVolunteerMessages, type SupportedLocale, type ViewerSessionDto } from '@/lib/client';
+import {
+  getVolunteerMessages,
+  type BranchCode,
+  type SupportedLocale,
+  type ViewerSessionDto,
+} from '@/lib/client';
 import {
   budgetListUrl,
   defaultBudgetsApiClient,
   type BudgetList,
   type BudgetProject,
-  type BudgetSummary,
 } from '@/lib/client/budgets-api';
 import { budgetMessages } from '@/lib/client/budgets-i18n';
-import { LoadState } from '@/components/operations/ExpenseReadPanels';
+import type { BudgetDto } from '@/shared/dto/budget-dto';
+import { LoadState, PageButtons } from '@/components/operations/ExpenseReadPanels';
 import { useOperationsRead } from '@/components/operations/useOperationsRead';
 import { AllocationDialog } from './AllocationDialog';
-import { formatDay, manageableBudgetBranches, viewableBudgetBranches } from './budget-domain';
+import { formatPeriod, manageableBudgetBranches, viewableBudgetBranches } from './budget-domain';
 import { BudgetFigures } from './BudgetFigures';
 import { BudgetLedger } from './BudgetLedger';
 import { ProjectRollup } from './ProjectRollup';
 import { ViewerPage } from './ViewerPage';
 import styles from './Budgets.module.css';
 
-const NO_FILTERS = { project: '', branch: '', from: '', to: '' };
+const NO_FILTERS = { projectCode: '', branch: '', date: '' };
 
 function BudgetCard({
   budget,
   locale,
   onEdit,
 }: {
-  readonly budget: BudgetSummary;
+  readonly budget: BudgetDto;
   readonly locale: SupportedLocale;
   readonly onEdit?: () => void;
 }) {
@@ -39,10 +44,9 @@ function BudgetCard({
     <article className={`rospin-card ${styles.stack}`}>
       <h3 className="rospin-h3">{name}</h3>
       <p className="rospin-help">
-        {t.allocations.period}: {formatDay(budget.periodStart, locale)} –{' '}
-        {formatDay(budget.periodEnd, locale)} · {t.version} {budget.version}
+        {t.allocations.period}: {formatPeriod(budget, locale)} · {t.version} {budget.version}
       </p>
-      <BudgetFigures totals={budget} locale={locale} />
+      <BudgetFigures balance={budget.balance} locale={locale} />
       <div className="rospin-row-actions">
         {onEdit ? (
           <button
@@ -75,19 +79,22 @@ function BudgetCard({
 export function BudgetResults({
   data,
   viewer,
+  branches,
   locale,
   onEdit,
 }: {
   readonly data: BudgetList;
   readonly viewer: ViewerSessionDto;
+  /** The branches covered by the current filter. */
+  readonly branches: readonly BranchCode[];
   readonly locale: SupportedLocale;
-  readonly onEdit: (budget: BudgetSummary) => void;
+  readonly onEdit: (budget: BudgetDto) => void;
 }) {
   const t = budgetMessages(locale);
   const manageable = manageableBudgetBranches(viewer);
-  // With a single configured branch the total would only repeat the allocation below it.
-  const rollups = data.projects.filter(
-    ({ totals, branches }) => totals === null || branches.length > 1
+  // With one branch and one allocation the total would only repeat the card below it.
+  const rollups = (data.consolidated ?? []).filter(
+    ({ balance, budgetCount }) => balance === null || budgetCount > 1 || branches.length > 1
   );
   if (!rollups.length && !data.budgets.length) return <p>{t.empty}</p>;
   return (
@@ -96,8 +103,13 @@ export function BudgetResults({
         <section className={styles.stack}>
           <h2 className="rospin-h2">{t.rollup.title}</h2>
           <p className="rospin-help">{t.rollup.help}</p>
-          {rollups.map((project) => (
-            <ProjectRollup key={project.projectCode} project={project} locale={locale} />
+          {rollups.map((summary) => (
+            <ProjectRollup
+              key={summary.projectCode}
+              summary={summary}
+              branches={branches}
+              locale={locale}
+            />
           ))}
         </section>
       ) : null}
@@ -132,15 +144,15 @@ export function BudgetDashboard({
   const manageable = manageableBudgetBranches(viewer);
   const allowed = viewable.length > 0;
   const [filters, setFilters] = useState(NO_FILTERS);
+  const [page, setPage] = useState(1);
   const [version, setVersion] = useState(0);
-  const [dialog, setDialog] = useState<'create' | BudgetSummary | null>(null);
+  const [dialog, setDialog] = useState<'create' | BudgetDto | null>(null);
   const [saved, setSaved] = useState(false);
-  const invalidPeriod = Boolean(filters.from && filters.to && filters.from > filters.to);
   const catalog = useOperationsRead<{ projects: readonly BudgetProject[] }>(
     allowed ? '/api/projects' : null
   );
   const { result, retry } = useOperationsRead<BudgetList>(
-    allowed && !invalidPeriod ? budgetListUrl(filters) : null,
+    allowed ? budgetListUrl(filters, page) : null,
     version
   );
   if (!allowed) return <p className="rospin-alert rospin-alert-info">{t.noAccess}</p>;
@@ -148,6 +160,7 @@ export function BudgetDashboard({
   const projects = catalog.result?.data?.projects ?? [];
   const setFilter = (key: keyof typeof NO_FILTERS) => (value: string) => {
     setFilters((previous) => ({ ...previous, [key]: value }));
+    setPage(1);
     setSaved(false);
   };
   const reload = () => {
@@ -187,8 +200,8 @@ export function BudgetDashboard({
             <select
               id={`${id}-project`}
               className="rospin-select"
-              value={filters.project}
-              onChange={(event) => setFilter('project')(event.target.value)}
+              value={filters.projectCode}
+              onChange={(event) => setFilter('projectCode')(event.target.value)}
             >
               <option value="">{t.filters.allProjects}</option>
               {projects.map((project) => (
@@ -216,32 +229,26 @@ export function BudgetDashboard({
               ))}
             </select>
           </div>
-          {(['from', 'to'] as const).map((key) => (
-            <div key={key} className="rospin-field">
-              <label className="rospin-label" htmlFor={`${id}-${key}`}>
-                {t.filters[key]}
-              </label>
-              <input
-                id={`${id}-${key}`}
-                type="date"
-                className="rospin-input"
-                value={filters[key]}
-                aria-invalid={invalidPeriod}
-                aria-describedby={invalidPeriod ? `${id}-period-error` : undefined}
-                onChange={(event) => setFilter(key)(event.target.value)}
-              />
-            </div>
-          ))}
+          <div className="rospin-field">
+            <label className="rospin-label" htmlFor={`${id}-date`}>
+              {t.filters.date}
+            </label>
+            <input
+              id={`${id}-date`}
+              type="date"
+              className="rospin-input"
+              value={filters.date}
+              onChange={(event) => setFilter('date')(event.target.value)}
+            />
+          </div>
         </div>
-        {invalidPeriod ? (
-          <p id={`${id}-period-error`} role="alert" className="rospin-field-error">
-            {t.filters.invalidPeriod}
-          </p>
-        ) : null}
         <button
           type="button"
           className="rospin-btn rospin-btn-secondary"
-          onClick={() => setFilters(NO_FILTERS)}
+          onClick={() => {
+            setFilters(NO_FILTERS);
+            setPage(1);
+          }}
         >
           {t.filters.reset}
         </button>
@@ -251,8 +258,19 @@ export function BudgetDashboard({
           {t.form.saved}
         </p>
       ) : null}
-      {invalidPeriod ? null : result?.data ? (
-        <BudgetResults data={result.data} viewer={viewer} locale={locale} onEdit={setDialog} />
+      {result?.data ? (
+        <>
+          <BudgetResults
+            data={result.data}
+            viewer={viewer}
+            branches={viewable.filter((branch) => !filters.branch || branch === filters.branch)}
+            locale={locale}
+            onEdit={setDialog}
+          />
+          {result.data.total > result.data.pageSize ? (
+            <PageButtons {...result.data} onPage={setPage} locale={locale} />
+          ) : null}
+        </>
       ) : (
         <LoadState error={result?.error} retry={retry} locale={locale} />
       )}

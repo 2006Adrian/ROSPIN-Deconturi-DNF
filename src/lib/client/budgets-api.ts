@@ -1,22 +1,19 @@
 /**
- * Budget read/write client (#24 / P2-08).
+ * Budget read/write client (#24 / P2-08) for the contract frozen in #95 (docs/api-contract.md §7).
  *
- * The DTO types below follow the field names listed in #95 (P2-02) and ADR-0005. They are local
- * only until #95 publishes `src/shared/dto/budget-dto.ts`; after that they become re-exports.
- * CSRF tokens stay in memory: nothing is written to localStorage or sessionStorage.
+ * Request and response shapes come from the shared DTOs and Zod schemas as types only, so neither
+ * Prisma nor Zod reaches the browser. CSRF tokens stay in memory: nothing is written to
+ * localStorage or sessionStorage.
  */
 
 import { StaffApiClient } from '@/components/expense-detail/staff-api';
-import type { BranchCode } from './types';
-
-export interface BudgetTotals {
-  readonly limitMinor: number;
-  readonly reservedMinor: number;
-  readonly spentMinor: number;
-  readonly advanceMinor: number;
-  /** `B - R - S - A`; negative when overspent, never clamped. */
-  readonly availableMinor: number;
-}
+import type { BudgetDto, BudgetEntryDto, BudgetSummaryDto } from '@/shared/dto/budget-dto';
+import type {
+  BudgetCreateInput,
+  BudgetImpactQuery,
+  BudgetListQuery,
+  BudgetPatchInput,
+} from '@/shared/validation/p2-budget-schemas';
 
 export interface BudgetProject {
   readonly id: string;
@@ -25,109 +22,57 @@ export interface BudgetProject {
   readonly active: boolean;
 }
 
-export interface BudgetSummary extends BudgetTotals {
-  readonly id: string;
-  readonly projectCode: string;
-  readonly projectName: string;
-  readonly branch: BranchCode;
-  readonly periodStart: string;
-  readonly periodEnd: string;
-  readonly version: number;
-}
-
-export type BudgetBranchRollup =
-  | { readonly branch: BranchCode; readonly status: 'NOT_CONFIGURED' }
-  | ({ readonly branch: BranchCode; readonly status: 'CONFIGURED' } & BudgetTotals);
-
-/** Sum of the branch allocations the viewer may see; `totals` is null when none exists. */
-export interface BudgetProjectRollup {
-  readonly projectCode: string;
-  readonly projectName: string;
-  readonly totals: BudgetTotals | null;
-  readonly branches: readonly BudgetBranchRollup[];
-}
-
 export interface BudgetList {
-  readonly budgets: readonly BudgetSummary[];
-  readonly projects: readonly BudgetProjectRollup[];
-}
-
-export const BUDGET_ENTRY_KINDS = [
-  'RESERVE',
-  'RELEASE',
-  'SPEND',
-  'ADVANCE_ISSUE',
-  'ADVANCE_SETTLE',
-  'CORRECTION',
-] as const;
-
-export interface BudgetEntry {
-  readonly id: string;
-  readonly kind: (typeof BUDGET_ENTRY_KINDS)[number];
-  readonly reservedDeltaMinor: number;
-  readonly spentDeltaMinor: number;
-  readonly advanceDeltaMinor: number;
-  readonly actorName: string;
-  readonly createdAt: string;
-}
-
-export interface BudgetEntryPage {
-  readonly entries: readonly BudgetEntry[];
+  readonly budgets: readonly BudgetDto[];
+  /** One summary per project, over the viewer's branches only. */
+  readonly consolidated?: readonly BudgetSummaryDto[];
   readonly total: number;
   readonly page: number;
   readonly pageSize: number;
 }
 
-export type BudgetImpact =
-  | { readonly status: 'NOT_CONFIGURED' }
-  | {
-      readonly status: 'CONFIGURED';
-      readonly amountMinor: number;
-      readonly current: BudgetTotals;
-      readonly projected: BudgetTotals;
-      readonly requiresOverspendJustification: boolean;
-    };
+export interface BudgetEntryPage {
+  readonly entries: readonly BudgetEntryDto[];
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+/** Builds a URL and leaves out empty filters, because the server rejects empty query values. */
+export function withQuery(
+  path: string,
+  query: Readonly<Record<string, string | number | boolean | null | undefined>>
+): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null && value !== '' && value !== false) {
+      params.set(key, String(value));
+    }
+  }
+  return params.size ? `${path}?${params}` : path;
+}
 
 export interface BudgetFilters {
-  readonly project?: string;
-  readonly branch?: string;
-  readonly from?: string;
-  readonly to?: string;
+  readonly projectCode: string;
+  readonly branch: string;
+  readonly date: string;
 }
 
-export interface BudgetImpactSource {
-  readonly sourceType: 'EXPENSE' | 'ADVANCE';
-  readonly sourceId: string;
-}
-
-export interface UpdateBudgetPayload {
-  readonly version: number;
-  readonly periodStart: string;
-  readonly periodEnd: string;
-  readonly limitMinor: number;
-  readonly reason: string;
-  readonly authorizationRef?: string;
-  readonly confirmBelowCommitments?: true;
-}
-
-export interface CreateBudgetPayload
-  extends Omit<UpdateBudgetPayload, 'version' | 'confirmBelowCommitments'> {
-  readonly project: string;
-  readonly branch: BranchCode;
-}
-
-export function budgetListUrl(filters: BudgetFilters): string {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
-  return query.size ? `/api/budgets?${query}` : '/api/budgets';
+export function budgetListUrl(filters: BudgetFilters, page: number): string {
+  const paging = {
+    includeConsolidated: true,
+    page,
+    pageSize: 10,
+  } satisfies Partial<BudgetListQuery>;
+  return withQuery('/api/budgets', { ...filters, ...paging });
 }
 
 export function budgetEntriesUrl(budgetId: string, page: number): string {
-  return `/api/budgets/${encodeURIComponent(budgetId)}/entries?page=${page}&pageSize=10`;
+  return withQuery(`/api/budgets/${encodeURIComponent(budgetId)}/entries`, { page, pageSize: 10 });
 }
 
-export function budgetImpactUrl({ sourceType, sourceId }: BudgetImpactSource): string {
-  return `/api/budgets/impact?${new URLSearchParams({ sourceType, sourceId })}`;
+export function budgetImpactUrl(query: BudgetImpactQuery): string {
+  return withQuery('/api/budgets/impact', query);
 }
 
 export class P2ApiError extends Error {
@@ -194,11 +139,11 @@ export class P2MutationClient {
 }
 
 export class BudgetsApiClient extends P2MutationClient {
-  async createBudget(payload: CreateBudgetPayload): Promise<void> {
+  async createBudget(payload: BudgetCreateInput): Promise<void> {
     await this.send('POST', '/api/budgets', payload);
   }
 
-  async updateBudget(id: string, payload: UpdateBudgetPayload): Promise<void> {
+  async updateBudget(id: string, payload: BudgetPatchInput): Promise<void> {
     await this.send('PATCH', `/api/budgets/${encodeURIComponent(id)}`, payload);
   }
 }

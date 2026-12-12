@@ -44,13 +44,8 @@
   background: var(--rospin-green);
 }
 
-.fill[data-level='WARN_80'],
-.fill[data-level='WARN_90'] {
+.fill[data-level='WARNING'] {
   background: var(--rospin-yellow);
-}
-
-.fill[data-level='WARN_100'] {
-  background: var(--rospin-orange);
 }
 
 .fill[data-level='EXCEEDED'] {

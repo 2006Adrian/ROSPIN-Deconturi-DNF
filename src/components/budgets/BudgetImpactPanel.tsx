@@ -2,12 +2,10 @@
 
 import { useEffect, useId, useRef } from 'react';
 import { formatMinorToRon, type SupportedLocale } from '@/lib/client';
-import {
-  budgetImpactUrl,
-  type BudgetImpact,
-  type BudgetImpactSource,
-} from '@/lib/client/budgets-api';
+import { budgetImpactUrl } from '@/lib/client/budgets-api';
 import { budgetMessages, translateBudgetError } from '@/lib/client/budgets-i18n';
+import type { BudgetImpactDto } from '@/shared/dto/budget-dto';
+import type { BudgetImpactQuery } from '@/shared/validation/p2-budget-schemas';
 import { useOperationsRead } from '@/components/operations/useOperationsRead';
 import { Amount, LevelBadge, NotConfigured } from './BudgetFigures';
 import styles from './Budgets.module.css';
@@ -30,13 +28,13 @@ export function BudgetImpactView({
   justification,
   onJustificationChange,
   errorCode,
-}: JustificationProps & { readonly impact: BudgetImpact | null }) {
+}: JustificationProps & { readonly impact: BudgetImpactDto | null }) {
   const t = budgetMessages(locale);
   const fieldId = useId();
-  const configured = impact?.status === 'CONFIGURED' ? impact : null;
+  const { current, projected } = impact ?? {};
   // The server can still ask for a justification when the preview was missing or out of date.
   const needsJustification =
-    configured?.requiresOverspendJustification || errorCode === 'OVERSPEND_JUSTIFICATION_REQUIRED';
+    impact?.requiresOverspendJustification || errorCode === 'OVERSPEND_JUSTIFICATION_REQUIRED';
   const invalid =
     errorCode === 'OVERSPEND_JUSTIFICATION_REQUIRED' ||
     errorCode === 'SENSITIVE_DATA_FORBIDDEN_IN_TEXT';
@@ -54,32 +52,32 @@ export function BudgetImpactView({
           <p>{t.impact.notConfigured}</p>
         </>
       ) : null}
-      {configured ? (
+      {impact && current && projected ? (
         <>
           <table className={styles.table}>
             <tbody>
               <tr>
                 <th scope="row">{t.impact.before}</th>
                 <td className={styles.amount}>
-                  <Amount minor={configured.current.availableMinor} locale={locale} />
+                  <Amount minor={current.availableMinor} locale={locale} />
                 </td>
               </tr>
               <tr>
                 <th scope="row">{t.impact.amount}</th>
                 <td className={styles.amount}>
-                  {formatMinorToRon(configured.amountMinor, locale)}
+                  {formatMinorToRon(impact.requestedDeltaMinor, locale)}
                 </td>
               </tr>
               <tr>
                 <th scope="row">{t.impact.after}</th>
                 <td className={styles.amount}>
-                  <Amount minor={configured.projected.availableMinor} locale={locale} />
+                  <Amount minor={projected.availableMinor} locale={locale} />
                 </td>
               </tr>
             </tbody>
           </table>
           <p>
-            <LevelBadge totals={configured.projected} locale={locale} />
+            <LevelBadge balance={projected} locale={locale} />
           </p>
         </>
       ) : null}
@@ -120,19 +118,20 @@ export function BudgetImpactView({
  * unavailable, so the caller can run `overspendJustificationError` before sending the approval.
  */
 export function BudgetImpactPanel({
-  source,
+  query,
   onImpact,
   ...view
 }: JustificationProps & {
-  readonly source: BudgetImpactSource;
-  readonly onImpact: (impact: BudgetImpact | null) => void;
+  /** What is being approved. `linkedAdvanceId` lets the server count only the part above the advance. */
+  readonly query: BudgetImpactQuery;
+  readonly onImpact: (impact: BudgetImpactDto | null) => void;
 }) {
-  const { result } = useOperationsRead<BudgetImpact>(budgetImpactUrl(source));
+  const { result } = useOperationsRead<{ impact: BudgetImpactDto }>(budgetImpactUrl(query));
   const report = useRef(onImpact);
   useEffect(() => {
     report.current = onImpact;
   });
-  const impact = result?.data ?? null;
+  const impact = result?.data?.impact ?? null;
   useEffect(() => report.current(impact), [impact]);
   if (!result) {
     return <p role="status">{budgetMessages(view.locale).impact.loading}</p>;

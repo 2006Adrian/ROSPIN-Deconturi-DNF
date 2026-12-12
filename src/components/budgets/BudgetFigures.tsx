@@ -1,30 +1,34 @@
 import { useId } from 'react';
 import { formatMinorToRon, type SupportedLocale } from '@/lib/client';
-import type { BudgetTotals } from '@/lib/client/budgets-api';
 import { budgetMessages } from '@/lib/client/budgets-i18n';
-import { budgetLevel, formatPermille, utilizationPermille } from './budget-domain';
+import type { BudgetBalanceDto } from '@/shared/dto/budget-dto';
+import { highestThreshold } from './budget-domain';
 import styles from './Budgets.module.css';
 
 export function NotConfigured({ locale }: { readonly locale: SupportedLocale }) {
   return <span className="rospin-badge">{budgetMessages(locale).notConfigured}</span>;
 }
 
+function levelText(balance: BudgetBalanceDto, locale: SupportedLocale): string {
+  const t = budgetMessages(locale).utilization;
+  if (balance.healthStatus === 'EXCEEDED') return t.EXCEEDED;
+  const threshold = highestThreshold(balance);
+  if (threshold === null) return t.OK;
+  return threshold >= 100 ? t.FULL : t.WARNING.replace('{threshold}', String(threshold));
+}
+
 export function LevelBadge({
-  totals,
+  balance,
   locale,
 }: {
-  readonly totals: BudgetTotals;
+  readonly balance: BudgetBalanceDto;
   readonly locale: SupportedLocale;
 }) {
-  const level = budgetLevel(totals);
-  const tone =
-    level === 'EXCEEDED' || level === 'WARN_100'
-      ? styles.badgeDanger
-      : level === 'NORMAL'
-        ? 'rospin-badge-paid'
-        : styles.badgeWarn;
+  const tone = { OK: 'rospin-badge-paid', WARNING: styles.badgeWarn, EXCEEDED: styles.badgeDanger };
   return (
-    <span className={`rospin-badge ${tone}`}>{budgetMessages(locale).utilization[level]}</span>
+    <span className={`rospin-badge ${tone[balance.healthStatus]}`}>
+      {levelText(balance, locale)}
+    </span>
   );
 }
 
@@ -44,25 +48,25 @@ export function Amount({
 
 /** Utilization bar plus the same numbers as a table, so the bar is never the only source. */
 export function BudgetFigures({
-  totals,
+  balance,
   locale,
 }: {
-  readonly totals: BudgetTotals;
+  readonly balance: BudgetBalanceDto;
   readonly locale: SupportedLocale;
 }) {
   const t = budgetMessages(locale);
   const labelId = useId();
-  const permille = utilizationPermille(totals);
-  const level = budgetLevel(totals);
-  const percent = permille === null ? t.utilization.noAllocation : formatPermille(permille, locale);
-  const width = Math.min(100, (permille ?? (level === 'EXCEEDED' ? 1000 : 0)) / 10);
+  const { utilizationPercent, healthStatus } = balance;
+  const percent =
+    utilizationPercent === null ? t.utilization.noAllocation : `${utilizationPercent}%`;
+  const width = Math.min(100, utilizationPercent ?? (healthStatus === 'EXCEEDED' ? 100 : 0));
   return (
     <div className={styles.stack}>
       <div className={styles.head}>
         <span id={labelId}>
           {t.utilization.label}: <strong>{percent}</strong>
         </span>
-        <LevelBadge totals={totals} locale={locale} />
+        <LevelBadge balance={balance} locale={locale} />
       </div>
       <div
         className={styles.track}
@@ -71,9 +75,9 @@ export function BudgetFigures({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={width}
-        aria-valuetext={`${percent}, ${t.utilization[level]}`}
+        aria-valuetext={`${percent}, ${levelText(balance, locale)}`}
       >
-        <div className={styles.fill} data-level={level} style={{ width: `${width}%` }} />
+        <div className={styles.fill} data-level={healthStatus} style={{ width: `${width}%` }} />
       </div>
       <table className={styles.table}>
         <caption>{t.totals.caption}</caption>
@@ -88,11 +92,11 @@ export function BudgetFigures({
         <tbody>
           {(
             [
-              ['limit', totals.limitMinor],
-              ['reserved', totals.reservedMinor],
-              ['spent', totals.spentMinor],
-              ['advance', totals.advanceMinor],
-              ['available', totals.availableMinor],
+              ['limit', balance.limitMinor],
+              ['reserved', balance.reservedMinor],
+              ['spent', balance.spentMinor],
+              ['advance', balance.advanceMinor],
+              ['available', balance.availableMinor],
             ] as const
           ).map(([key, minor]) => (
             <tr key={key}>

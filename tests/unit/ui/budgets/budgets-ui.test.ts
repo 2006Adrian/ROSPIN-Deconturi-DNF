@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import React, { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { BudgetEntryKind } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import { AllocationForm } from '@/components/budgets/AllocationDialog';
 import { BudgetFigures } from '@/components/budgets/BudgetFigures';
@@ -9,24 +10,27 @@ import { LedgerTable } from '@/components/budgets/BudgetLedger';
 import { BudgetDashboard, BudgetResults } from '@/components/budgets/BudgetsWorkspace';
 import {
   ALL_BRANCHES,
-  budgetLevel,
-  formatPermille,
+  highestThreshold,
   manageableBudgetBranches,
   overspendJustificationError,
   parseAllocationToMinor,
-  utilizationPermille,
   viewableBudgetBranches,
 } from '@/components/budgets/budget-domain';
 import type { BranchCode, RoleCode, ViewerSessionDto } from '@/lib/client';
-import {
-  BUDGET_ENTRY_KINDS,
-  BudgetsApiClient,
-  budgetListUrl,
-  type BudgetImpact,
-  type BudgetSummary,
-  type BudgetTotals,
-} from '@/lib/client/budgets-api';
+import { BudgetsApiClient, budgetImpactUrl, budgetListUrl } from '@/lib/client/budgets-api';
 import { budgetMessages, translateBudgetError } from '@/lib/client/budgets-i18n';
+import { P2_ERROR_CODES } from '@/shared/contracts/errors';
+import {
+  computeBudgetBalance,
+  type BudgetDto,
+  type BudgetImpactDto,
+} from '@/shared/dto/budget-dto';
+import {
+  BudgetCreateInputSchema,
+  BudgetImpactQuerySchema,
+  BudgetListQuerySchema,
+  BudgetPatchInputSchema,
+} from '@/shared/validation/p2-budget-schemas';
 import { assertMessageParity } from '../i18n/messages-parity.test';
 
 (globalThis as unknown as { React: typeof React }).React = React;
@@ -50,25 +54,50 @@ function viewer(...grants: [RoleCode, BranchCode | null][]): ViewerSessionDto {
   };
 }
 
-function totals(limit: number, reserved: number, spent = 0, advance = 0): BudgetTotals {
-  return {
-    limitMinor: limit,
-    reservedMinor: reserved,
-    spentMinor: spent,
-    advanceMinor: advance,
-    availableMinor: limit - reserved - spent - advance,
-  };
-}
+const balance = (limitMinor: number, reservedMinor: number, spentMinor = 0, advanceMinor = 0) =>
+  computeBudgetBalance({ limitMinor, reservedMinor, spentMinor, advanceMinor });
 
-const budget: BudgetSummary = {
-  ...totals(100_000, 30_000, 40_000, 15_000),
+const budget: BudgetDto = {
   id: 'budget-1',
+  projectId: 'project-1',
   projectCode: 'ROSDC',
   projectName: 'ROSDC',
   branch: 'CLUJ_NAPOCA',
   periodStart: '2026-01-01',
   periodEnd: '2026-12-31',
+  limitMinor: 100_000,
+  authorizationRef: null,
+  createdById: null,
   version: 3,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  balance: balance(100_000, 30_000, 40_000, 15_000),
+};
+
+const notConfigured: BudgetImpactDto = {
+  status: 'NOT_CONFIGURED',
+  policyMode: 'WARN_ONLY',
+  budgetId: null,
+  projectCode: 'ROSDC',
+  branch: 'CLUJ_NAPOCA',
+  periodStart: null,
+  periodEnd: null,
+  requestedDeltaMinor: 20_000,
+  current: null,
+  projected: null,
+  crossedThresholds: [],
+  wouldOverspend: false,
+  requiresOverspendJustification: false,
+};
+
+const overspend: BudgetImpactDto = {
+  ...notConfigured,
+  status: 'CONFIGURED',
+  budgetId: budget.id,
+  current: budget.balance,
+  projected: balance(100_000, 105_000),
+  wouldOverspend: true,
+  requiresOverspendJustification: true,
 };
 
 const noop = () => undefined;
@@ -82,8 +111,15 @@ describe('P2-08 budget messages (#24)', () => {
       >;
     expect(() => assertMessageParity(load('ro'), load('en'))).not.toThrow();
     for (const locale of ['ro', 'en'] as const) {
-      for (const kind of BUDGET_ENTRY_KINDS) {
+      for (const kind of Object.values(BudgetEntryKind)) {
         expect(budgetMessages(locale).ledger[kind]).toBeTruthy();
+      }
+      for (const code of [
+        'OVERSPEND_JUSTIFICATION_REQUIRED',
+        'ALLOCATION_REDUCTION_REASON_REQUIRED',
+        'BUDGET_NOT_CONFIGURED',
+      ] as const) {
+        expect(budgetMessages(locale).errors[P2_ERROR_CODES[code]]).toBeTruthy();
       }
     }
   });
@@ -97,21 +133,14 @@ describe('P2-08 budget messages (#24)', () => {
 });
 
 describe('P2-08 budget rules', () => {
-  it('warns at exactly 80, 90 and 100% and reports overspend only below zero', () => {
-    expect(budgetLevel(totals(100_000, 79_999))).toBe('NORMAL');
-    expect(budgetLevel(totals(100_000, 80_000))).toBe('WARN_80');
-    expect(budgetLevel(totals(100_000, 0, 90_000))).toBe('WARN_90');
-    expect(budgetLevel(totals(100_000, 0, 0, 100_000))).toBe('WARN_100');
-    expect(budgetLevel(totals(100_000, 100_001))).toBe('EXCEEDED');
-    expect(budgetLevel(totals(0, 0))).toBe('NORMAL');
-    expect(budgetLevel(totals(0, 1))).toBe('EXCEEDED');
-  });
-
-  it('never rounds utilization up to the next threshold', () => {
-    expect(utilizationPermille(totals(100_000, 79_999))).toBe(799);
-    expect(utilizationPermille(totals(0, 0))).toBeNull();
-    expect(formatPermille(1205, 'ro')).toBe('120,5%');
-    expect(formatPermille(1205, 'en')).toBe('120.5%');
+  it('picks the highest threshold reached, whatever thresholds the server uses', () => {
+    expect(highestThreshold(balance(100_000, 79_999))).toBeNull();
+    expect(highestThreshold(balance(100_000, 95_000))).toBe(90);
+    const custom = computeBudgetBalance(
+      { limitMinor: 100, reservedMinor: 60, spentMinor: 0, advanceMinor: 0 },
+      [50]
+    );
+    expect(highestThreshold(custom)).toBe(50);
   });
 
   it('parses allocations with integers only, allows 0 and caps at 20M RON', () => {
@@ -133,19 +162,12 @@ describe('P2-08 budget rules', () => {
   });
 
   it('asks for a justification only when the server says so, and never for a missing budget', () => {
-    const impact: BudgetImpact = {
-      status: 'CONFIGURED',
-      amountMinor: 20_000,
-      current: budget,
-      projected: totals(100_000, 105_000),
-      requiresOverspendJustification: true,
-    };
-    expect(overspendJustificationError(impact, '  ')).toBe('OVERSPEND_JUSTIFICATION_REQUIRED');
-    expect(overspendJustificationError(impact, 'Cheltuială urgentă')).toBeNull();
-    expect(overspendJustificationError(impact, SYNTHETIC_IBAN)).toBe(
+    expect(overspendJustificationError(overspend, '  ')).toBe('OVERSPEND_JUSTIFICATION_REQUIRED');
+    expect(overspendJustificationError(overspend, 'Cheltuială urgentă')).toBeNull();
+    expect(overspendJustificationError(overspend, SYNTHETIC_IBAN)).toBe(
       'SENSITIVE_DATA_FORBIDDEN_IN_TEXT'
     );
-    expect(overspendJustificationError({ status: 'NOT_CONFIGURED' }, '')).toBeNull();
+    expect(overspendJustificationError(notConfigured, '')).toBeNull();
     expect(overspendJustificationError(null, '')).toBeNull();
   });
 });
@@ -153,10 +175,10 @@ describe('P2-08 budget rules', () => {
 describe('P2-08 budget screens', () => {
   it('shows the bar with a text equivalent and the five amounts as a table', () => {
     const html = renderToStaticMarkup(
-      createElement(BudgetFigures, { totals: budget, locale: 'ro' })
+      createElement(BudgetFigures, { balance: budget.balance, locale: 'ro' })
     );
     expect(html).toContain('role="meter"');
-    expect(html).toContain('aria-valuetext="85,0%, Peste 80% utilizat"');
+    expect(html).toContain('aria-valuetext="85%, Peste 80% utilizat"');
     for (const label of ['limit', 'reserved', 'spent', 'advance', 'available'] as const) {
       expect(html).toContain(ro.totals[label]);
     }
@@ -165,10 +187,10 @@ describe('P2-08 budget screens', () => {
 
   it('shows a negative available amount as it is while the bar stays at 100', () => {
     const html = renderToStaticMarkup(
-      createElement(BudgetFigures, { totals: totals(100_000, 120_500), locale: 'ro' })
+      createElement(BudgetFigures, { balance: balance(100_000, 120_500), locale: 'ro' })
     );
     expect(html).toContain('-205,00 RON');
-    expect(html).toContain('120,5%');
+    expect(html).toContain('120%');
     expect(html).toContain('aria-valuenow="100"');
     expect(html).toContain(ro.utilization.EXCEEDED);
   });
@@ -178,20 +200,34 @@ describe('P2-08 budget screens', () => {
       createElement(BudgetResults, {
         locale: 'ro',
         viewer: who,
+        branches: ['CLUJ_NAPOCA', 'BUZAU'],
         onEdit: noop,
         data: {
           budgets: [budget],
-          projects: [
+          total: 1,
+          page: 1,
+          pageSize: 10,
+          consolidated: [
             {
+              status: 'CONFIGURED',
               projectCode: 'ROSDC',
               projectName: 'ROSDC',
-              totals: budget,
-              branches: [
-                { ...budget, status: 'CONFIGURED' },
-                { branch: 'BUZAU', status: 'NOT_CONFIGURED' },
-              ],
+              branch: null,
+              isConsolidated: true,
+              includedBranches: ['CLUJ_NAPOCA'],
+              budgetCount: 1,
+              balance: budget.balance,
+              budgets: [budget],
             },
-            { projectCode: 'OTHER', projectName: 'Altele', totals: null, branches: [] },
+            {
+              status: 'NOT_CONFIGURED',
+              projectCode: 'OTHER',
+              branch: null,
+              isConsolidated: true,
+              includedBranches: [],
+              budgetCount: 0,
+              balance: null,
+            },
           ],
         },
       })
@@ -264,6 +300,11 @@ describe('P2-08 budget screens', () => {
         entries: [
           {
             id: 'entry-1',
+            budgetId: 'budget-1',
+            sourceType: 'EXPENSE',
+            sourceId: 'expense-1',
+            sourceVersion: 1,
+            actorId: 'actor-1',
             kind: 'SPEND',
             reservedDeltaMinor: -5_000,
             spentDeltaMinor: 5_000,
@@ -282,14 +323,7 @@ describe('P2-08 budget screens', () => {
   });
 
   it('asks for a justification on overspend and links the error to the field', () => {
-    const impact: BudgetImpact = {
-      status: 'CONFIGURED',
-      amountMinor: 20_000,
-      current: budget,
-      projected: totals(100_000, 105_000),
-      requiresOverspendJustification: true,
-    };
-    const render = (errorCode: string | null, value: BudgetImpact | null = impact) =>
+    const render = (errorCode: string | null, value: BudgetImpactDto | null = overspend) =>
       renderToStaticMarkup(
         createElement(BudgetImpactView, {
           impact: value,
@@ -302,7 +336,7 @@ describe('P2-08 budget screens', () => {
     expect(render(null)).toContain('-50,00 RON');
     expect(render(null)).toContain('aria-invalid="false"');
     expect(render('OVERSPEND_JUSTIFICATION_REQUIRED')).toContain('aria-invalid="true"');
-    expect(render(null, { status: 'NOT_CONFIGURED' })).not.toContain('<textarea');
+    expect(render(null, notConfigured)).not.toContain('<textarea');
     expect(render(null, null)).toContain(ro.impact.unavailable);
     // The preview failed but the server asked for a justification on approval.
     expect(render('OVERSPEND_JUSTIFICATION_REQUIRED', null)).toContain('<textarea');
@@ -317,6 +351,8 @@ describe('P2-08 budgets API client', () => {
     periodEnd: '2026-12-31',
     limitMinor: 50_000,
     reason: 'Realocare',
+    authorizationRef: null,
+    confirmBelowCommitments: true,
   };
 
   it('sends the session CSRF token and refreshes a stale one once', async () => {
@@ -345,10 +381,29 @@ describe('P2-08 budgets API client', () => {
     }
   });
 
-  it('leaves empty filters out of the list URL', () => {
-    expect(budgetListUrl({ project: '', branch: '' })).toBe('/api/budgets');
-    expect(budgetListUrl({ project: 'ROSDC', from: '2026-01-01' })).toBe(
-      '/api/budgets?project=ROSDC&from=2026-01-01'
-    );
+  it('sends only what the frozen schemas accept', () => {
+    const { version, confirmBelowCommitments, ...shared } = payload;
+    expect(
+      BudgetPatchInputSchema.safeParse({ ...shared, version, confirmBelowCommitments }).success
+    ).toBe(true);
+    expect(
+      BudgetCreateInputSchema.safeParse({ ...shared, projectCode: 'ROSDC', branch: 'BUZAU' })
+        .success
+    ).toBe(true);
+    const query = (url: string) =>
+      Object.fromEntries(new URL(url, 'http://localhost').searchParams);
+    for (const filters of [
+      { projectCode: '', branch: '', date: '' },
+      { projectCode: 'ROSDC', branch: 'BUZAU', date: '2026-12-13' },
+    ]) {
+      expect(BudgetListQuerySchema.safeParse(query(budgetListUrl(filters, 1))).success).toBe(true);
+    }
+    const impactUrl = budgetImpactUrl({
+      projectCode: 'ROSDC',
+      branch: 'BUZAU',
+      amountMinor: 0,
+      linkedAdvanceId: 'advance-1',
+    });
+    expect(BudgetImpactQuerySchema.safeParse(query(impactUrl)).success).toBe(true);
   });
 });

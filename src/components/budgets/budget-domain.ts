@@ -6,7 +6,7 @@ import {
   type SupportedLocale,
   type ViewerSessionDto,
 } from '@/lib/client';
-import type { BudgetImpact, BudgetTotals } from '@/lib/client/budgets-api';
+import type { BudgetBalanceDto, BudgetImpactDto } from '@/shared/dto/budget-dto';
 import { detectForbiddenIbanInText } from '@/shared/privacy/iban-detector';
 
 export const ALL_BRANCHES: readonly BranchCode[] = [
@@ -34,31 +34,9 @@ export const viewableBudgetBranches = (viewer: ViewerSessionDto) =>
 export const manageableBudgetBranches = (viewer: ViewerSessionDto) =>
   branchesForRoles(viewer, ['FINANCIAR']);
 
-export function committedMinor(totals: BudgetTotals): number {
-  return totals.reservedMinor + totals.spentMinor + totals.advanceMinor;
-}
-
-export type BudgetLevel = 'NORMAL' | 'WARN_80' | 'WARN_90' | 'WARN_100' | 'EXCEEDED';
-
-export function budgetLevel(totals: BudgetTotals): BudgetLevel {
-  if (totals.availableMinor < 0) return 'EXCEEDED';
-  if (totals.limitMinor === 0) return 'NORMAL';
-  const used = committedMinor(totals) * 100;
-  for (const threshold of [100, 90, 80] as const) {
-    if (used >= totals.limitMinor * threshold) return `WARN_${threshold}`;
-  }
-  return 'NORMAL';
-}
-
-/** Utilization in tenths of a percent, rounded down; null when nothing is allocated. */
-export function utilizationPermille(totals: BudgetTotals): number | null {
-  if (totals.limitMinor === 0) return null;
-  return Math.floor((committedMinor(totals) * 1000) / totals.limitMinor);
-}
-
-export function formatPermille(permille: number, locale: SupportedLocale): string {
-  const whole = Math.trunc(permille / 10);
-  return `${whole}${locale === 'ro' ? ',' : '.'}${permille % 10}%`;
+/** Highest warning threshold reached (the server configures them, by default 80/90/100%). */
+export function highestThreshold(balance: BudgetBalanceDto): number | null {
+  return balance.crossedThresholds.length ? Math.max(...balance.crossedThresholds) : null;
 }
 
 export function formatDeltaMinor(amountMinor: number, locale: SupportedLocale): string {
@@ -70,6 +48,13 @@ export function formatDay(day: string, locale: SupportedLocale): string {
     locale === 'ro' ? 'ro-RO' : 'en-GB',
     { timeZone: 'UTC' }
   );
+}
+
+export function formatPeriod(
+  budget: { readonly periodStart: string; readonly periodEnd: string },
+  locale: SupportedLocale
+): string {
+  return `${formatDay(budget.periodStart, locale)} – ${formatDay(budget.periodEnd, locale)}`;
 }
 
 /** Integer-only parsing; unlike an expense line, an allocation may be 0 and go up to 20M RON. */
@@ -86,18 +71,21 @@ export function allocationToInput(minor: number): string {
 
 export const containsIban = (text: string) => detectForbiddenIbanInText(text, 'text').detected;
 
+/** Same minimums as `p2-budget-schemas.ts`, which cannot be bundled because it loads Prisma enums. */
+export const MIN_REASON_LENGTH = 3;
+export const MIN_JUSTIFICATION_LENGTH = 5;
+
 /**
  * Error code for the justification field, or null when the approval may be sent.
  * A missing impact or budget never blocks: the server re-checks on approval (WARN_ONLY).
  */
 export function overspendJustificationError(
-  impact: BudgetImpact | null,
+  impact: BudgetImpactDto | null,
   justification: string
 ): 'OVERSPEND_JUSTIFICATION_REQUIRED' | 'SENSITIVE_DATA_FORBIDDEN_IN_TEXT' | null {
   if (containsIban(justification)) return 'SENSITIVE_DATA_FORBIDDEN_IN_TEXT';
-  return impact?.status === 'CONFIGURED' &&
-    impact.requiresOverspendJustification &&
-    !justification.trim()
+  return impact?.requiresOverspendJustification &&
+    justification.trim().length < MIN_JUSTIFICATION_LENGTH
     ? 'OVERSPEND_JUSTIFICATION_REQUIRED'
     : null;
 }

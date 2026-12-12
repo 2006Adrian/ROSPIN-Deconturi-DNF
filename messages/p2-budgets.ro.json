@@ -15,10 +15,8 @@
     "allProjects": "Toate proiectele",
     "branch": "Filială",
     "allBranches": "Toate filialele mele",
-    "from": "De la",
-    "to": "Până la",
     "reset": "Resetează filtrele",
-    "invalidPeriod": "Data de început trebuie să fie înainte de data de sfârșit."
+    "date": "Valabile la data"
   },
   "totals": {
     "limit": "Alocat (B)",
@@ -33,10 +31,9 @@
   "utilization": {
     "label": "Grad de utilizare",
     "noAllocation": "Fără sumă alocată",
-    "NORMAL": "În limită",
-    "WARN_80": "Peste 80% utilizat",
-    "WARN_90": "Peste 90% utilizat",
-    "WARN_100": "Buget utilizat integral",
+    "OK": "În limită",
+    "WARNING": "Peste {threshold}% utilizat",
+    "FULL": "Buget utilizat integral",
     "EXCEEDED": "Buget depășit"
   },
   "rollup": {
@@ -74,7 +71,7 @@
     "requiredField": "Completează proiectul, filiala și perioada.",
     "invalidPeriod": "Data de început trebuie să fie înainte de data de sfârșit.",
     "invalidLimit": "Introdu o sumă validă, cu cel mult 2 zecimale și maximum 20.000.000 RON.",
-    "reasonRequired": "Scrie motivul modificării.",
+    "reasonRequired": "Scrie motivul modificării, cu cel puțin 3 caractere.",
     "confirmRequired": "Bifează confirmarea pentru a reduce alocarea sub angajamente."
   },
   "ledger": {
@@ -99,11 +96,10 @@
     "loading": "Se calculează efectul asupra bugetului…",
     "unavailable": "Efectul asupra bugetului nu a putut fi calculat. Poți aproba în continuare.",
     "before": "Disponibil acum",
-    "amount": "Suma acestei cereri",
+    "amount": "Se rezervă din buget",
     "after": "Disponibil după aprobare",
     "overspend": "Aprobarea lasă bugetul pe minus. Poți aproba, dar trebuie să explici de ce.",
     "justification": "Justificarea depășirii (obligatorie)",
-    "justificationRequired": "Scrie de ce aprobi peste buget.",
     "notConfigured": "Proiectul nu are buget configurat pentru această perioadă. Poți aproba normal."
   },
   "errors": {
@@ -113,7 +109,7 @@
     "FEATURE_DISABLED": "Bugetele pe proiect sunt dezactivate în această instalare.",
     "BRANCH_NOT_ALLOWED": "Nu ai acces la filiala aleasă.",
     "ALLOCATION_REDUCTION_REASON_REQUIRED": "Alocarea scade sub angajamentele existente. Scrie motivul și bifează confirmarea.",
-    "OVERSPEND_JUSTIFICATION_REQUIRED": "Aprobarea depășește bugetul. Scrie o justificare.",
+    "OVERSPEND_JUSTIFICATION_REQUIRED": "Aprobarea depășește bugetul. Scrie o justificare de cel puțin 5 caractere.",
     "BUDGET_NOT_CONFIGURED": "Nu există un buget configurat pentru această perioadă."
   }
 }

@@ -15,10 +15,8 @@
     "allProjects": "All projects",
     "branch": "Branch",
     "allBranches": "All my branches",
-    "from": "From",
-    "to": "To",
     "reset": "Reset filters",
-    "invalidPeriod": "The start date must be before the end date."
+    "date": "Valid on"
   },
   "totals": {
     "limit": "Allocated (B)",
@@ -33,10 +31,9 @@
   "utilization": {
     "label": "Utilization",
     "noAllocation": "No amount allocated",
-    "NORMAL": "Within limit",
-    "WARN_80": "Over 80% used",
-    "WARN_90": "Over 90% used",
-    "WARN_100": "Budget fully used",
+    "OK": "Within limit",
+    "WARNING": "Over {threshold}% used",
+    "FULL": "Budget fully used",
     "EXCEEDED": "Over budget"
   },
   "rollup": {
@@ -74,7 +71,7 @@
     "requiredField": "Fill in the project, branch and period.",
     "invalidPeriod": "The start date must be before the end date.",
     "invalidLimit": "Enter a valid amount with at most 2 decimals, up to 20,000,000 RON.",
-    "reasonRequired": "Enter the reason for the change.",
+    "reasonRequired": "Enter the reason for the change, at least 3 characters.",
     "confirmRequired": "Tick the confirmation to reduce the allocation below commitments."
   },
   "ledger": {
@@ -99,11 +96,10 @@
     "loading": "Calculating the budget impact…",
     "unavailable": "The budget impact could not be calculated. You can still approve.",
     "before": "Available now",
-    "amount": "Amount of this request",
+    "amount": "Reserved from the budget",
     "after": "Available after approval",
     "overspend": "This approval takes the budget below zero. You can approve, but you must explain why.",
     "justification": "Overspend justification (required)",
-    "justificationRequired": "Explain why you are approving over budget.",
     "notConfigured": "The project has no budget configured for this period. You can approve as usual."
   },
   "errors": {
@@ -113,7 +109,7 @@
     "FEATURE_DISABLED": "Project budgets are disabled in this installation.",
     "BRANCH_NOT_ALLOWED": "You do not have access to the selected branch.",
     "ALLOCATION_REDUCTION_REASON_REQUIRED": "The allocation drops below existing commitments. Enter the reason and tick the confirmation.",
-    "OVERSPEND_JUSTIFICATION_REQUIRED": "This approval exceeds the budget. Enter a justification.",
+    "OVERSPEND_JUSTIFICATION_REQUIRED": "This approval exceeds the budget. Enter a justification of at least 5 characters.",
     "BUDGET_NOT_CONFIGURED": "No budget is configured for this period."
   }
 }

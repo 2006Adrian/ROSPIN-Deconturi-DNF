@@ -11,14 +11,14 @@ import {
   apiErrorCode,
   defaultBudgetsApiClient,
   type BudgetProject,
-  type BudgetSummary,
   type BudgetsApiClient,
 } from '@/lib/client/budgets-api';
 import { budgetMessages, translateBudgetError } from '@/lib/client/budgets-i18n';
+import type { BudgetDto } from '@/shared/dto/budget-dto';
 import {
   allocationToInput,
-  committedMinor,
   containsIban,
+  MIN_REASON_LENGTH,
   parseAllocationToMinor,
 } from './budget-domain';
 import { Dialog } from './Dialog';
@@ -27,7 +27,7 @@ import styles from './Budgets.module.css';
 export interface AllocationFormProps {
   readonly locale: SupportedLocale;
   /** Present when editing; absent when creating. */
-  readonly budget?: BudgetSummary;
+  readonly budget?: BudgetDto;
   readonly projects: readonly BudgetProject[];
   readonly branches: readonly BranchCode[];
   readonly apiClient?: BudgetsApiClient;
@@ -55,18 +55,18 @@ export function AllocationForm({
   const [branch, setBranch] = useState<BranchCode | ''>(
     branches.length === 1 ? (branches[0] ?? '') : ''
   );
-  const [periodStart, setPeriodStart] = useState(budget?.periodStart.slice(0, 10) ?? '');
-  const [periodEnd, setPeriodEnd] = useState(budget?.periodEnd.slice(0, 10) ?? '');
+  const [periodStart, setPeriodStart] = useState(budget?.periodStart ?? '');
+  const [periodEnd, setPeriodEnd] = useState(budget?.periodEnd ?? '');
   const [limit, setLimit] = useState(budget ? allocationToInput(budget.limitMinor) : '');
   const [reason, setReason] = useState('');
-  const [authorizationRef, setAuthorizationRef] = useState('');
+  const [authorizationRef, setAuthorizationRef] = useState(budget?.authorizationRef ?? '');
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [serverCode, setServerCode] = useState<string | null>(null);
 
   const limitMinor = parseAllocationToMinor(limit);
-  const commitments = budget ? committedMinor(budget) : 0;
+  const commitments = budget?.balance.committedTotalMinor ?? 0;
   // Commitments can grow while the form is open, so the server may ask for this confirmation too.
   const belowCommitments =
     (budget !== undefined && limitMinor !== null && limitMinor < commitments) ||
@@ -78,7 +78,7 @@ export function AllocationForm({
     }
     if (periodStart > periodEnd) return t.form.invalidPeriod;
     if (limitMinor === null) return t.form.invalidLimit;
-    if (!reason.trim()) return t.form.reasonRequired;
+    if (reason.trim().length < MIN_REASON_LENGTH) return t.form.reasonRequired;
     if (containsIban(reason) || containsIban(authorizationRef)) {
       return t.errors.SENSITIVE_DATA_FORBIDDEN_IN_TEXT;
     }
@@ -99,7 +99,7 @@ export function AllocationForm({
       periodEnd,
       limitMinor,
       reason: reason.trim(),
-      ...(authorizationRef.trim() ? { authorizationRef: authorizationRef.trim() } : {}),
+      authorizationRef: authorizationRef.trim() || null,
     };
     try {
       if (budget) {
@@ -109,7 +109,7 @@ export function AllocationForm({
           ...(belowCommitments ? { confirmBelowCommitments: true as const } : {}),
         });
       } else if (branch) {
-        await apiClient.createBudget({ ...shared, project, branch });
+        await apiClient.createBudget({ ...shared, projectCode: project, branch });
       }
       onSaved();
     } catch (caught) {
@@ -229,7 +229,7 @@ export function AllocationForm({
           id={`${id}-reason`}
           className={styles.textarea}
           required
-          maxLength={1000}
+          maxLength={500}
           aria-describedby={`${id}-text-help`}
           value={reason}
           onChange={(event) => setReason(event.target.value)}
@@ -243,7 +243,7 @@ export function AllocationForm({
           id={`${id}-ref`}
           className="rospin-input"
           autoComplete="off"
-          maxLength={200}
+          maxLength={120}
           aria-describedby={`${id}-text-help`}
           value={authorizationRef}
           onChange={(event) => setAuthorizationRef(event.target.value)}

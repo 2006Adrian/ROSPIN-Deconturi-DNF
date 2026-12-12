@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import type { SupportedLocale } from '@/lib/client';
-import { budgetEntriesUrl, type BudgetEntry, type BudgetEntryPage } from '@/lib/client/budgets-api';
+import { budgetEntriesUrl, type BudgetEntryPage } from '@/lib/client/budgets-api';
 import { budgetMessages } from '@/lib/client/budgets-i18n';
+import type { BudgetEntryDto } from '@/shared/dto/budget-dto';
 import { LoadState, PageButtons } from '@/components/operations/ExpenseReadPanels';
 import { useOperationsRead } from '@/components/operations/useOperationsRead';
 import { formatDeltaMinor } from './budget-domain';
@@ -13,7 +14,7 @@ export function LedgerTable({
   entries,
   locale,
 }: {
-  readonly entries: readonly BudgetEntry[];
+  readonly entries: readonly BudgetEntryDto[];
   readonly locale: SupportedLocale;
 }) {
   const t = budgetMessages(locale).ledger;
@@ -48,7 +49,7 @@ export function LedgerTable({
                 })}
               </time>
             </td>
-            <td data-label={t.actor}>{entry.actorName}</td>
+            <td data-label={t.actor}>{entry.actorName ?? '—'}</td>
             <td className={styles.amount} data-label={t.reserved}>
               {formatDeltaMinor(entry.reservedDeltaMinor, locale)}
             </td>
