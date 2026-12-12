@@ -39,7 +39,9 @@ export type AttachmentSensitivityCode = 'UNCLASSIFIED' | 'STANDARD' | 'RESTRICTE
 export type AttachmentClassificationSourceCode =
   | 'UPLOADER_ATTESTATION'
   | 'FINANCE_OVERRIDE'
-  | 'DEMO_FIXTURE';
+  | 'FINANCE_REVIEW'
+  | 'DEMO_FIXTURE'
+  | 'AUTO_OCR_REDACTION';
 
 export interface ViewerRoleGrantDto {
   readonly role: RoleCode;
@@ -81,9 +83,18 @@ export interface ClientExpenseLineDto {
   readonly expenseId: string;
   readonly date: string | null;
   readonly supplier: string | null;
+  readonly supplierCui?: string | null;
+  readonly description?: string | null;
   readonly documentType: DocumentTypeCode | null;
   readonly documentNumber: string | null;
   readonly amountMinor: number | null;
+  readonly originalCurrency?: string | null;
+  readonly originalAmountMinor?: number | null;
+  readonly exchangeRateMicros?: number | null;
+  readonly exchangeRateDate?: string | null;
+  readonly exchangeRateSource?: string | null;
+  readonly exchangeRateVerifiedById?: string | null;
+  readonly exchangeRateVerifiedAt?: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly attachments?: readonly ClientAttachmentDto[];
@@ -117,9 +128,16 @@ export interface VolunteerExpenseDto {
 export interface DraftExpenseLinePayload {
   readonly date?: string | null;
   readonly supplier?: string | null;
+  readonly supplierCui?: string | null;
+  readonly description?: string | null;
   readonly documentType?: DocumentTypeCode | null;
   readonly documentNumber?: string | null;
   readonly amountMinor?: number | null;
+  readonly originalCurrency?: string | null;
+  readonly originalAmountMinor?: number | null;
+  readonly exchangeRateMicros?: number | null;
+  readonly exchangeRateDate?: string | null;
+  readonly exchangeRateSource?: string | null;
 }
 
 export interface CreateDraftExpensePayload {
@@ -139,9 +157,16 @@ export interface UpsertLinePayload {
   readonly version: number;
   readonly date?: string | null;
   readonly supplier?: string | null;
+  readonly supplierCui?: string | null;
+  readonly description?: string | null;
   readonly documentType?: DocumentTypeCode | null;
   readonly documentNumber?: string | null;
   readonly amountMinor?: number | null;
+  readonly originalCurrency?: string | null;
+  readonly originalAmountMinor?: number | null;
+  readonly exchangeRateMicros?: number | null;
+  readonly exchangeRateDate?: string | null;
+  readonly exchangeRateSource?: string | null;
 }
 
 export interface UploadAttachmentInput {
