@@ -31,6 +31,8 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/src/shared/contracts ./src/shared/contracts
+COPY --from=builder /app/assets ./assets
+COPY --from=builder /app/scripts/smoke-pdf-fonts.mjs ./scripts/smoke-pdf-fonts.mjs
 COPY --from=builder /app/docker-entrypoint.sh ./docker-entrypoint.sh
 
 RUN chmod +x ./docker-entrypoint.sh
