@@ -1,0 +1,76 @@
+/* ============================================================================
+ * ROSPIN Platform — Module 3: Deconturi Global Stylesheet (#15 / G0-10)
+ * Aligned with www.rospin.org & platform.rospin.org dark-space design tokens:
+ * - Zero external CDN requests (offline Docker safe, E16)
+ * - 360px+ mobile-first safe (`overflow-x: clip`, `min-width: 0`)
+ * - Accessible keyboard focus outlines & `prefers-reduced-motion` support
+ * ============================================================================ */
+
+:root {
+  color-scheme: dark;
+  --c-dark: #0a0a0a;
+  --c-dark-2: #111111;
+  --c-dark-3: #1a1a1a;
+  --c-dark-4: #222222;
+  --c-yellow: #ffd12d;
+  --c-blue: #14b4e4;
+  --c-orange: #f46c34;
+  --c-red: #c42c22;
+  --c-green: #4ade80;
+  --text-primary: #fffffff2;
+  --text-secondary: #ffffffa6;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--c-dark);
+  color: var(--text-primary);
+  font-family:
+    'Montserrat',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  line-height: 1.5;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+img,
+svg {
+  max-width: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  max-width: 100%;
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-yellow);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

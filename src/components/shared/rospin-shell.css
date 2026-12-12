@@ -2,11 +2,11 @@
 
 :root {
   --rospin-bg: #0a0a0a;
-  --rospin-surface: #121216;
-  --rospin-card: #191a20;
-  --rospin-card-hover: #21232b;
-  --rospin-border: #2c2f3a;
-  --rospin-border-strong: #434857;
+  --rospin-surface: #111111;
+  --rospin-card: #1a1a1a;
+  --rospin-card-hover: #222222;
+  --rospin-border: rgba(255, 255, 255, 0.1);
+  --rospin-border-strong: rgba(255, 255, 255, 0.22);
   --rospin-text: #f5f7fa;
   --rospin-text-muted: #b8c0cc;
   --rospin-yellow: #ffd12d;
@@ -35,6 +35,7 @@
   background: var(--rospin-bg);
   color: var(--rospin-text);
   font-family:
+    'Montserrat',
     system-ui,
     -apple-system,
     'Segoe UI',
@@ -165,7 +166,7 @@
 }
 
 .rospin-main {
-  max-width: 1080px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 1.25rem 1rem 3rem;
 }
@@ -586,4 +587,33 @@
   border: 1px solid var(--rospin-border);
   background: var(--rospin-surface);
   font-size: 0.85rem;
+}
+
+/* 360px mobile-first overflow & focus hardening (#15 / G0-10) */
+.rospin-mono,
+.rospin-user-chip {
+  overflow-wrap: anywhere;
+}
+
+.rospin-btn:focus-visible,
+.rospin-nav-link:focus-visible,
+.rospin-input:focus-visible,
+.rospin-select:focus-visible,
+.rospin-textarea:focus-visible {
+  outline: 2px solid var(--rospin-yellow);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .rospin-header-inner,
+  .rospin-main {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .rospin-btn {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+  }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { validateRejectReasonClient } from './staff-domain';
 import { getStaffMessages, type StaffLocale } from './staff-i18n';
 
@@ -30,6 +30,18 @@ export function RejectModal({
   const t = getStaffMessages(locale);
   const [reason, setReason] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const submittingRef = useRef(submitting);
+  const onCancelRef = useRef(onCancel);
+
+  useEffect(() => {
+    submittingRef.current = submitting;
+  }, [submitting]);
+
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
 
   useEffect(() => {
     if (!open) {
@@ -38,16 +50,51 @@ export function RejectModal({
     }
   }, [open, expenseId]);
 
+  // Focus restoration must depend ONLY on `open`. If it also depended on `submitting` or
+  // `onCancel` (inline arrow in the parent), cleanup would fire while the modal is still open
+  // and steal focus back to the trigger behind the dialog.
   useEffect(() => {
     if (!open) return;
+    previouslyFocusedRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      previouslyFocusedRef.current?.focus();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+
     function onKeyDown(ev: KeyboardEvent) {
-      if (ev.key === 'Escape' && !submitting) {
-        onCancel();
+      if (ev.key === 'Escape' && !submittingRef.current) {
+        onCancelRef.current();
+        return;
+      }
+      if (ev.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]'
+          )
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0]!;
+        const last = focusable[focusable.length - 1]!;
+        const active = document.activeElement;
+        if (!dialogRef.current.contains(active)) {
+          ev.preventDefault();
+          first.focus();
+        } else if (ev.shiftKey && active === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && active === last) {
+          ev.preventDefault();
+          first.focus();
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, submitting, onCancel]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -76,7 +123,7 @@ export function RejectModal({
       aria-modal="true"
       aria-labelledby="reject-modal-title"
     >
-      <div className="staff-modal">
+      <div className="staff-modal" ref={dialogRef}>
         <h2 id="reject-modal-title" className="staff-card-title">
           {t.rejectModal.title} — <span className="staff-mono">{expenseId.slice(0, 12)}</span>
         </h2>
