@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { AppError, ERROR_CODES } from '@/shared/contracts/errors';
 
+export function parseReadParams<T>(input: unknown, schema: z.ZodType<T, z.ZodTypeDef, unknown>): T {
+  const result = schema.safeParse(input);
+  if (!result.success)
+    throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
+  return result.data;
+}
+
 export function parseReadQuery<T>(
   request: Request,
   schema: z.ZodType<T, z.ZodTypeDef, unknown>
