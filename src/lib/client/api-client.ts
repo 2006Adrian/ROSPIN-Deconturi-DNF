@@ -78,7 +78,10 @@ export interface VolunteerApiClient {
   ): Promise<{ attachment?: ClientAttachmentDto; expense?: VolunteerExpenseDto }>;
   deleteAttachment(attachmentId: string, version: number): Promise<void>;
   extractReceipt(attachmentId: string): Promise<ReceiptExtractionV2>;
-  listDuplicateReviews(expenseId: string): Promise<DuplicateReviewListDto>;
+  listDuplicateReviews(
+    expenseId: string,
+    options?: { readonly signal?: AbortSignal }
+  ): Promise<DuplicateReviewListDto>;
   resolveDuplicateReview(
     reviewId: string,
     decision: Pick<DuplicateReviewDto, 'version' | 'resolution'> & { reason: string }
@@ -213,6 +216,7 @@ export function createVolunteerApiClient(
       body?: unknown;
       requiresCsrf?: boolean;
       forceFreshCsrf?: boolean;
+      signal?: AbortSignal;
     }
   ): Promise<T> {
     const attempt = async (retryOnCsrf: boolean): Promise<T> => {
@@ -236,6 +240,7 @@ export function createVolunteerApiClient(
           cache: 'no-store',
           headers,
           ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+          ...(init.signal ? { signal: init.signal } : {}),
         });
       } catch {
         throw new ClientApiError({
@@ -326,9 +331,10 @@ export function createVolunteerApiClient(
       });
     },
 
-    listDuplicateReviews(expenseId) {
+    listDuplicateReviews(expenseId, options) {
       return requestJson(`/api/expenses/${encodeURIComponent(expenseId)}/duplicate-reviews`, {
         method: 'GET',
+        ...(options?.signal ? { signal: options.signal } : {}),
       });
     },
 
