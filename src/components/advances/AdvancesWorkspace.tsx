@@ -59,13 +59,13 @@ function AdvanceList<Row>({
   readonly children: (advance: AdvanceView, row: Row) => ReactNode;
 }) {
   const [page, setPage] = useState(1);
-  const { result, retry } = useOperationsRead<Paginated & { advances: readonly Row[] }>(
-    urlFor(page),
-    version
-  );
+  const { result, retry } = useOperationsRead<
+    Paginated & ({ items: readonly Row[] } | { advances: readonly Row[] })
+  >(urlFor(page), version);
   if (!result?.data) return <LoadState error={result?.error} retry={retry} locale={locale} />;
-  const { advances, total, pageSize } = result.data;
-  const cards = advances.flatMap((row) => {
+  const { total, pageSize } = result.data;
+  const rows = 'items' in result.data ? result.data.items : result.data.advances;
+  const cards = rows.flatMap((row) => {
     const view = toView(row);
     return view ? [{ view, row }] : [];
   });
