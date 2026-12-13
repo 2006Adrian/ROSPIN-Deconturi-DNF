@@ -84,6 +84,11 @@ export function UnifiedTopBar({
     budgetsEnabled && viewer && viewableBudgetBranches(viewer).length > 0
   );
   const showAdvancesNav = Boolean(advancesEnabled && viewer && advanceTabs(viewer).length > 0);
+  // Only the pages this account can use. The demo page with the role switcher stays for everyone.
+  const roles = new Set(viewer?.roleNames ?? []);
+  const isVolunteer = roles.has('VOLUNTAR');
+  const canReview = roles.has('COORDONATOR_FILIALA') || roles.has('ADMIN');
+  const canFinance = roles.has('FINANCIAR') || roles.has('ADMIN');
 
   async function handleQuickRoleChange(seedUserId: string) {
     if (!seedUserId || switchingRole || seedUserId === viewer?.id) return;
@@ -154,34 +159,42 @@ export function UnifiedTopBar({
           </Link>
 
           <nav className="rospin-unified-nav" aria-label={t.common.navAriaLabel}>
-            <Link
-              href={`/${locale}/volunteer`}
-              className="rospin-unified-nav-link"
-              aria-current={activeNav === 'volunteer' ? 'page' : undefined}
-            >
-              {t.common.navVolunteer}
-            </Link>
-            <Link
-              href={`/${locale}/volunteer/expenses/new`}
-              className="rospin-unified-nav-link"
-              aria-current={activeNav === 'new-expense' ? 'page' : undefined}
-            >
-              {t.common.navNewExpense}
-            </Link>
-            <Link
-              href={`/${locale}/coordinator`}
-              className="rospin-unified-nav-link"
-              aria-current={activeNav === 'coordinator' ? 'page' : undefined}
-            >
-              {t.common.navCoordinator}
-            </Link>
-            <Link
-              href={`/${locale}/finance`}
-              className="rospin-unified-nav-link"
-              aria-current={resolvedActiveNav === 'finance' ? 'page' : undefined}
-            >
-              {t.common.navFinance}
-            </Link>
+            {isVolunteer ? (
+              <Link
+                href={`/${locale}/volunteer`}
+                className="rospin-unified-nav-link"
+                aria-current={activeNav === 'volunteer' ? 'page' : undefined}
+              >
+                {t.common.navVolunteer}
+              </Link>
+            ) : null}
+            {isVolunteer ? (
+              <Link
+                href={`/${locale}/volunteer/expenses/new`}
+                className="rospin-unified-nav-link"
+                aria-current={activeNav === 'new-expense' ? 'page' : undefined}
+              >
+                {t.common.navNewExpense}
+              </Link>
+            ) : null}
+            {canReview ? (
+              <Link
+                href={`/${locale}/coordinator`}
+                className="rospin-unified-nav-link"
+                aria-current={activeNav === 'coordinator' ? 'page' : undefined}
+              >
+                {t.common.navCoordinator}
+              </Link>
+            ) : null}
+            {canFinance ? (
+              <Link
+                href={`/${locale}/finance`}
+                className="rospin-unified-nav-link"
+                aria-current={resolvedActiveNav === 'finance' ? 'page' : undefined}
+              >
+                {t.common.navFinance}
+              </Link>
+            ) : null}
             {showBudgetsNav ? (
               <Link
                 href={`/${locale}/budgets`}
@@ -200,20 +213,24 @@ export function UnifiedTopBar({
                 {t.common.navAdvances}
               </Link>
             ) : null}
-            <Link
-              href={`/${locale}/admin`}
-              className="rospin-unified-nav-link"
-              aria-current={activeNav === 'admin' ? 'page' : undefined}
-            >
-              {t.common.navAdmin}
-            </Link>
-            <Link
-              href={`/${locale}/login`}
-              className="rospin-unified-nav-link"
-              aria-current={activeNav === 'login' ? 'page' : undefined}
-            >
-              {t.common.navLogin}
-            </Link>
+            {viewer ? (
+              <Link
+                href={`/${locale}/admin`}
+                className="rospin-unified-nav-link"
+                aria-current={activeNav === 'admin' ? 'page' : undefined}
+              >
+                {t.common.navAdmin}
+              </Link>
+            ) : null}
+            {!viewer ? (
+              <Link
+                href={`/${locale}/login`}
+                className="rospin-unified-nav-link"
+                aria-current={activeNav === 'login' ? 'page' : undefined}
+              >
+                {t.common.navLogin}
+              </Link>
+            ) : null}
             {operationsEnabled && viewer ? (
               <InboxBadge key={viewer.id} locale={locale} active={activeNav === 'notifications'} />
             ) : null}

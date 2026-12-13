@@ -78,7 +78,9 @@ export function DashboardSummary({ locale }: { readonly locale: SupportedLocale 
   const largest = Math.max(1, ...(result?.data?.statuses ?? []).map(({ count }) => count));
   return (
     <section className={`rospin-card ${styles.stack}`} aria-labelledby={heading}>
-      <h2 id={heading}>{t.overview}</h2>
+      <h2 id={heading} className="rospin-h2">
+        {t.overview}
+      </h2>
       {result?.data ? (
         <>
           <div className={styles.row}>
@@ -90,7 +92,7 @@ export function DashboardSummary({ locale }: { readonly locale: SupportedLocale 
             </p>
           </div>
           {result.data.statuses.length ? (
-            <table className={styles.table}>
+            <table className={`${styles.table} ${styles.summary}`}>
               <thead>
                 <tr>
                   <th scope="col">{t.status}</th>
@@ -242,7 +244,7 @@ export function RevisionTimeline({
   );
   return (
     <section className={`rospin-card ${styles.stack}`}>
-      <h2>{t.history}</h2>
+      <h2 className="rospin-h2">{t.history}</h2>
       {result?.data ? (
         <>
           {result.data.revisions.length ? (

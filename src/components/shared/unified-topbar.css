@@ -220,3 +220,37 @@
     max-width: 170px;
   }
 }
+
+@media (max-width: 768px) {
+  /* One row of links that scrolls sideways, instead of three wrapped rows. */
+  .rospin-unified-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .rospin-unified-nav::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  /* The role selector already shows who is signed in. */
+  .rospin-unified-user-chip {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Hidden on screen but still read aloud, so the selector, EN and logout fit on one row. */
+  .rospin-quick-role-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

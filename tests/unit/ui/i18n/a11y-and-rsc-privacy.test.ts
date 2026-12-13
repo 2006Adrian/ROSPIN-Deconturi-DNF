@@ -315,14 +315,15 @@ describe('G0-10 RO/EN Localization, Accessibility, 360px CSS & Live Privacy Inte
     expect(adminFinanceHtml).not.toContain(FULL_DEMO_IBAN);
     expect(adminFinanceHtml).toContain('Mod supraveghere read-only (ADMIN)');
 
-    // Verify unified top-bar navigation & quick role switcher exist across both AppShell and StaffShell
+    // The unified top bar and the quick role switcher appear in both AppShell and StaffShell.
+    // Each role sees only the pages it can use (tests/unit/ui/shared/topbar-nav.test.ts).
     for (const rendered of [volHtml, coordHtml, adminHtml]) {
-      expect(rendered).toContain('/ro/volunteer');
-      expect(rendered).toContain('/ro/coordinator');
-      expect(rendered).toContain('/ro/finance');
       expect(rendered).toContain('/ro/admin');
       expect(rendered).toContain('id="rospin-quick-role-select"');
     }
+    expect(volHtml).toContain('/ro/volunteer');
+    expect(coordHtml).toContain('/ro/coordinator');
+    expect(adminHtml).toContain('/ro/finance');
 
     // Verify 360px overflow protection & keyboard focus styles in global + shell CSS
     for (const cssRel of [

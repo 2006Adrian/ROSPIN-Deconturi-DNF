@@ -5,6 +5,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The grid gap already spaces the children; default heading and paragraph margins doubled it. */
+.stack > *,
+.row > p {
+  margin: 0;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -34,6 +40,16 @@
   padding: 0.35rem;
   border-bottom: 1px solid currentColor;
   overflow-wrap: anywhere;
+}
+
+/* Status names such as "Depus (SUBMITTED)" break between words, not inside them. */
+.table th {
+  overflow-wrap: break-word;
+}
+
+/* Status names are the longest cells, so they get the widest column. */
+.summary tr > :first-child {
+  width: 45%;
 }
 
 .bar {
