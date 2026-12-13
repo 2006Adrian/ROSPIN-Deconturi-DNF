@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { AppShell } from '@/components/shared/AppShell';
-import { resolveHomePathForViewer } from '@/components/shared/UnifiedTopBar';
+import { broadcastLogout } from '@/components/shared/auth-redirect';
+import { hasExpenseWorkspace, resolveHomePathForViewer } from '@/components/shared/UnifiedTopBar';
 import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
 import {
   ClientApiError,
@@ -34,6 +35,7 @@ export function ProductLoginView({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
@@ -82,11 +84,13 @@ export function ProductLoginView({
       defaultVolunteerApiClient.clearClientCache();
       defaultStaffApiClient.clearClientCache();
       setViewer(signedIn);
-      const target = resolveHomePathForViewer(signedIn, locale);
-      if (onNavigate) {
-        onNavigate(target);
-      } else if (typeof window !== 'undefined') {
-        window.location.assign(target);
+      if (hasExpenseWorkspace(signedIn)) {
+        const target = resolveHomePathForViewer(signedIn, locale);
+        if (onNavigate) {
+          onNavigate(target);
+        } else if (typeof window !== 'undefined') {
+          window.location.assign(target);
+        }
       }
     } catch (err) {
       if (err instanceof ClientApiError) {
@@ -99,7 +103,25 @@ export function ProductLoginView({
     }
   }
 
+  async function handleSignOutInCard() {
+    if (signingOut) return;
+    setSigningOut(true);
+    setFeedback(null);
+    try {
+      await apiClient.logout();
+    } catch {
+      apiClient.clearClientCache();
+    } finally {
+      defaultVolunteerApiClient.clearClientCache();
+      defaultStaffApiClient.clearClientCache();
+      broadcastLogout();
+      setViewer(null);
+      setSigningOut(false);
+    }
+  }
+
   const isRo = locale === 'ro';
+  const canOpenWorkspace = hasExpenseWorkspace(viewer);
   const homeHref = resolveHomePathForViewer(viewer, locale);
 
   return (
@@ -137,11 +159,39 @@ export function ProductLoginView({
                 <strong>{t.login.activeSessionBanner}</strong> {viewer.name}{' '}
                 <span className="rospin-mono">({viewer.email})</span>
               </div>
-              <div className="rospin-row-actions">
-                <Link href={homeHref} className="rospin-btn rospin-btn-primary">
-                  {isRo ? 'Deschide panoul meu' : 'Open my workspace'}
-                </Link>
-              </div>
+              {canOpenWorkspace ? (
+                <div className="rospin-row-actions">
+                  <Link href={homeHref} className="rospin-btn rospin-btn-primary">
+                    {isRo ? 'Deschide panoul meu' : 'Open my workspace'}
+                  </Link>
+                </div>
+              ) : (
+                <>
+                  <div
+                    className="rospin-alert rospin-alert-warn"
+                    role="status"
+                    style={{ marginBottom: '1rem' }}
+                  >
+                    {isRo
+                      ? 'Rolul activ al acestui cont nu are un panou disponibil în Modulul 3 (Deconturi). Deconectează-te pentru a intra cu un alt cont.'
+                      : 'The active role on this account does not have a workspace in Module 3 (Expenses). Sign out to log in with another account.'}
+                  </div>
+                  <div className="rospin-row-actions">
+                    <button
+                      type="button"
+                      className="rospin-btn rospin-btn-primary"
+                      onClick={() => void handleSignOutInCard()}
+                      disabled={signingOut}
+                    >
+                      {signingOut
+                        ? t.common.loggingOut
+                        : isRo
+                          ? 'Deconectare și schimbă contul'
+                          : 'Sign out & switch account'}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           ) : (
             <form onSubmit={(e) => void handleSubmit(e)} noValidate>

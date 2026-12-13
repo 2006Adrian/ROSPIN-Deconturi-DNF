@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { AppShell } from '@/components/shared/AppShell';
 import { broadcastLogout } from '@/components/shared/auth-redirect';
-import { resolveHomePathForViewer } from '@/components/shared/UnifiedTopBar';
+import { hasExpenseWorkspace, resolveHomePathForViewer } from '@/components/shared/UnifiedTopBar';
 import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
 import {
   ClientApiError,
@@ -187,14 +187,22 @@ export function DemoLoginView({
             <strong>{t.login.activeSessionBanner}</strong> {viewer.name}{' '}
             <span className="rospin-mono">({viewer.email})</span>
           </div>
-          <div className="rospin-row-actions">
-            <Link
-              href={resolveHomePathForViewer(viewer, locale)}
-              className="rospin-btn rospin-btn-primary rospin-btn-sm"
-            >
-              {isRo ? 'Mergi la panoul rolului activ' : 'Go to active role workspace'}
-            </Link>
-          </div>
+          {hasExpenseWorkspace(viewer) ? (
+            <div className="rospin-row-actions">
+              <Link
+                href={resolveHomePathForViewer(viewer, locale)}
+                className="rospin-btn rospin-btn-primary rospin-btn-sm"
+              >
+                {isRo ? 'Mergi la panoul rolului activ' : 'Go to active role workspace'}
+              </Link>
+            </div>
+          ) : (
+            <p className="rospin-help" style={{ marginTop: '0.45rem' }}>
+              {isRo
+                ? 'Acest rol nu are panou propriu în Modulul 3 (Deconturi) — poți testa accesul restricționat sau alege un alt rol de mai jos.'
+                : 'This role has no dedicated workspace in Module 3 (Expenses) — you can verify access denials or select another role below.'}
+            </p>
+          )}
         </div>
       ) : null}
 

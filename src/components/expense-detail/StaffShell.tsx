@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { UnifiedTopBar, type UnifiedNavKey } from '@/components/shared/UnifiedTopBar';
 import { broadcastLogout } from '@/components/shared/auth-redirect';
+import { defaultVolunteerApiClient } from '@/lib/client';
 import type { ViewerSessionDto } from '@/shared/dto/expense-dto';
 import { defaultStaffApiClient, type StaffApiClient } from './staff-api';
 import type { StaffLocale } from './staff-i18n';
@@ -42,6 +43,8 @@ export function StaffShell({
     } catch {
       apiClient.clearClientCache();
     } finally {
+      defaultStaffApiClient.clearClientCache();
+      defaultVolunteerApiClient.clearClientCache();
       setLoggingOut(false);
       broadcastLogout();
       onSignedOut?.();

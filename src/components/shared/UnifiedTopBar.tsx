@@ -39,6 +39,17 @@ export interface UnifiedTopBarProps {
   readonly loggingOut: boolean;
 }
 
+export function hasExpenseWorkspace(viewer: ViewerSessionDto | null): boolean {
+  if (!viewer) return false;
+  const roles = new Set(viewer.roleNames);
+  return (
+    roles.has('VOLUNTAR') ||
+    roles.has('COORDONATOR_FILIALA') ||
+    roles.has('FINANCIAR') ||
+    roles.has('ADMIN')
+  );
+}
+
 export function resolveHomePathForViewer(
   viewer: ViewerSessionDto | null,
   locale: SupportedLocale
