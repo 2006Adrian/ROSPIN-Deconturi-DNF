@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
+import '@/components/shared/motion.css';
 
 export const metadata: Metadata = {
   title: 'ROSPIN Platform — Deconturi',

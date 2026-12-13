@@ -1,0 +1,144 @@
+/* ============================================================================
+ * Button motion shared by every screen: lift on hover, press on click, a shine
+ * across primary buttons and a turning ROSPIN orbit. `:root` raises specificity
+ * above the per-shell stylesheets, which load later. Users who ask the system for
+ * less motion get static buttons (see the block at the end).
+ * ============================================================================ */
+
+:root .rospin-btn,
+:root .staff-btn,
+:root .rospin-unified-btn,
+:root .rospin-unified-nav-link,
+:root .rospin-pill,
+:root .staff-tab {
+  position: relative;
+  transition:
+    transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 180ms ease,
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    opacity 160ms ease;
+}
+
+:root .rospin-btn:not(:disabled):hover,
+:root .staff-btn:not(:disabled):hover,
+:root .rospin-unified-btn:not(:disabled):hover,
+:root .rospin-pill:not(:disabled):hover,
+:root .staff-tab:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+:root .rospin-unified-nav-link:hover {
+  transform: translateY(-1px);
+}
+
+:root .rospin-btn:not(:disabled):active,
+:root .staff-btn:not(:disabled):active,
+:root .rospin-unified-btn:not(:disabled):active,
+:root .rospin-unified-nav-link:active,
+:root .rospin-pill:not(:disabled):active,
+:root .staff-tab:not(:disabled):active {
+  transform: translateY(0) scale(0.96);
+  box-shadow: none;
+  transition-duration: 80ms;
+}
+
+/* Yellow buttons glow and a light band crosses them on hover. */
+:root .rospin-btn-primary,
+:root .staff-btn--primary {
+  overflow: hidden;
+  isolation: isolate;
+}
+
+:root .rospin-btn-primary::after,
+:root .staff-btn--primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    110deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 70%
+  );
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+
+:root .rospin-btn-primary:not(:disabled):hover,
+:root .staff-btn--primary:not(:disabled):hover {
+  box-shadow:
+    0 6px 18px rgba(255, 209, 45, 0.35),
+    0 0 0 3px rgba(255, 209, 45, 0.15);
+}
+
+:root .rospin-btn-primary:not(:disabled):hover::after,
+:root .staff-btn--primary:not(:disabled):hover::after {
+  transform: translateX(120%);
+  transition: transform 650ms ease;
+}
+
+:root .rospin-btn-secondary:not(:disabled):hover,
+:root .staff-btn--info:not(:disabled):hover {
+  border-color: rgba(20, 180, 228, 0.7);
+  box-shadow: 0 6px 16px rgba(20, 180, 228, 0.18);
+}
+
+:root .rospin-btn-danger:not(:disabled):hover,
+:root .staff-btn--danger:not(:disabled):hover {
+  box-shadow: 0 6px 16px rgba(196, 44, 34, 0.3);
+}
+
+/* The selected filter or tab settles in with a small bounce. */
+:root .rospin-pill[aria-pressed='true'],
+:root .staff-tab[aria-pressed='true'] {
+  animation: rospin-pop 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes rospin-pop {
+  from {
+    transform: scale(0.9);
+  }
+
+  to {
+    transform: scale(1);
+  }
+}
+
+/* The orbit in the logo turns and the satellite brightens. */
+:root .rospin-unified-brand svg {
+  transition: transform 600ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+:root .rospin-unified-brand:hover svg {
+  transform: rotate(-28deg) scale(1.1);
+}
+
+:root .rospin-unified-brand svg circle:last-child {
+  transition: filter 300ms ease;
+}
+
+:root .rospin-unified-brand:hover svg circle:last-child {
+  filter: drop-shadow(0 0 4px #f46c34);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root .rospin-btn,
+  :root .staff-btn,
+  :root .rospin-unified-btn,
+  :root .rospin-unified-nav-link,
+  :root .rospin-pill,
+  :root .staff-tab,
+  :root .rospin-unified-brand svg {
+    transform: none !important;
+    animation: none !important;
+  }
+
+  :root .rospin-btn-primary::after,
+  :root .staff-btn--primary::after {
+    display: none;
+  }
+}
