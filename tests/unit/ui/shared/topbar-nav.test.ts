@@ -35,7 +35,7 @@ function navLinks(current: ViewerSessionDto | null): string[] {
     })
   );
   const nav = html.slice(html.indexOf('<nav'), html.indexOf('</nav>'));
-  return [...nav.matchAll(/href="\/ro([^"]*)"/g)].map((match) => match[1]);
+  return [...nav.matchAll(/href="\/ro([^"]*)"/g)].map((match) => match[1] ?? '');
 }
 
 describe('top bar links follow the signed-in roles', () => {
