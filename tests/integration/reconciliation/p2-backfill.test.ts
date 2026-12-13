@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  AdvanceSettlementMode,
   AdvanceStatus,
   Branch,
   BudgetEntryKind,
@@ -740,5 +741,77 @@ describePg('P2-12 Historical Budget Backfill, Drift Verifier & Flag Safety (Post
       where: { sourceId: rollbackExp.id },
     });
     expect(persistedEntries).toHaveLength(0);
+  });
+
+  it('aligns with #98 Advance.budgetId = NULL edge case: reserves full E and verifies zero drift in RepeatableRead snapshot', async () => {
+    const unbudgetedAdv = await client.advance.create({
+      data: {
+        id: nextId('adv-null-budget'),
+        authorId: AUTHOR,
+        project: configuredProjectCode,
+        branch: Branch.CLUJ_NAPOCA,
+        budgetId: null,
+        requestedMinor: 30_000,
+        issuedMinor: 30_000,
+        purpose: 'Avans emis înainte de configurarea bugetului',
+        status: AdvanceStatus.ISSUED,
+        approvedAt: new Date('2026-07-01T10:00:00.000Z'),
+        approvedById: COORDINATOR,
+        issuedAt: new Date('2026-07-02T10:00:00.000Z'),
+        issuedTransactionDate: day('2026-07-02'),
+        issuedReference: 'OP-NULL-B-1',
+        issuedById: FINANCE,
+        settlementDueDate: day('2026-08-01'),
+      },
+    });
+
+    const expLinkedToNullAdv = await client.expense.create({
+      data: {
+        id: nextId('exp-null-adv'),
+        authorId: AUTHOR,
+        project: configuredProjectCode,
+        branch: Branch.CLUJ_NAPOCA,
+        status: ExpenseStatus.APPROVED,
+        iban: SYNTHETIC_IBAN,
+        totalMinor: 45_000,
+        submittedAt: new Date('2026-07-05T10:00:00.000Z'),
+        approvedAt: new Date('2026-07-06T10:00:00.000Z'),
+        lines: {
+          create: {
+            id: nextId('line'),
+            date: day('2026-07-05'),
+            supplier: 'Furnizor Edge Case SRL',
+            documentType: DocumentType.INVOICE,
+            documentNumber: 'FAC-NULL-ADV-1',
+            amountMinor: 45_000,
+          },
+        },
+      },
+    });
+
+    await client.advanceSettlement.create({
+      data: {
+        id: nextId('set-null-adv'),
+        advanceId: unbudgetedAdv.id,
+        expenseId: expLinkedToNullAdv.id,
+        mode: AdvanceSettlementMode.EXPENSE_RECONCILIATION,
+        linkedAt: new Date('2026-07-05T09:00:00.000Z'),
+      },
+    });
+
+    const report = await runHistoricalBudgetBackfill(client, {
+      mode: 'apply',
+      actorId: FINANCE,
+      expenseIds: [expLinkedToNullAdv.id],
+    });
+    expect(report.reconciledCount).toBe(1);
+    expect(report.items[0]?.reservedDeltaMinor).toBe(45_000); // full E, NOT 15_000!
+
+    const drift = await verifyBudgetLedgerDrift(client, { budgetIds: [budgetId] });
+    expect(drift).toEqual({
+      ok: true,
+      checkedBudgets: 1,
+      mismatches: [],
+    });
   });
 });

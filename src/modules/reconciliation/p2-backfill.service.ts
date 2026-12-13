@@ -456,10 +456,14 @@ export async function runHistoricalBudgetBackfill(
         continue;
       }
 
+      const sameBudgetLinkedAdvanceMinor =
+        linkedAdvance && linkedAdvance.budgetId === matchedBudgetId
+          ? linkedAdvance.issuedMinor
+          : null;
       const entryValues = computeBackfillEntryValues(
         expense.status,
         expense.totalMinor,
-        linkedAdvance?.issuedMinor ?? null
+        sameBudgetLinkedAdvanceMinor
       );
       const idempotencyKey = buildBackfillIdempotencyKey(expense.id, expense.status);
 
@@ -607,15 +611,26 @@ export async function runHistoricalBudgetBackfill(
       let lockedLinkedAdvanceIssuedMinor: number | null = null;
       if (activeSettlementLink) {
         const lockedAdvances = await tx.$queryRaw<
-          Array<{ id: string; status: AdvanceStatus; issuedMinor: number | null }>
+          Array<{
+            id: string;
+            status: AdvanceStatus;
+            issuedMinor: number | null;
+            budgetId: string | null;
+          }>
         >`
-          SELECT "id", "status", "issuedMinor"
+          SELECT "id", "status", "issuedMinor", "budgetId"
           FROM "Advance"
           WHERE "id" = ${activeSettlementLink.advanceId}
           FOR UPDATE
         `;
         const adv = lockedAdvances[0];
-        if (adv && adv.status === AdvanceStatus.ISSUED && adv.issuedMinor !== null) {
+        // Only deduct A when the advance actually holds +A in this same budget (#98 edge case).
+        if (
+          adv &&
+          adv.status === AdvanceStatus.ISSUED &&
+          adv.issuedMinor !== null &&
+          adv.budgetId === budgetRow.id
+        ) {
           lockedLinkedAdvanceIssuedMinor = adv.issuedMinor;
         }
       }
@@ -769,156 +784,164 @@ export async function verifyBudgetLedgerDrift(
   prisma: PrismaClient,
   options: VerifyBudgetLedgerDriftOptions = {}
 ): Promise<BudgetLedgerDriftReport> {
-  const budgets = await prisma.projectBudget.findMany({
-    where: options.budgetIds ? { id: { in: [...options.budgetIds] } } : undefined,
-    select: {
-      id: true,
-      projectId: true,
-      branch: true,
-      periodStart: true,
-      periodEnd: true,
-      project: { select: { code: true } },
-    },
-    orderBy: { id: 'asc' },
-  });
-
-  if (budgets.length === 0) {
-    return { ok: true, checkedBudgets: 0, mismatches: [] };
-  }
-
-  const budgetIds = budgets.map((b) => b.id);
-
-  // Actual SUM(BudgetEntry) buckets computed in PostgreSQL with exact BIGINT aggregation
-  const actualRows = await prisma.$queryRaw<
-    Array<{
-      budgetId: string;
-      reservedMinor: bigint;
-      spentMinor: bigint;
-      advanceMinor: bigint;
-    }>
-  >`
-    SELECT
-      "budgetId",
-      COALESCE(SUM("reservedDeltaMinor"), 0)::bigint AS "reservedMinor",
-      COALESCE(SUM("spentDeltaMinor"), 0)::bigint AS "spentMinor",
-      COALESCE(SUM("advanceDeltaMinor"), 0)::bigint AS "advanceMinor"
-    FROM "BudgetEntry"
-    WHERE "budgetId" IN (${Prisma.join(budgetIds)})
-    GROUP BY "budgetId"
-  `;
-
-  const actualByBudgetId = new Map<string, BudgetBucketTotals>();
-  for (const row of actualRows) {
-    actualByBudgetId.set(row.budgetId, {
-      reservedMinor: BigInt(row.reservedMinor),
-      spentMinor: BigInt(row.spentMinor),
-      advanceMinor: BigInt(row.advanceMinor),
-    });
-  }
-
-  // Live Expense states bound to target budgets
-  const expenses = await prisma.expense.findMany({
-    where: {
-      budgetId: { in: budgetIds },
-      status: { in: [ExpenseStatus.APPROVED, ExpenseStatus.VERIFIED, ExpenseStatus.PAID] },
-    },
-    select: {
-      budgetId: true,
-      status: true,
-      totalMinor: true,
-      advanceSettlements: {
-        where: { unlinkedAt: null, settledAt: null },
+  return prisma.$transaction(
+    async (tx) => {
+      const budgets = await tx.projectBudget.findMany({
+        where: options.budgetIds ? { id: { in: [...options.budgetIds] } } : undefined,
         select: {
-          advance: {
+          id: true,
+          projectId: true,
+          branch: true,
+          periodStart: true,
+          periodEnd: true,
+          project: { select: { code: true } },
+        },
+        orderBy: { id: 'asc' },
+      });
+
+      if (budgets.length === 0) {
+        return { ok: true, checkedBudgets: 0, mismatches: [] };
+      }
+
+      const budgetIds = budgets.map((b) => b.id);
+
+      // Actual SUM(BudgetEntry) buckets computed in PostgreSQL with exact BIGINT aggregation
+      const actualRows = await tx.$queryRaw<
+        Array<{
+          budgetId: string;
+          reservedMinor: bigint;
+          spentMinor: bigint;
+          advanceMinor: bigint;
+        }>
+      >`
+        SELECT
+          "budgetId",
+          COALESCE(SUM("reservedDeltaMinor"), 0)::bigint AS "reservedMinor",
+          COALESCE(SUM("spentDeltaMinor"), 0)::bigint AS "spentMinor",
+          COALESCE(SUM("advanceDeltaMinor"), 0)::bigint AS "advanceMinor"
+        FROM "BudgetEntry"
+        WHERE "budgetId" IN (${Prisma.join(budgetIds)})
+        GROUP BY "budgetId"
+      `;
+
+      const actualByBudgetId = new Map<string, BudgetBucketTotals>();
+      for (const row of actualRows) {
+        actualByBudgetId.set(row.budgetId, {
+          reservedMinor: BigInt(row.reservedMinor),
+          spentMinor: BigInt(row.spentMinor),
+          advanceMinor: BigInt(row.advanceMinor),
+        });
+      }
+
+      // Live Expense states bound to target budgets
+      const expenses = await tx.expense.findMany({
+        where: {
+          budgetId: { in: budgetIds },
+          status: { in: [ExpenseStatus.APPROVED, ExpenseStatus.VERIFIED, ExpenseStatus.PAID] },
+        },
+        select: {
+          budgetId: true,
+          status: true,
+          totalMinor: true,
+          advanceSettlements: {
+            where: { unlinkedAt: null, settledAt: null },
             select: {
-              status: true,
-              issuedMinor: true,
+              advance: {
+                select: {
+                  status: true,
+                  issuedMinor: true,
+                  budgetId: true,
+                },
+              },
             },
+            take: 1,
           },
         },
-        take: 1,
-      },
+      });
+
+      const expensesByBudgetId = new Map<string, DriftExpenseState[]>();
+      for (const expense of expenses) {
+        if (!expense.budgetId) continue;
+        const activeSettlement = expense.advanceSettlements[0];
+        // Deduct A only when the linked ISSUED advance actually holds +A in this same budget (#98).
+        const activeLinkedAdvanceIssuedMinor =
+          activeSettlement?.advance.status === AdvanceStatus.ISSUED &&
+          activeSettlement.advance.budgetId === expense.budgetId
+            ? activeSettlement.advance.issuedMinor
+            : null;
+
+        const list = expensesByBudgetId.get(expense.budgetId) ?? [];
+        list.push({
+          status: expense.status,
+          totalMinor: expense.totalMinor,
+          activeLinkedAdvanceIssuedMinor,
+        });
+        expensesByBudgetId.set(expense.budgetId, list);
+      }
+
+      // Live Advance states bound to target budgets
+      const advances = await tx.advance.findMany({
+        where: {
+          budgetId: { in: budgetIds },
+          status: { in: [AdvanceStatus.APPROVED, AdvanceStatus.ISSUED] },
+        },
+        select: {
+          budgetId: true,
+          status: true,
+          requestedMinor: true,
+          issuedMinor: true,
+        },
+      });
+
+      const advancesByBudgetId = new Map<string, DriftAdvanceState[]>();
+      for (const advance of advances) {
+        if (!advance.budgetId) continue;
+        const list = advancesByBudgetId.get(advance.budgetId) ?? [];
+        list.push({
+          status: advance.status,
+          requestedMinor: advance.requestedMinor,
+          issuedMinor: advance.issuedMinor,
+        });
+        advancesByBudgetId.set(advance.budgetId, list);
+      }
+
+      const zeroTotals: BudgetBucketTotals = {
+        reservedMinor: 0n,
+        spentMinor: 0n,
+        advanceMinor: 0n,
+      };
+
+      const mismatches: BudgetDriftMismatch[] = [];
+      for (const budget of budgets) {
+        const expected = computeExpectedBudgetBuckets(
+          expensesByBudgetId.get(budget.id) ?? [],
+          advancesByBudgetId.get(budget.id) ?? []
+        );
+        const actual = actualByBudgetId.get(budget.id) ?? zeroTotals;
+
+        const mismatch = compareBudgetLedgerBuckets(
+          {
+            budgetId: budget.id,
+            projectId: budget.projectId,
+            projectCode: budget.project.code,
+            branch: budget.branch,
+            periodStart: toUtcIsoDateOnly(budget.periodStart),
+            periodEnd: toUtcIsoDateOnly(budget.periodEnd),
+          },
+          expected,
+          actual
+        );
+        if (mismatch) {
+          mismatches.push(mismatch);
+        }
+      }
+
+      return {
+        ok: mismatches.length === 0,
+        checkedBudgets: budgets.length,
+        mismatches,
+      };
     },
-  });
-
-  const expensesByBudgetId = new Map<string, DriftExpenseState[]>();
-  for (const expense of expenses) {
-    if (!expense.budgetId) continue;
-    const activeSettlement = expense.advanceSettlements[0];
-    const activeLinkedAdvanceIssuedMinor =
-      activeSettlement?.advance.status === AdvanceStatus.ISSUED
-        ? activeSettlement.advance.issuedMinor
-        : null;
-
-    const list = expensesByBudgetId.get(expense.budgetId) ?? [];
-    list.push({
-      status: expense.status,
-      totalMinor: expense.totalMinor,
-      activeLinkedAdvanceIssuedMinor,
-    });
-    expensesByBudgetId.set(expense.budgetId, list);
-  }
-
-  // Live Advance states bound to target budgets
-  const advances = await prisma.advance.findMany({
-    where: {
-      budgetId: { in: budgetIds },
-      status: { in: [AdvanceStatus.APPROVED, AdvanceStatus.ISSUED] },
-    },
-    select: {
-      budgetId: true,
-      status: true,
-      requestedMinor: true,
-      issuedMinor: true,
-    },
-  });
-
-  const advancesByBudgetId = new Map<string, DriftAdvanceState[]>();
-  for (const advance of advances) {
-    if (!advance.budgetId) continue;
-    const list = advancesByBudgetId.get(advance.budgetId) ?? [];
-    list.push({
-      status: advance.status,
-      requestedMinor: advance.requestedMinor,
-      issuedMinor: advance.issuedMinor,
-    });
-    advancesByBudgetId.set(advance.budgetId, list);
-  }
-
-  const zeroTotals: BudgetBucketTotals = {
-    reservedMinor: 0n,
-    spentMinor: 0n,
-    advanceMinor: 0n,
-  };
-
-  const mismatches: BudgetDriftMismatch[] = [];
-  for (const budget of budgets) {
-    const expected = computeExpectedBudgetBuckets(
-      expensesByBudgetId.get(budget.id) ?? [],
-      advancesByBudgetId.get(budget.id) ?? []
-    );
-    const actual = actualByBudgetId.get(budget.id) ?? zeroTotals;
-
-    const mismatch = compareBudgetLedgerBuckets(
-      {
-        budgetId: budget.id,
-        projectId: budget.projectId,
-        projectCode: budget.project.code,
-        branch: budget.branch,
-        periodStart: toUtcIsoDateOnly(budget.periodStart),
-        periodEnd: toUtcIsoDateOnly(budget.periodEnd),
-      },
-      expected,
-      actual
-    );
-    if (mismatch) {
-      mismatches.push(mismatch);
-    }
-  }
-
-  return {
-    ok: mismatches.length === 0,
-    checkedBudgets: budgets.length,
-    mismatches,
-  };
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+  );
 }
