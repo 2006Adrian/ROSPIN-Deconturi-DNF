@@ -17,5 +17,5 @@ services:
       ADVANCES_ENABLED: 'true'
       BUDGET_WARNING_THRESHOLDS: '80,90,100'
       ADVANCE_DEFAULT_SETTLEMENT_DAYS: '30'
-      ADVANCE_REMINDER_DAYS_BEFORE: '3'
+      ADVANCE_REMINDER_DAYS_BEFORE: '7,3'
       # AUTO_REDACTION_ENABLED remains opt-in ("false" by default; override explicitly when demonstrating #70).

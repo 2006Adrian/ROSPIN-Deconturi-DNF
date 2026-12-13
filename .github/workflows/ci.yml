@@ -28,15 +28,15 @@ jobs:
       DATABASE_URL: postgresql://rospin_test:rospin_test_password@localhost:5432/rospin_deconturi_test?schema=public
       APP_ORIGIN: http://localhost:3000
       SESSION_SECRET: ci-demo-session-secret-at-least-32-characters
-      SESSION_TTL_SECONDS: "28800"
+      SESSION_TTL_SECONDS: '28800'
       ATTACHMENTS_STORAGE_DIR: /tmp/rospin-test-attachments
-      OCR_ENABLED: "false"
-      PDF_EXTRACTION_ENABLED: "false"
-      DUPLICATE_REVIEW_ENABLED: "false"
-      PROJECT_BUDGETS_ENABLED: "false"
-      ADVANCES_ENABLED: "false"
-      XLSX_EXPORT_ENABLED: "false"
-      NOTIFICATIONS_ENABLED: "false"
+      OCR_ENABLED: 'false'
+      PDF_EXTRACTION_ENABLED: 'false'
+      DUPLICATE_REVIEW_ENABLED: 'false'
+      PROJECT_BUDGETS_ENABLED: 'false'
+      ADVANCES_ENABLED: 'false'
+      XLSX_EXPORT_ENABLED: 'false'
+      NOTIFICATIONS_ENABLED: 'false'
 
     steps:
       - name: Checkout repository
@@ -193,3 +193,55 @@ jobs:
       - name: Tear down Docker Compose stack
         if: always()
         run: docker compose down -v
+
+  full-demo-docker-smoke:
+    name: Docker Compose full-demo smoke test (G4 P2)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and start full-demo stack from empty volumes
+        run: docker compose -f docker-compose.yml -f docker-compose.full-demo.yml up -d --build
+
+      - name: Verify full-demo startup, readiness, budgets & advances endpoints
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3000/api/ready >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+
+          curl -fsS http://localhost:3000/api/health >/dev/null
+          curl -fsS http://localhost:3000/api/ready >/dev/null
+
+          COOKIE_JAR=$(mktemp)
+          CSRF_JSON=$(curl -fsS -c "$COOKIE_JAR" http://localhost:3000/api/csrf)
+          CSRF_TOKEN=$(node -e "const d = JSON.parse(process.argv[1]); if (!d.token) process.exit(1); console.log(d.token);" "$CSRF_JSON")
+
+          curl -fsS -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
+            -X POST http://localhost:3000/api/session \
+            -H "Content-Type: application/json" \
+            -H "X-CSRF-Token: $CSRF_TOKEN" \
+            -d '{"seedUserId":"seed-user-financiar-global"}' >/dev/null
+
+          BUDGETS_JSON=$(curl -fsS -b "$COOKIE_JAR" http://localhost:3000/api/budgets)
+          node -e "const d = JSON.parse(process.argv[1]); if (!Array.isArray(d.budgets)) { console.error('Unexpected budgets payload:', d); process.exit(1); }" "$BUDGETS_JSON"
+
+          ADVANCES_JSON=$(curl -fsS -b "$COOKIE_JAR" http://localhost:3000/api/advances)
+          node -e "const d = JSON.parse(process.argv[1]); if (!Array.isArray(d.items)) { console.error('Unexpected advances payload:', d); process.exit(1); }" "$ADVANCES_JSON"
+
+          curl -fsS -b "$COOKIE_JAR" http://localhost:3000/ro/budgets >/dev/null
+          curl -fsS -b "$COOKIE_JAR" http://localhost:3000/ro/advances >/dev/null
+          rm -f "$COOKIE_JAR"
+          echo "Full-demo Docker Compose smoke test passed: P2 budgets & advances live from empty volumes."
+
+      - name: Dump full-demo Docker Compose logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.full-demo.yml logs --no-color
+
+      - name: Tear down full-demo Docker Compose stack
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.full-demo.yml down -v

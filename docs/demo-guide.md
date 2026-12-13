@@ -102,7 +102,7 @@ When demonstrating **Project Budgets & Advance Management** (`PROJECT_BUDGETS_EN
    - As `Demo Voluntar Cluj`: create a `450.00 RON` draft expense on `ROSDC`, link the `300.00 RON` advance via `ExpenseAdvanceSelector`, and submit.
    - As `Demo Coordonator Cluj`: open the expense detail — `BudgetImpactPanel` shows net delta **`+150.00 RON`** (`max(450 - 300, 0)`), approve (`A = 300`, `R = 150`, `Available = 550`).
    - As `Demo Financiar Cluj`: verify, then click **`Înregistrează plata`** — `SettlementPanel` shows Scenario 1 (`150.00 RON` due to volunteer), confirm transfer → `PAID` (`A = 0`, `R = 0`, `S = 450`, `Available = 550`; gross `Expense.totalMinor` stays `450.00 RON`).
-4. **Scenario 4 Full Return & Reporting:** Show **`Restituire integrală fără decont`** on a cancelled `ISSUED` advance (zero fictitious `Expense` created, `-A` released), download an archived **`ADV-YYYY-NNNNNN`** Settlement PDF (pointing out the non-certified operational document notice), and download the 8-sheet XLSX workbook (`Expenses`, `ExpenseLines`, `Definitions`, `Advances`, `Settlements`, `FinancialMovements`, `Budgets`, `BudgetLedger`).
+4. **Scenario 4 Full Return & Reporting:** Show **`Înregistrează returnarea integrală`** on a cancelled `ISSUED` advance (zero fictitious `Expense` created, `-A` released), download an archived **`ADV-YYYY-NNNNNN`** Settlement PDF (pointing out the non-certified operational document notice), and download the 8-sheet XLSX workbook (`Expenses`, `ExpenseLines`, `Definitions`, `Advances`, `Settlements`, `FinancialMovements`, `Budgets`, `BudgetLedger`).
 
 ## If something goes wrong
 
