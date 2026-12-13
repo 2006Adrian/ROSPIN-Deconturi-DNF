@@ -8,6 +8,7 @@ import {
 } from '@/lib/client';
 import { LoadState } from '@/components/operations/ExpenseReadPanels';
 import { AppShell } from '@/components/shared/AppShell';
+import { useRedirectIfUnauthenticated } from '@/components/shared/auth-redirect';
 
 /** Page frame for the P2 screens: loads the session and remounts the content when the user changes. */
 export function ViewerPage({
@@ -48,6 +49,8 @@ export function ViewerPage({
       active = false;
     };
   }, [attempt, clearCache]);
+
+  useRedirectIfUnauthenticated(locale, viewer === null);
   return (
     <AppShell
       locale={locale}

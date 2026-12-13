@@ -3,9 +3,11 @@ import { join } from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { hasExpenseWorkspace } from '@/components/shared/UnifiedTopBar';
 import { AttachmentUploader } from '@/components/volunteer/AttachmentUploader';
 import { DemoLoginView } from '@/components/volunteer/DemoLoginView';
 import { ExpenseFormView } from '@/components/volunteer/ExpenseFormView';
+import { ProductLoginView } from '@/components/volunteer/ProductLoginView';
 import { VolunteerDashboard } from '@/components/volunteer/VolunteerDashboard';
 import type { ViewerSessionDto, VolunteerExpenseDto } from '@/lib/client';
 
@@ -136,9 +138,9 @@ describe('G0-08 SSR HTML Privacy, E01, E04, E07, E15 & Accessibility Verificatio
     const html = renderToStaticMarkup(
       React.createElement(DemoLoginView, { locale: 'ro', initialViewer: SINGLE_BRANCH_VOLUNTEER })
     );
-    expect(html).toContain('Minor 15 ani · Acord parental sintetic (E04)');
+    expect(html).toContain('Minor 15 ani · Acord parental');
     expect(html).toContain('Minor 17 ani');
-    expect(html).toContain('AC-3');
+    expect(html).toContain('Rol dublu Voluntar + Coordonator');
     expect(html).toContain('voluntar.cluj@example.com');
     expect(html).toContain('Toți utilizatorii (16)');
     expect(html).toContain('rospin-card-active');
@@ -306,7 +308,7 @@ describe('G0-08 SSR HTML Privacy, E01, E04, E07, E15 & Accessibility Verificatio
       })
     );
     expect(blockedHtml).toContain(
-      'Toate documentele sunt atestate STANDARD sau au o copie redactată verificată (E01)'
+      'Toate documentele sunt atestate Standard sau au o copie redactată verificată'
     );
     expect(blockedHtml).toMatch(/disabled=""[^>]*>Depune decontul spre aprobare</);
 
@@ -334,5 +336,35 @@ describe('G0-08 SSR HTML Privacy, E01, E04, E07, E15 & Accessibility Verificatio
       })
     );
     expect(readyHtml).not.toMatch(/disabled=""[^>]*>Depune decontul spre aprobare</);
+  });
+
+  it('prevents non-expense roles from looping back to /login on ProductLoginView and DemoLoginView', () => {
+    const nonExpenseViewer: ViewerSessionDto = {
+      id: 'seed-user-resp-voluntari',
+      email: 'responsabil.voluntari@example.com',
+      name: 'Demo Responsabil Voluntari',
+      branch: 'CLUJ_NAPOCA',
+      roles: [{ role: 'RESPONSABIL_VOLUNTARI', branch: 'CLUJ_NAPOCA' }],
+      roleNames: ['RESPONSABIL_VOLUNTARI'],
+      volunteerBranches: {
+        allowedBranches: [],
+        autoAssignedBranch: null,
+        requiresSelection: false,
+      },
+    };
+
+    expect(hasExpenseWorkspace(nonExpenseViewer)).toBe(false);
+    expect(hasExpenseWorkspace(SINGLE_BRANCH_VOLUNTEER)).toBe(true);
+
+    const productHtml = renderToStaticMarkup(
+      React.createElement(ProductLoginView, { locale: 'ro', initialViewer: nonExpenseViewer })
+    );
+    expect(productHtml).not.toContain('Deschide panoul meu');
+    expect(productHtml).toContain('Deconectare și schimbă contul');
+
+    const demoHtml = renderToStaticMarkup(
+      React.createElement(DemoLoginView, { locale: 'ro', initialViewer: nonExpenseViewer })
+    );
+    expect(demoHtml).not.toContain('Mergi la panoul rolului activ');
   });
 });

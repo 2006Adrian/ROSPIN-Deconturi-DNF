@@ -7,6 +7,7 @@ import { operationsMessages } from '@/lib/client/operations';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/shared/AppShell';
+import { useRedirectIfUnauthenticated } from '@/components/shared/auth-redirect';
 import { RospinCuiReminder } from '@/components/shared/RospinCuiReminder';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { AttachmentUploader } from '@/components/volunteer/AttachmentUploader';
@@ -45,7 +46,6 @@ import {
 import { ERROR_CODES } from '@/shared/contracts/errors';
 import { G0_DEMO_PROJECTS } from '@/shared/contracts/projects';
 import {
-  SYNTHETIC_DEMO_IBANS,
   isMaskedIbanPlaceholder,
   isValidDemoIbanFormat,
   normalizeIban,
@@ -64,7 +64,6 @@ export interface ExpenseFormViewProps {
 
 const DOCUMENT_TYPES: readonly DocumentTypeCode[] = ['FISCAL_RECEIPT', 'INVOICE', 'RECEIPT'];
 const CURRENCY_MODES: readonly CurrencyMode[] = ['RON', 'EUR', 'OTHER'];
-const DEMO_QUICK_FILL_IBAN = SYNTHETIC_DEMO_IBANS[0] ?? 'RO00TEST0000000000001234';
 
 function toEditableLines(lines: readonly ClientExpenseLineDto[] | undefined): EditableLineDraft[] {
   if (!lines) return [];
@@ -258,6 +257,8 @@ export function ExpenseFormView({
       active = false;
     };
   }, [apiClient, expenseId, locale, skipInitialFetch, syncFromExpense]);
+
+  useRedirectIfUnauthenticated(locale, !skipInitialFetch && !loading && !viewer);
 
   const hasVolunteerRole = (viewer?.volunteerBranches.allowedBranches.length ?? 0) > 0;
   const isEditable = !expense || expense.status === 'DRAFT' || expense.status === 'REJECTED';
@@ -955,18 +956,6 @@ export function ExpenseFormView({
                         <p id="expense-iban-help" className="rospin-help">
                           {t.form.ibanHelp}
                         </p>
-                        <div>
-                          <button
-                            type="button"
-                            className="rospin-btn rospin-btn-secondary rospin-btn-sm"
-                            onClick={() => {
-                              setIbanError(null);
-                              setNewIban(DEMO_QUICK_FILL_IBAN);
-                            }}
-                          >
-                            {t.form.fillDemoIbanCta}
-                          </button>
-                        </div>
                       </div>
                     ) : null}
                   </>
@@ -1002,21 +991,6 @@ export function ExpenseFormView({
                 <p id="expense-iban-help" className="rospin-help">
                   {t.form.ibanHelp}
                 </p>
-                {isEditable ? (
-                  <div>
-                    <button
-                      type="button"
-                      className="rospin-btn rospin-btn-secondary rospin-btn-sm"
-                      onClick={() => {
-                        setIbanError(null);
-                        setIbanMode('replace');
-                        setNewIban(DEMO_QUICK_FILL_IBAN);
-                      }}
-                    >
-                      {t.form.fillDemoIbanCta}
-                    </button>
-                  </div>
-                ) : null}
               </div>
             )}
 

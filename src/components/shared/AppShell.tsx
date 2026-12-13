@@ -7,7 +7,9 @@ import {
   type ViewerSessionDto,
   type VolunteerApiClient,
 } from '@/lib/client';
+import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
 import { UnifiedTopBar, type UnifiedNavKey } from './UnifiedTopBar';
+import { broadcastLogout } from './auth-redirect';
 import './rospin-shell.css';
 
 export interface AppShellProps {
@@ -41,13 +43,16 @@ export function AppShell({
     } catch {
       apiClient.clearClientCache();
     } finally {
+      defaultVolunteerApiClient.clearClientCache();
+      defaultStaffApiClient.clearClientCache();
       setLoggingOut(false);
+      broadcastLogout();
       onSignedOut?.();
       const target = `/${locale}/login`;
       if (onNavigate) {
         onNavigate(target);
       } else if (typeof window !== 'undefined') {
-        window.location.assign(target);
+        window.location.replace(target);
       }
     }
   }

@@ -244,17 +244,21 @@ describePg('P2-03 Budget Management Service & API Integration (real PostgreSQL, 
       svcA.create(finViewer!, payload),
       svcB.create(finViewer!, payload),
       svcA.create(finViewer!, { ...payload, periodStart: '2026-04-01', periodEnd: '2026-08-31' }),
-      svcB.create(finViewer!, { ...payload, periodStart: '2026-01-01', periodEnd: '2026-03-01' }),
+      // Touches the inclusive boundary 2026-04-01 of the third payload so every pair overlaps
+      // regardless of which transaction acquires the Project row lock first.
+      svcB.create(finViewer!, { ...payload, periodStart: '2026-01-01', periodEnd: '2026-04-01' }),
     ]);
 
     const fulfilled = results.filter(
       (r): r is PromiseFulfilledResult<BudgetDto> => r.status === 'fulfilled'
     );
     const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    for (const win of fulfilled) {
+      createdBudgetIds.push(win.value.id);
+    }
 
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(3);
-    createdBudgetIds.push(fulfilled[0]!.value.id);
 
     for (const loss of rejected) {
       expect(loss.reason).toBeInstanceOf(AppError);

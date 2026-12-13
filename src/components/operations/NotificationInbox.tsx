@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { AppShell } from '@/components/shared/AppShell';
+import { useRedirectIfUnauthenticated } from '@/components/shared/auth-redirect';
 import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
 import {
   defaultVolunteerApiClient,
@@ -101,6 +102,8 @@ export function NotificationInbox({ locale }: { readonly locale: SupportedLocale
       active = false;
     };
   }, [attempt]);
+
+  useRedirectIfUnauthenticated(locale, viewer === null);
   return (
     <AppShell
       locale={locale}

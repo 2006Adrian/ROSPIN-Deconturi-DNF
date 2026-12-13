@@ -155,8 +155,8 @@ describe('G0-10 RO/EN Localization, Accessibility, 360px CSS & Live Privacy Inte
             locale,
             React.createElement(DemoLoginView, { locale, initialViewer: volViewer })
           ),
-        roExpected: roCatalog.volunteer.login.title,
-        enExpected: enCatalog.volunteer.login.title,
+        roExpected: 'Comutator de conturi',
+        enExpected: 'Live Account Switcher',
       },
       {
         name: 'VolunteerDashboard',
@@ -199,7 +199,7 @@ describe('G0-10 RO/EN Localization, Accessibility, 360px CSS & Live Privacy Inte
               initialExpenses: [makeExpense()],
             })
           ),
-        roExpected: 'Inbox Coordonator Filială',
+        roExpected: 'Listă Coordonator Filială',
         enExpected: 'Branch Coordinator Inbox',
       },
       {
@@ -243,8 +243,8 @@ describe('G0-10 RO/EN Localization, Accessibility, 360px CSS & Live Privacy Inte
               initialExpenses: [makeExpense({ iban: FULL_DEMO_IBAN })],
             })
           ),
-        roExpected: 'Supraveghere &amp; Comutator Demo',
-        enExpected: 'Oversight &amp; Demo Switcher',
+        roExpected: 'Administrare — Supraveghere globală',
+        enExpected: 'Admin — Global Oversight',
       },
     ];
 
@@ -313,16 +313,23 @@ describe('G0-10 RO/EN Localization, Accessibility, 360px CSS & Live Privacy Inte
     expect(coordDetailHtml).not.toContain(FULL_DEMO_IBAN);
     expect(adminHtml).not.toContain(FULL_DEMO_IBAN);
     expect(adminFinanceHtml).not.toContain(FULL_DEMO_IBAN);
-    expect(adminFinanceHtml).toContain('Mod supraveghere read-only (ADMIN)');
+    expect(adminFinanceHtml).toContain('Mod supraveghere (doar consultare)');
 
-    // Verify unified top-bar navigation & quick role switcher exist across both AppShell and StaffShell
-    for (const rendered of [volHtml, coordHtml, adminHtml]) {
-      expect(rendered).toContain('/ro/volunteer');
-      expect(rendered).toContain('/ro/coordinator');
-      expect(rendered).toContain('/ro/finance');
-      expect(rendered).toContain('/ro/admin');
-      expect(rendered).toContain('id="rospin-quick-role-select"');
-    }
+    // Verify role-gated top-bar navigation across both AppShell and StaffShell
+    expect(volHtml).toContain('/ro/volunteer');
+    expect(volHtml).not.toContain('href="/ro/finance"');
+    expect(volHtml).not.toContain('href="/ro/admin"');
+    expect(coordHtml).toContain('/ro/coordinator');
+    expect(coordHtml).not.toContain('href="/ro/finance"');
+    expect(adminHtml).toContain('/ro/admin');
+    expect(adminHtml).not.toContain('id="rospin-quick-role-select"');
+
+    // Quick role switcher lives exclusively on /demo_acc (DemoLoginView)
+    const demoAccHtml = renderWithIntl(
+      'ro',
+      React.createElement(DemoLoginView, { locale: 'ro', initialViewer: volViewer })
+    );
+    expect(demoAccHtml).toContain('id="demo-acc-role-select"');
 
     // Verify 360px overflow protection & keyboard focus styles in global + shell CSS
     for (const cssRel of [

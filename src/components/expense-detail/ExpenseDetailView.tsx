@@ -20,6 +20,8 @@ import type { BudgetImpactDto } from '@/shared/dto/budget-dto';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { formatExchangeRateMicros, formatMinorWithCurrency } from '@/lib/client/money';
+import { getVolunteerMessages } from '@/lib/client';
+import { useRedirectIfUnauthenticated } from '@/components/shared/auth-redirect';
 import { G0_DEMO_PROJECTS } from '@/shared/contracts/projects';
 import type { ExpenseDto, ViewerSessionDto } from '@/shared/dto/expense-dto';
 import { AttachmentGovernancePanel } from '@/components/finance/AttachmentGovernancePanel';
@@ -74,6 +76,7 @@ export function ExpenseDetailView({
   duplicateReviewsEnabled = false,
 }: ExpenseDetailViewProps) {
   const t = getStaffMessages(locale);
+  const vt = getVolunteerMessages(locale);
   const [viewer, setViewer] = useState<ViewerSessionDto | null>(initialViewer ?? null);
   const [expense, setExpense] = useState<ExpenseDto | null>(initialExpense ?? null);
   const [documents, setDocuments] = useState<readonly ExpenseDocumentRegistryDto[]>(
@@ -97,6 +100,8 @@ export function ExpenseDetailView({
   const [overspendErrorCode, setOverspendErrorCode] = useState<string | null>(null);
   const [settlementInput, setSettlementInput] = useState<SettlementInput>(EMPTY_SETTLEMENT_INPUT);
   const [settlementError, setSettlementError] = useState<FormError | null>(null);
+
+  useRedirectIfUnauthenticated(locale, initialViewer === undefined && !loading && !viewer);
 
   const loadExpense = useCallback(async () => {
     setLoading(true);
@@ -411,7 +416,9 @@ export function ExpenseDetailView({
                 style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}
               >
                 <ExpenseStatusBadge status={expense.status} locale={locale} />
-                <span className="staff-badge staff-badge--draft">{expense.branch}</span>
+                <span className="staff-badge staff-badge--draft">
+                  {vt.branches[expense.branch]}
+                </span>
                 <span className="staff-badge staff-badge--draft staff-mono">
                   {t.common.versionLabel} {expense.version}
                 </span>
