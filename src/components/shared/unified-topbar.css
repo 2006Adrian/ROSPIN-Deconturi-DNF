@@ -109,12 +109,105 @@
 }
 
 .rospin-unified-brand {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: 0.6rem;
+  max-width: 100%;
+  padding: 0.34rem 0.72rem 0.34rem 0.48rem;
+  margin: -0.34rem 0 -0.34rem -0.48rem;
+  border-radius: 12px;
+  border: 1px solid transparent;
   text-decoration: none;
   color: #f5f7fa;
   flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 180ms ease,
+    border-color 180ms ease,
+    box-shadow 220ms ease;
+}
+
+.rospin-unified-brand::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    130px circle at var(--btn-x, 50%) var(--btn-y, 50%),
+    rgba(20, 180, 228, 0.26) 0%,
+    rgba(255, 209, 45, 0.14) 45%,
+    transparent 72%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+
+.rospin-unified-brand::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -130%;
+  width: 50%;
+  height: 100%;
+  background: linear-gradient(
+    115deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.18) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  transition: left 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rospin-unified-brand > * {
+  position: relative;
+  z-index: 1;
+}
+
+.rospin-unified-brand img {
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 240ms ease;
+}
+
+.rospin-unified-brand:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(20, 180, 228, 0.52);
+  transform: translateY(-1.5px);
+  box-shadow:
+    0 6px 20px rgba(20, 180, 228, 0.22),
+    0 0 14px rgba(255, 209, 45, 0.14);
+}
+
+.rospin-unified-brand:hover::before {
+  opacity: 1;
+}
+
+.rospin-unified-brand:hover::after {
+  left: 145%;
+}
+
+.rospin-unified-brand:hover img {
+  transform: rotate(-12deg) scale(1.12);
+  filter: drop-shadow(0 0 8px rgba(255, 209, 45, 0.6));
+}
+
+.rospin-unified-brand:active {
+  transform: translateY(1px) scale(0.975);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.rospin-unified-brand:active img {
+  transform: rotate(0deg) scale(0.96);
+}
+
+.rospin-unified-brand:focus-visible {
+  outline: 2px solid #ffd12d;
+  outline-offset: 2px;
 }
 
 .rospin-unified-brand-title {
@@ -123,6 +216,11 @@
   font-size: 0.98rem;
   letter-spacing: -0.02em;
   line-height: 1.15;
+  transition: color 180ms ease;
+}
+
+.rospin-unified-brand:hover .rospin-unified-brand-title {
+  color: #ffffff;
 }
 
 .rospin-unified-brand-sub {
@@ -130,6 +228,22 @@
   font-size: 0.72rem;
   color: #14b4e4;
   font-weight: 600;
+  transition: color 180ms ease;
+}
+
+.rospin-unified-brand:hover .rospin-unified-brand-sub {
+  color: #ffd12d;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rospin-unified-brand,
+  .rospin-unified-brand:hover,
+  .rospin-unified-brand:active,
+  .rospin-unified-brand img,
+  .rospin-unified-brand:hover img,
+  .rospin-unified-brand:active img {
+    transform: none;
+  }
 }
 
 .rospin-unified-nav {
