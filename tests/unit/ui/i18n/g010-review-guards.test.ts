@@ -113,13 +113,15 @@ function findDirectKeyedSiblingGroups(sourcePath: string): KeyedSiblingInfo[][] 
  * navigation, focus-restoration isolation, and the 360px CSS breakpoints.
  */
 describe('G0-10 review guards (role switch, focus, lang, responsive CSS)', () => {
-  it('fully wipes both API caches and forces a document navigation on role switch', () => {
-    const topBar = readSource('src/components/shared/UnifiedTopBar.tsx');
-    expect(topBar).toMatch(/defaultVolunteerApiClient\.clearClientCache\(\)/);
-    expect(topBar).toMatch(/defaultStaffApiClient\.clearClientCache\(\)/);
-    expect(topBar).toMatch(/window\.location\.assign\(target\)/);
-    // The in-memory router must never be used for role switches (same-route state leak).
-    expect(topBar).not.toMatch(/onNavigate\(target\)/);
+  it('fully wipes both API caches on role switch (/demo_acc) and redirects cleanly on logout', () => {
+    const demoLogin = readSource('src/components/volunteer/DemoLoginView.tsx');
+    expect(demoLogin).toMatch(/defaultVolunteerApiClient\.clearClientCache\(\)/);
+    expect(demoLogin).toMatch(/defaultStaffApiClient\.clearClientCache\(\)/);
+    const productLogin = readSource('src/components/volunteer/ProductLoginView.tsx');
+    expect(productLogin).toMatch(/defaultVolunteerApiClient\.clearClientCache\(\)/);
+    expect(productLogin).toMatch(/defaultStaffApiClient\.clearClientCache\(\)/);
+    const authRedirect = readSource('src/components/shared/auth-redirect.ts');
+    expect(authRedirect).toMatch(/window\.location\.replace\(/);
   });
 
   it('keeps RejectModal focus restoration isolated from submitting/onCancel and traps escaped focus', () => {

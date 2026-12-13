@@ -331,6 +331,8 @@
 }
 
 .rospin-btn {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -343,7 +345,61 @@
   font-weight: 700;
   cursor: pointer;
   text-decoration: none;
-  transition: opacity 0.15s ease;
+  transform: translateY(0) scale(1);
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms ease,
+    background 180ms ease,
+    border-color 180ms ease,
+    opacity 150ms ease;
+}
+
+.rospin-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    120px circle at var(--btn-x, 50%) var(--btn-y, 50%),
+    rgba(255, 255, 255, 0.24),
+    transparent 68%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+
+.rospin-btn::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -130%;
+  width: 55%;
+  height: 100%;
+  background: linear-gradient(
+    115deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.22) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  transition: left 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rospin-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.rospin-btn:hover:not(:disabled)::before {
+  opacity: 1;
+}
+
+.rospin-btn:hover:not(:disabled)::after {
+  left: 145%;
+}
+
+.rospin-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.97);
 }
 
 .rospin-btn:disabled {
@@ -352,8 +408,22 @@
 }
 
 .rospin-btn-primary {
-  background: var(--rospin-yellow);
+  background: linear-gradient(135deg, var(--rospin-yellow) 0%, #f0b800 100%);
   color: var(--rospin-yellow-dark);
+  box-shadow: 0 2px 10px rgba(255, 209, 45, 0.2);
+}
+
+.rospin-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #ffe27a 0%, var(--rospin-yellow) 100%);
+  color: var(--rospin-yellow-dark);
+  box-shadow:
+    0 8px 22px rgba(255, 209, 45, 0.38),
+    0 0 0 1px rgba(255, 226, 122, 0.55);
+}
+
+.rospin-btn-primary:active:not(:disabled) {
+  color: var(--rospin-yellow-dark);
+  box-shadow: 0 2px 8px rgba(255, 209, 45, 0.25);
 }
 
 .rospin-btn-secondary {
@@ -362,10 +432,24 @@
   border-color: var(--rospin-border-strong);
 }
 
+.rospin-btn-secondary:hover:not(:disabled) {
+  background: var(--rospin-card-hover);
+  color: var(--rospin-text);
+  border-color: rgba(20, 180, 228, 0.6);
+  box-shadow: 0 6px 18px rgba(20, 180, 228, 0.2);
+}
+
 .rospin-btn-danger {
   background: var(--rospin-red-bg);
   color: #fecaca;
   border-color: #991b1b;
+}
+
+.rospin-btn-danger:hover:not(:disabled) {
+  background: #511920;
+  color: #fee2e2;
+  border-color: #ef4444;
+  box-shadow: 0 6px 18px rgba(239, 68, 68, 0.28);
 }
 
 .rospin-btn-sm {
@@ -517,6 +601,8 @@
 }
 
 .rospin-pill {
+  position: relative;
+  overflow: hidden;
   padding: 0.35rem 0.75rem;
   border-radius: 9999px;
   border: 1px solid var(--rospin-border-strong);
@@ -525,12 +611,36 @@
   font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 160ms ease,
+    border-color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.rospin-pill:hover:not(:disabled) {
+  border-color: rgba(20, 180, 228, 0.55);
+  background: var(--rospin-card-hover);
+  transform: translateY(-1.5px);
+  box-shadow: 0 4px 12px rgba(20, 180, 228, 0.18);
+}
+
+.rospin-pill:active:not(:disabled) {
+  transform: translateY(1px) scale(0.96);
 }
 
 .rospin-pill[aria-pressed='true'] {
-  background: var(--rospin-yellow);
+  background: linear-gradient(135deg, var(--rospin-yellow) 0%, #f0b800 100%);
   color: var(--rospin-yellow-dark);
   border-color: var(--rospin-yellow);
+  box-shadow: 0 4px 14px rgba(255, 209, 45, 0.3);
+}
+
+.rospin-pill[aria-pressed='true']:hover:not(:disabled) {
+  background: linear-gradient(135deg, #ffe27a 0%, var(--rospin-yellow) 100%);
+  color: var(--rospin-yellow-dark);
+  border-color: #ffe27a;
+  box-shadow: 0 6px 18px rgba(255, 209, 45, 0.42);
 }
 
 .rospin-row-actions {

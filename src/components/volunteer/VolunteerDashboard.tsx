@@ -6,8 +6,8 @@ import { useOperationsSettings } from '@/components/operations/OperationsSetting
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/shared/AppShell';
+import { useRedirectIfUnauthenticated } from '@/components/shared/auth-redirect';
 import { StatusBadge } from '@/components/shared/StatusBadge';
-import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
 import {
   ClientApiError,
   defaultVolunteerApiClient,
@@ -61,7 +61,6 @@ export function VolunteerDashboard({
   const [expenses, setExpenses] = useState<readonly VolunteerExpenseDto[]>(initialExpenses);
   const [statusFilter, setStatusFilter] = useState<'ALL' | ExpenseStatusCode>('ALL');
   const [loading, setLoading] = useState(!skipInitialFetch);
-  const [switchingVolunteer, setSwitchingVolunteer] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [backendNotice, setBackendNotice] = useState<string | null>(null);
 
@@ -119,24 +118,7 @@ export function VolunteerDashboard({
     void loadDashboard();
   }, [loadDashboard, skipInitialFetch]);
 
-  // Guarded demo quick-login: no unhandled rejection, no double-click race, and both CSRF
-  // caches are dropped before the new session's data is loaded.
-  async function handleQuickVolunteerLogin() {
-    if (switchingVolunteer) return;
-    setSwitchingVolunteer(true);
-    setErrorMessage(null);
-    try {
-      await apiClient.login('seed-user-voluntar-cluj');
-      apiClient.clearClientCache();
-      defaultVolunteerApiClient.clearClientCache();
-      defaultStaffApiClient.clearClientCache();
-      await loadDashboard();
-    } catch {
-      setErrorMessage(translateApiErrorCode('NETWORK_ERROR', locale));
-    } finally {
-      setSwitchingVolunteer(false);
-    }
-  }
+  useRedirectIfUnauthenticated(locale, !skipInitialFetch && !loading && !viewer);
 
   const hasVolunteerRole = (viewer?.volunteerBranches.allowedBranches.length ?? 0) > 0;
   const filteredExpenses =
@@ -208,24 +190,7 @@ export function VolunteerDashboard({
           <strong>{t.dashboard.noVolunteerRoleTitle}</strong>
           <p style={{ margin: '0.35rem 0 0' }}>{t.dashboard.noVolunteerRoleBody}</p>
           <div className="rospin-row-actions">
-            <button
-              type="button"
-              className="rospin-btn rospin-btn-primary rospin-btn-sm"
-              disabled={switchingVolunteer}
-              onClick={() => void handleQuickVolunteerLogin()}
-            >
-              {switchingVolunteer ? t.common.loading : t.dashboard.switchToVolunteerBtn}
-            </button>
-            <Link
-              href={`/${locale}/admin`}
-              className="rospin-btn rospin-btn-secondary rospin-btn-sm"
-            >
-              {t.dashboard.switchToAdminBtn}
-            </Link>
-            <Link
-              href={`/${locale}/login`}
-              className="rospin-btn rospin-btn-secondary rospin-btn-sm"
-            >
+            <Link href={`/${locale}/login`} className="rospin-btn rospin-btn-primary rospin-btn-sm">
               {t.dashboard.goToLogin}
             </Link>
           </div>

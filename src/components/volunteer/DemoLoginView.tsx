@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { AppShell } from '@/components/shared/AppShell';
+import { broadcastLogout } from '@/components/shared/auth-redirect';
+import { resolveHomePathForViewer } from '@/components/shared/UnifiedTopBar';
 import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
 import {
   ClientApiError,
@@ -36,6 +38,7 @@ export function DemoLoginView({
   const [viewer, setViewer] = useState<ViewerSessionDto | null>(initialViewer);
   const [groupFilter, setGroupFilter] = useState<'ALL' | DemoUserGroup>('ALL');
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
+  const [switchingQuick, setSwitchingQuick] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -47,38 +50,24 @@ export function DemoLoginView({
         if (active) setViewer(sessionUser);
       })
       .catch(() => {
-        // Unauthenticated or transient error on login screen is non-fatal
+        // Unauthenticated state on account selector is non-fatal
       });
     return () => {
       active = false;
     };
   }, [apiClient, initialViewer]);
 
-  async function handleSignIn(user: DemoSeedUserCard) {
-    if (pendingUserId !== null) return;
-    setPendingUserId(user.id);
+  async function signInById(seedUserId: string) {
+    if (!seedUserId || pendingUserId !== null || switchingQuick) return;
+    setPendingUserId(seedUserId);
+    setSwitchingQuick(true);
     setErrorMessage(null);
 
     try {
-      const signedIn = await apiClient.login(user.id);
+      const signedIn = await apiClient.login(seedUserId);
+      defaultVolunteerApiClient.clearClientCache();
       defaultStaffApiClient.clearClientCache();
       setViewer(signedIn);
-      const roles = new Set(signedIn.roleNames);
-      const target =
-        roles.has('FINANCIAR') && !roles.has('VOLUNTAR')
-          ? `/${locale}/finance`
-          : roles.has('COORDONATOR_FILIALA') && !roles.has('VOLUNTAR')
-            ? `/${locale}/coordinator`
-            : roles.has('ADMIN') && !roles.has('VOLUNTAR')
-              ? `/${locale}/admin`
-              : roles.has('VOLUNTAR')
-                ? `/${locale}/volunteer`
-                : `/${locale}/admin`;
-      if (onNavigate) {
-        onNavigate(target);
-      } else if (typeof window !== 'undefined') {
-        window.location.assign(target);
-      }
     } catch (err) {
       if (err instanceof ClientApiError) {
         setErrorMessage(translateApiErrorCode(err.code, locale, err.message));
@@ -87,14 +76,41 @@ export function DemoLoginView({
       }
     } finally {
       setPendingUserId(null);
+      setSwitchingQuick(false);
     }
   }
+
+  async function handleSignIn(user: DemoSeedUserCard) {
+    await signInById(user.id);
+  }
+
+  async function handleClearSession() {
+    if (switchingQuick || pendingUserId !== null) return;
+    setSwitchingQuick(true);
+    setErrorMessage(null);
+    try {
+      await apiClient.logout();
+      defaultVolunteerApiClient.clearClientCache();
+      defaultStaffApiClient.clearClientCache();
+      broadcastLogout();
+      setViewer(null);
+    } catch {
+      defaultVolunteerApiClient.clearClientCache();
+      defaultStaffApiClient.clearClientCache();
+      broadcastLogout();
+      setViewer(null);
+    } finally {
+      setSwitchingQuick(false);
+    }
+  }
+
+  const isRo = locale === 'ro';
 
   return (
     <AppShell
       locale={locale}
-      activePath="login"
-      currentPathSuffix="/login"
+      activePath="demo_acc"
+      currentPathSuffix="/demo_acc"
       viewer={viewer}
       onSignedOut={() => setViewer(null)}
       onNavigate={onNavigate}
@@ -102,14 +118,68 @@ export function DemoLoginView({
     >
       <div className="rospin-page-header">
         <div>
-          <h1 className="rospin-h1">{t.login.title}</h1>
-          <p className="rospin-subtitle">{t.login.subtitle}</p>
+          <h1 className="rospin-h1">{isRo ? 'Comutator de conturi' : 'Live Account Switcher'}</h1>
+          <p className="rospin-subtitle">
+            {isRo
+              ? 'Selectează rapid rolul activ din lista de mai jos sau alege unul dintre conturile preconfigurate.'
+              : 'Quickly switch the active role below or pick any preconfigured account.'}
+          </p>
         </div>
       </div>
 
-      <div className="rospin-alert rospin-alert-info" role="note">
-        {t.login.disclaimer}
-      </div>
+      <section className="rospin-card" aria-labelledby="demo-quick-switcher-heading">
+        <h2 id="demo-quick-switcher-heading" className="rospin-h2">
+          {isRo ? 'Schimbare rapidă rol' : 'Quick role switcher'}
+        </h2>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '0.65rem',
+          }}
+        >
+          <label htmlFor="demo-acc-role-select" className="rospin-label" style={{ margin: 0 }}>
+            {t.common.quickRoleLabel}
+          </label>
+          <select
+            id="demo-acc-role-select"
+            className="rospin-select"
+            style={{ maxWidth: '380px', flex: '1 1 240px' }}
+            value={viewer?.id ?? ''}
+            disabled={switchingQuick || pendingUserId !== null}
+            onChange={(e) => {
+              if (e.target.value) {
+                void signInById(e.target.value);
+              }
+            }}
+          >
+            <option value="">
+              {switchingQuick
+                ? t.common.switchingRole
+                : isRo
+                  ? '— Niciun rol atribuit (neautentificat) —'
+                  : '— No role assigned (signed out) —'}
+            </option>
+            {DEMO_SEED_USERS.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name} ({u.roles.map((r) => t.roles[r.role]).join(' + ')})
+              </option>
+            ))}
+          </select>
+
+          {viewer ? (
+            <button
+              type="button"
+              className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+              onClick={() => void handleClearSession()}
+              disabled={switchingQuick}
+            >
+              {isRo ? 'Resetează (fără rol)' : 'Clear role (sign out)'}
+            </button>
+          ) : null}
+        </div>
+      </section>
 
       {viewer ? (
         <div className="rospin-alert rospin-alert-success" data-testid="active-session-banner">
@@ -119,33 +189,10 @@ export function DemoLoginView({
           </div>
           <div className="rospin-row-actions">
             <Link
-              href={`/${locale}/volunteer`}
+              href={resolveHomePathForViewer(viewer, locale)}
               className="rospin-btn rospin-btn-primary rospin-btn-sm"
             >
-              {t.login.continueAsVolunteer}
-            </Link>
-            {viewer.roleNames.includes('COORDONATOR_FILIALA') ||
-            viewer.roleNames.includes('ADMIN') ? (
-              <Link
-                href={`/${locale}/coordinator`}
-                className="rospin-btn rospin-btn-secondary rospin-btn-sm"
-              >
-                {t.login.continueAsCoordinator}
-              </Link>
-            ) : null}
-            {viewer.roleNames.includes('FINANCIAR') || viewer.roleNames.includes('ADMIN') ? (
-              <Link
-                href={`/${locale}/finance`}
-                className="rospin-btn rospin-btn-secondary rospin-btn-sm"
-              >
-                {t.login.continueAsFinance}
-              </Link>
-            ) : null}
-            <Link
-              href={`/${locale}/admin`}
-              className="rospin-btn rospin-btn-secondary rospin-btn-sm"
-            >
-              {t.login.continueAsAdmin}
+              {isRo ? 'Mergi la panoul rolului activ' : 'Go to active role workspace'}
             </Link>
           </div>
         </div>
@@ -254,7 +301,7 @@ export function DemoLoginView({
                         type="button"
                         className={`rospin-btn rospin-btn-sm ${isCurrent ? 'rospin-btn-secondary' : 'rospin-btn-primary'}`}
                         onClick={() => handleSignIn(user)}
-                        disabled={pendingUserId !== null}
+                        disabled={pendingUserId !== null || switchingQuick}
                       >
                         {isPending ? t.login.signingIn : t.login.signInAs}
                       </button>

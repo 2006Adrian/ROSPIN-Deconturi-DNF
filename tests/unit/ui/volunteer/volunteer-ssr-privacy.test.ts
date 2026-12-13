@@ -136,9 +136,9 @@ describe('G0-08 SSR HTML Privacy, E01, E04, E07, E15 & Accessibility Verificatio
     const html = renderToStaticMarkup(
       React.createElement(DemoLoginView, { locale: 'ro', initialViewer: SINGLE_BRANCH_VOLUNTEER })
     );
-    expect(html).toContain('Minor 15 ani · Acord parental sintetic (E04)');
+    expect(html).toContain('Minor 15 ani · Acord parental');
     expect(html).toContain('Minor 17 ani');
-    expect(html).toContain('AC-3');
+    expect(html).toContain('Rol dublu Voluntar + Coordonator');
     expect(html).toContain('voluntar.cluj@example.com');
     expect(html).toContain('Toți utilizatorii (16)');
     expect(html).toContain('rospin-card-active');
@@ -306,7 +306,7 @@ describe('G0-08 SSR HTML Privacy, E01, E04, E07, E15 & Accessibility Verificatio
       })
     );
     expect(blockedHtml).toContain(
-      'Toate documentele sunt atestate STANDARD sau au o copie redactată verificată (E01)'
+      'Toate documentele sunt atestate Standard sau au o copie redactată verificată'
     );
     expect(blockedHtml).toMatch(/disabled=""[^>]*>Depune decontul spre aprobare</);
 

@@ -120,7 +120,7 @@ describe('G0-09 SSR HTML Privacy, AC-3, E01 & E05 UI Guarantees', () => {
 
     expect(html).toContain(MASKED_DEMO_IBAN);
     expect(html).not.toContain(FULL_DEMO_IBAN);
-    expect(html).toContain('Autoaprobarea este interzisă (AC-3)');
+    expect(html).toContain('Autoaprobarea este interzisă');
     expect(html).toMatch(/disabled=""[^>]*>Aprobă decontul<\/button>/);
   });
 
@@ -145,7 +145,7 @@ describe('G0-09 SSR HTML Privacy, AC-3, E01 & E05 UI Guarantees', () => {
 
     expect(html).toContain(MASKED_DEMO_IBAN);
     expect(html).not.toContain(FULL_DEMO_IBAN);
-    expect(html).toContain('Document restricționat sau neclasificat (E01)');
+    expect(html).toContain('Document restricționat sau neclasificat');
     expect(html).not.toContain('/api/attachments/att-restricted');
 
     // Once Finance verifies a redacted copy for an UNCLASSIFIED document, Coordinator can approve
@@ -241,9 +241,9 @@ describe('G0-09 SSR HTML Privacy, AC-3, E01 & E05 UI Guarantees', () => {
 
     expect(html).toContain(FULL_DEMO_IBAN);
     expect(html).toContain('DEC-2026-000001');
-    expect(html).toContain('VOIDED');
+    expect(html).toContain('Anulat');
     expect(html).toContain('DEC-2026-000002');
-    expect(html).toContain('FINAL');
+    expect(html).toContain('Final');
     expect(html).toContain('/api/reports/export');
   });
 

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback } from 'react';
 import { DemoLoginView } from './DemoLoginView';
 import { ExpenseFormView } from './ExpenseFormView';
+import { ProductLoginView } from './ProductLoginView';
 import { VolunteerDashboard } from './VolunteerDashboard';
 import type { SupportedLocale } from '@/lib/client';
 
@@ -17,7 +18,11 @@ export function LoginRouteClient({ locale }: { readonly locale: SupportedLocale 
     [router]
   );
 
-  return <DemoLoginView locale={locale} onNavigate={handleNavigate} />;
+  return <ProductLoginView locale={locale} onNavigate={handleNavigate} />;
+}
+
+export function DemoAccountsRouteClient({ locale }: { readonly locale: SupportedLocale }) {
+  return <DemoLoginView locale={locale} />;
 }
 
 export function VolunteerDashboardRouteClient({ locale }: { readonly locale: SupportedLocale }) {

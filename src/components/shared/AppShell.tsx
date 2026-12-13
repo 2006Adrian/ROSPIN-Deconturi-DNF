@@ -8,6 +8,7 @@ import {
   type VolunteerApiClient,
 } from '@/lib/client';
 import { UnifiedTopBar, type UnifiedNavKey } from './UnifiedTopBar';
+import { broadcastLogout } from './auth-redirect';
 import './rospin-shell.css';
 
 export interface AppShellProps {
@@ -42,12 +43,13 @@ export function AppShell({
       apiClient.clearClientCache();
     } finally {
       setLoggingOut(false);
+      broadcastLogout();
       onSignedOut?.();
       const target = `/${locale}/login`;
       if (onNavigate) {
         onNavigate(target);
       } else if (typeof window !== 'undefined') {
-        window.location.assign(target);
+        window.location.replace(target);
       }
     }
   }

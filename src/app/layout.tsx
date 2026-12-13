@@ -3,8 +3,13 @@ import type { ReactNode } from 'react';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'ROSPIN Platform — Deconturi',
-  description: 'ROSPIN Platform Module 3: Expense Reimbursements (Demo)',
+  title: 'Platforma ROSPIN — Deconturi',
+  description: 'Platforma ROSPIN Modulul 3: Deconturi cheltuieli',
+  icons: {
+    icon: [{ url: '/favicon.png', type: 'image/png', sizes: '32x32' }],
+    shortcut: ['/favicon.png'],
+    apple: [{ url: '/apple-icon.png', type: 'image/png' }],
+  },
 };
 
 export const viewport: Viewport = {

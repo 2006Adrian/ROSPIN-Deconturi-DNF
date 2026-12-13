@@ -1,0 +1,130 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { SupportedLocale } from '@/lib/client';
+
+const INTERACTIVE_SELECTOR =
+  '.rospin-btn, .staff-btn, .rospin-unified-btn, .rospin-pill, .staff-tab, .rospin-unified-nav-link';
+
+export interface ScrollProgressBarProps {
+  readonly locale: SupportedLocale;
+}
+
+function computeScrollRatio(): number {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return 0;
+  const doc = document.documentElement;
+  const maxScroll = Math.max(doc.scrollHeight - window.innerHeight, 0);
+  if (maxScroll <= 1) return 0;
+  return Math.min(Math.max(window.scrollY / maxScroll, 0), 1);
+}
+
+export function ScrollProgressBar({ locale }: ScrollProgressBarProps) {
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    let rafId: number | null = null;
+
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        setProgress(computeScrollRatio());
+      });
+    };
+
+    scheduleUpdate();
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(scheduleUpdate);
+      observer.observe(document.documentElement);
+      if (document.body) {
+        observer.observe(document.body);
+      }
+    }
+
+    const prefersReducedMotion = () =>
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const updatePointerOrigin = (target: HTMLElement, clientX: number, clientY: number) => {
+      const rect = target.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      target.style.setProperty('--btn-x', `${Math.round(clientX - rect.left)}px`);
+      target.style.setProperty('--btn-y', `${Math.round(clientY - rect.top)}px`);
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const control = event.target.closest<HTMLElement>(INTERACTIVE_SELECTOR);
+      if (!control || control.matches(':disabled')) return;
+      updatePointerOrigin(control, event.clientX, event.clientY);
+    };
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      if (!(event.target instanceof Element)) return;
+      const control = event.target.closest<HTMLElement>(INTERACTIVE_SELECTOR);
+      if (
+        !control ||
+        control.matches(':disabled') ||
+        control.getAttribute('aria-disabled') === 'true'
+      ) {
+        return;
+      }
+      updatePointerOrigin(control, event.clientX, event.clientY);
+
+      if (prefersReducedMotion()) return;
+
+      const rect = control.getBoundingClientRect();
+      const size = Math.max(rect.width, rect.height) * 1.9;
+      const ripple = document.createElement('span');
+      ripple.className = 'rospin-btn-ripple';
+      ripple.setAttribute('aria-hidden', 'true');
+      ripple.style.width = `${size}px`;
+      ripple.style.height = `${size}px`;
+      ripple.style.left = `${event.clientX - rect.left - size / 2}px`;
+      ripple.style.top = `${event.clientY - rect.top - size / 2}px`;
+
+      control.appendChild(ripple);
+      const cleanup = () => ripple.remove();
+      ripple.addEventListener('animationend', cleanup, { once: true });
+      window.setTimeout(cleanup, 650);
+    };
+
+    document.addEventListener('pointermove', handlePointerMove, { passive: true });
+    document.addEventListener('pointerdown', handlePointerDown, { passive: true });
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      observer?.disconnect();
+      document.removeEventListener('pointermove', handlePointerMove);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
+  }, []);
+
+  const percent = Math.round(progress * 100);
+  const ariaLabel = locale === 'ro' ? 'Progres derulare pagină' : 'Page scroll progress';
+
+  return (
+    <div
+      className="rospin-scroll-progress-track"
+      role="progressbar"
+      aria-label={ariaLabel}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      data-testid="rospin-scroll-progress"
+    >
+      <div
+        className="rospin-scroll-progress-bar"
+        style={{ transform: `scaleX(${progress})` }}
+        aria-hidden="true"
+      />
+    </div>
+  );
+}

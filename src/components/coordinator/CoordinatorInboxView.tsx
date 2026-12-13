@@ -9,7 +9,8 @@ import { getG0DemoProjects } from '@/shared/contracts/projects';
 import type { ExpenseDto, ViewerSessionDto } from '@/shared/dto/expense-dto';
 import { RejectModal } from '@/components/expense-detail/RejectModal';
 import { StaffShell } from '@/components/expense-detail/StaffShell';
-import { defaultVolunteerApiClient, getVolunteerMessages } from '@/lib/client';
+import { useRedirectIfUnauthenticated } from '@/components/shared/auth-redirect';
+import { getVolunteerMessages } from '@/lib/client';
 import { ExpenseStatusBadge } from '@/components/expense-detail/StatusBadge';
 import {
   defaultStaffApiClient,
@@ -59,7 +60,6 @@ export function CoordinatorInboxView({
   const [search, setSearch] = useState<string>('');
 
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const [switchingSeedId, setSwitchingSeedId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{
     kind: 'ok' | 'error' | 'warn';
     text: string;
@@ -108,23 +108,7 @@ export function CoordinatorInboxView({
     }
   }, [initialViewer, loadData]);
 
-  // Guarded demo quick-login: no unhandled rejection, no double-click race, and both CSRF
-  // caches are dropped before the new session's data is loaded.
-  async function handleQuickLogin(seedUserId: string) {
-    if (switchingSeedId !== null) return;
-    setSwitchingSeedId(seedUserId);
-    setBanner(null);
-    try {
-      await defaultVolunteerApiClient.login(seedUserId);
-      defaultVolunteerApiClient.clearClientCache();
-      defaultStaffApiClient.clearClientCache();
-      await loadData();
-    } catch {
-      setBanner({ kind: 'error', text: t.errors.NETWORK_ERROR });
-    } finally {
-      setSwitchingSeedId(null);
-    }
-  }
+  useRedirectIfUnauthenticated(locale, initialViewer === undefined && !loading && !viewer);
 
   const isCoordinatorOrAdmin =
     hasAnyRole(viewer, 'COORDONATOR_FILIALA') || hasAnyRole(viewer, 'ADMIN');
@@ -250,31 +234,13 @@ export function CoordinatorInboxView({
         <div className="staff-card">
           <h2 className="staff-card-title">{t.common.unauthorizedTitle}</h2>
           <p className="staff-subtitle" style={{ marginBottom: '0.9rem' }}>
-            {t.common.unauthorizedHint}
+            {locale === 'ro'
+              ? 'Intră în cont ca coordonator de filială pentru a accesa această secțiune.'
+              : 'Sign in as a Branch Coordinator to access this section.'}
           </p>
           <div className="staff-actions">
-            <button
-              type="button"
-              className="staff-btn staff-btn--primary"
-              disabled={switchingSeedId !== null}
-              onClick={() => void handleQuickLogin('seed-user-coord-cluj')}
-            >
-              {switchingSeedId === 'seed-user-coord-cluj'
-                ? t.common.pendingAction
-                : t.common.switchToCoordinatorBtn}
-            </button>
-            <button
-              type="button"
-              className="staff-btn"
-              disabled={switchingSeedId !== null}
-              onClick={() => void handleQuickLogin('seed-user-admin')}
-            >
-              {switchingSeedId === 'seed-user-admin'
-                ? t.common.pendingAction
-                : t.common.switchToAdminBtn}
-            </button>
-            <Link href={`/${locale}/login`} className="staff-btn">
-              {t.common.navSwitchUser}
+            <Link href={`/${locale}/login`} className="staff-btn staff-btn--primary">
+              {t.common.goToLogin}
             </Link>
           </div>
         </div>

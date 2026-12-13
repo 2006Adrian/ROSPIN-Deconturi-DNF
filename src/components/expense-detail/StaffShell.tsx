@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { UnifiedTopBar, type UnifiedNavKey } from '@/components/shared/UnifiedTopBar';
+import { broadcastLogout } from '@/components/shared/auth-redirect';
 import type { ViewerSessionDto } from '@/shared/dto/expense-dto';
 import { defaultStaffApiClient, type StaffApiClient } from './staff-api';
 import type { StaffLocale } from './staff-i18n';
@@ -42,9 +43,10 @@ export function StaffShell({
       apiClient.clearClientCache();
     } finally {
       setLoggingOut(false);
+      broadcastLogout();
       onSignedOut?.();
       if (typeof window !== 'undefined') {
-        window.location.assign(`/${locale}/login`);
+        window.location.replace(`/${locale}/login`);
       }
     }
   }
