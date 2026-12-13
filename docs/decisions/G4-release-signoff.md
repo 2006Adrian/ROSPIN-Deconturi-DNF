@@ -64,8 +64,8 @@ Per `ADR-0005` §9 and `#105`, the following issues are **explicitly NOT closed 
 
 ## 5. Three-Way G4 Release Sign-Off
 
-| Team Member  | Role & Scope Signed Off                                                                               | Commit    | Date       | Decision                                  |
-| ------------ | ----------------------------------------------------------------------------------------------------- | --------- | ---------- | ----------------------------------------- |
-| `Tudoroku`   | Principal Architect, Orchestrator, Wave 1/2/3/5 Lead & Independent QA on `#20`/`#97` and `#24`/`#99`  | `249eeac` | 2026-12-13 | Approved (PASS)                           |
-| `2006Adrian` | Maintainer, Advances Lead (`#20`/`#97`) & Independent Financial QA (`#103`) + Review of `#104`/`#105` | `249eeac` | _Pending_  | _Pending maintainer PR review & sign-off_ |
-| `RaresGruia` | Frontend Lead (`#24`/`#99`) & Demo/UX / Docs Sign-Off (`#104`/`#105`)                                 | `249eeac` | _Pending_  | _Pending PR review & sign-off_            |
+| Team Member  | Role & Scope Signed Off                                                                               | Commit    | Date       | Decision                                                         |
+| ------------ | ----------------------------------------------------------------------------------------------------- | --------- | ---------- | ---------------------------------------------------------------- |
+| `Tudoroku`   | Principal Architect, Orchestrator, Wave 1/2/3/5 Lead & Independent QA on `#20`/`#97` and `#24`/`#99`  | `249eeac` | 2026-12-13 | Approved (PASS)                                                  |
+| `2006Adrian` | Maintainer, Advances Lead (`#20`/`#97`) & Independent Financial QA (`#103`) + Review of `#104`/`#105` | `249eeac` | _Pending_  | _Pending maintainer PR review & sign-off_                        |
+| `RaresGruia` | Frontend Lead (`#24`/`#99`) & Demo/UX / Docs Sign-Off (`#104`/`#105`)                                 | `48401d3` | 2026-12-13 | Approved (PASS), re-run noted in `G4-security-ui-gate-report.md` |
