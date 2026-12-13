@@ -3,6 +3,7 @@ import { advanceSettlementService } from '@/modules/advances/advance-settlement.
 import { requireCsrf } from '@/modules/auth/csrf';
 import { requireAuth } from '@/modules/auth/session';
 import { jsonError, jsonOk, readJsonBody } from '@/modules/expenses/http';
+import { ensureP2WorkflowRuntime } from '@/modules/expenses/workflow-runtime';
 import { assertFeatureEnabled } from '@/shared/contracts/feature-flags';
 
 type RouteContext = {
@@ -21,6 +22,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     assertFeatureEnabled('ADVANCES_ENABLED');
     const { id } = await context.params;
     const rawBody = await readJsonBody(request);
+    ensureP2WorkflowRuntime();
     const result = await advanceSettlementService.recordFullReturnWithoutExpense(
       viewer,
       id,

@@ -10,6 +10,7 @@
  */
 
 import { ExpenseStatus, Role, type Prisma, type PrismaClient } from '@prisma/client';
+import { mapP2ConstraintError } from '@/infrastructure/db/constraint-errors';
 import { prisma } from '@/infrastructure/db/prisma';
 import { localDiskStorageProvider } from '@/infrastructure/storage/local-disk-storage.provider';
 import { auditService, type AuditService } from '@/modules/audit/audit.service';
@@ -410,7 +411,24 @@ export class ExpenseService {
       };
 
       if (Object.prototype.hasOwnProperty.call(parsed, 'project')) {
-        updateData.project = parsed.project ?? null;
+        const nextProject = parsed.project ?? null;
+        if (nextProject !== existing.project) {
+          const activeSettlement = await tx.advanceSettlement.findFirst({
+            where: {
+              expenseId,
+              unlinkedAt: null,
+            },
+            select: { id: true },
+          });
+          if (activeSettlement) {
+            throw new AppError(
+              409,
+              ERROR_CODES.ADVANCE_ALREADY_LINKED,
+              'Proiectul decontului nu poate fi modificat cât timp există un avans asociat activ.'
+            );
+          }
+        }
+        updateData.project = nextProject;
         changedFields.push('project');
       }
 
@@ -471,113 +489,118 @@ export class ExpenseService {
    *   both original `storageKey` and `redactedStorageKey` files AFTER commit (never inside `tx`).
    */
   async remove(viewer: AuthenticatedViewer, expenseId: string, version: number): Promise<void> {
-    const keysToCleanup = await this.db.$transaction(async (tx) => {
-      const existing = await tx.expense.findUnique({
-        where: { id: expenseId },
-        select: {
-          id: true,
-          authorId: true,
-          branch: true,
-          status: true,
-          project: true,
-          version: true,
-          lines: {
-            select: {
-              attachments: {
-                select: {
-                  storageKey: true,
-                  redactedStorageKey: true,
+    let keysToCleanup: string[];
+    try {
+      keysToCleanup = await this.db.$transaction(async (tx) => {
+        const existing = await tx.expense.findUnique({
+          where: { id: expenseId },
+          select: {
+            id: true,
+            authorId: true,
+            branch: true,
+            status: true,
+            project: true,
+            version: true,
+            lines: {
+              select: {
+                attachments: {
+                  select: {
+                    storageKey: true,
+                    redactedStorageKey: true,
+                  },
                 },
               },
             },
           },
-        },
-      });
+        });
 
-      if (!existing) {
-        throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
-      }
+        if (!existing) {
+          throw new AppError(404, ERROR_CODES.RESOURCE_NOT_FOUND, 'Resursa nu a fost găsită.');
+        }
 
-      assertCanDeleteDraftExpense(viewer, existing);
+        assertCanDeleteDraftExpense(viewer, existing);
 
-      if (existing.version !== version) {
-        throw new AppError(
-          409,
-          ERROR_CODES.CONFLICT,
-          'Versiunea decontului nu mai este actuală. Reîncarcă datele.'
-        );
-      }
+        if (existing.version !== version) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Versiunea decontului nu mai este actuală. Reîncarcă datele.'
+          );
+        }
 
-      const attachmentKeys: string[] = [];
-      let attachmentCount = 0;
-      for (const line of existing.lines) {
-        for (const att of line.attachments) {
-          attachmentCount += 1;
-          attachmentKeys.push(att.storageKey);
-          if (att.redactedStorageKey) {
-            attachmentKeys.push(att.redactedStorageKey);
+        const attachmentKeys: string[] = [];
+        let attachmentCount = 0;
+        for (const line of existing.lines) {
+          for (const att of line.attachments) {
+            attachmentCount += 1;
+            attachmentKeys.push(att.storageKey);
+            if (att.redactedStorageKey) {
+              attachmentKeys.push(att.redactedStorageKey);
+            }
           }
         }
-      }
 
-      if (attachmentCount > 0 && !this.storage) {
-        throw new AppError(
-          409,
-          ERROR_CODES.CONFLICT,
-          'Elimină mai întâi atașamentele decontului înainte de a șterge draftul.',
-          { reason: 'EXPENSE_HAS_ATTACHMENTS' }
-        );
-      }
-
-      const deleted = await tx.expense.deleteMany({
-        where: {
-          id: expenseId,
-          version,
-          status: ExpenseStatus.DRAFT,
-        },
-      });
-
-      if (deleted.count !== 1) {
-        throw new AppError(
-          409,
-          ERROR_CODES.CONFLICT,
-          'Decontul a fost modificat concurent și nu a putut fi șters.'
-        );
-      }
-
-      await this.audit.log(tx, {
-        actorId: viewer.id,
-        action: 'decont.deleted',
-        entity: 'Expense',
-        entityId: expenseId,
-        details: {
-          branch: existing.branch,
-          project: existing.project,
-          version,
-          ...(attachmentCount > 0 ? { deletedAttachments: attachmentCount } : {}),
-        },
-      });
-
-      if (attachmentKeys.length > 0) {
-        const retainedRows = await tx.expenseRevisionAttachment.findMany({
-          where: {
-            OR: [
-              { storageKey: { in: attachmentKeys } },
-              { redactedStorageKey: { in: attachmentKeys } },
-            ],
-          },
-          select: { storageKey: true, redactedStorageKey: true },
-        });
-        const retained = new Set<string>();
-        for (const row of retainedRows) {
-          retained.add(row.storageKey);
-          if (row.redactedStorageKey) retained.add(row.redactedStorageKey);
+        if (attachmentCount > 0 && !this.storage) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Elimină mai întâi atașamentele decontului înainte de a șterge draftul.',
+            { reason: 'EXPENSE_HAS_ATTACHMENTS' }
+          );
         }
-        return attachmentKeys.filter((key) => !retained.has(key));
-      }
 
-      return attachmentKeys;
-    });
+        const deleted = await tx.expense.deleteMany({
+          where: {
+            id: expenseId,
+            version,
+            status: ExpenseStatus.DRAFT,
+          },
+        });
+
+        if (deleted.count !== 1) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONFLICT,
+            'Decontul a fost modificat concurent și nu a putut fi șters.'
+          );
+        }
+
+        await this.audit.log(tx, {
+          actorId: viewer.id,
+          action: 'decont.deleted',
+          entity: 'Expense',
+          entityId: expenseId,
+          details: {
+            branch: existing.branch,
+            project: existing.project,
+            version,
+            ...(attachmentCount > 0 ? { deletedAttachments: attachmentCount } : {}),
+          },
+        });
+
+        if (attachmentKeys.length > 0) {
+          const retainedRows = await tx.expenseRevisionAttachment.findMany({
+            where: {
+              OR: [
+                { storageKey: { in: attachmentKeys } },
+                { redactedStorageKey: { in: attachmentKeys } },
+              ],
+            },
+            select: { storageKey: true, redactedStorageKey: true },
+          });
+          const retained = new Set<string>();
+          for (const row of retainedRows) {
+            retained.add(row.storageKey);
+            if (row.redactedStorageKey) retained.add(row.redactedStorageKey);
+          }
+          return attachmentKeys.filter((key) => !retained.has(key));
+        }
+
+        return attachmentKeys;
+      });
+    } catch (err) {
+      throw mapP2ConstraintError(err);
+    }
 
     if (this.storage && keysToCleanup.length > 0) {
       await Promise.allSettled(keysToCleanup.map((key) => this.storage!.delete(key)));
