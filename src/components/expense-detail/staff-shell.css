@@ -53,7 +53,11 @@
 
 .staff-shell {
   min-height: 100vh;
-  background: var(--staff-bg);
+  background:
+    radial-gradient(900px 440px at 10% -4%, rgba(20, 180, 228, 0.085), transparent 62%),
+    radial-gradient(760px 380px at 92% 0%, rgba(255, 209, 45, 0.055), transparent 58%),
+    radial-gradient(640px 360px at 50% 100%, rgba(244, 108, 52, 0.035), transparent 65%),
+    var(--staff-bg);
   color: var(--staff-text);
   font-family: var(--staff-font);
   line-height: 1.55;
@@ -197,7 +201,7 @@
 .staff-main {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 1.25rem 1rem 3rem;
+  padding: 1.5rem 1rem 3.5rem;
 }
 
 .staff-page-header {
@@ -206,7 +210,9 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 1rem;
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.4rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .staff-h1 {
@@ -349,19 +355,26 @@
 
 .staff-kpi-value {
   font-family: var(--staff-mono);
-  font-size: 1.25rem;
+  font-size: 1.28rem;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   margin: 0;
   color: var(--staff-text);
 }
 
 /* Surfaces & Cards */
 .staff-card {
-  background: var(--staff-card);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.032) 0%, rgba(255, 255, 255, 0.008) 100%),
+    var(--staff-card);
   border: 1px solid var(--staff-border);
   border-radius: var(--staff-radius);
-  padding: 1rem 1.15rem;
+  padding: 1.15rem 1.25rem;
   margin-bottom: 1rem;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.055);
 }
 
 .staff-card--glass {
@@ -460,14 +473,45 @@
 .staff-input,
 .staff-select,
 .staff-textarea {
-  background: var(--staff-surface);
+  background: rgba(13, 14, 18, 0.92);
   color: var(--staff-text);
   border: 1px solid var(--staff-border-strong);
   border-radius: var(--staff-radius-sm);
-  padding: 0.5rem 0.7rem;
+  padding: 0.52rem 0.78rem;
   font-family: var(--staff-font);
   font-size: 0.9rem;
   min-width: 0;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition:
+    border-color 170ms ease,
+    box-shadow 180ms ease,
+    background 170ms ease;
+}
+
+.staff-input::placeholder,
+.staff-textarea::placeholder {
+  color: rgba(156, 163, 175, 0.6);
+}
+
+.staff-input:hover:not(:disabled),
+.staff-select:hover:not(:disabled),
+.staff-textarea:hover:not(:disabled) {
+  border-color: rgba(20, 180, 228, 0.48);
+  background: rgba(17, 19, 25, 0.96);
+}
+
+.staff-input:focus,
+.staff-select:focus,
+.staff-textarea:focus {
+  border-color: var(--staff-blue);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.3),
+    0 0 0 3px rgba(20, 180, 228, 0.18);
+}
+
+.staff-select option {
+  background: #14161c;
+  color: var(--staff-text);
 }
 
 .staff-textarea {
@@ -619,8 +663,17 @@
 .staff-link {
   color: var(--staff-blue);
   text-decoration: underline;
+  text-decoration-color: rgba(20, 180, 228, 0.45);
   text-underline-offset: 3px;
   font-weight: 600;
+  transition:
+    color 160ms ease,
+    text-decoration-color 160ms ease;
+}
+
+.staff-link:hover {
+  color: #7dd3fc;
+  text-decoration-color: #7dd3fc;
 }
 
 /* Badges (Symbol + Text, never color-only) */
@@ -683,38 +736,44 @@
 /* Banners & Alerts */
 .staff-alert {
   border-radius: var(--staff-radius-sm);
-  padding: 0.75rem 0.95rem;
+  padding: 0.8rem 1rem;
   margin-bottom: 1rem;
   border: 1px solid var(--staff-border);
+  border-left-width: 3px;
   font-size: 0.88rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.65rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .staff-alert--error {
   background: var(--staff-red-bg);
   border-color: rgba(196, 44, 34, 0.55);
+  border-left-color: #ef4444;
   color: #fee2e2;
 }
 
 .staff-alert--warn {
   background: var(--staff-orange-bg);
   border-color: rgba(244, 108, 52, 0.48);
+  border-left-color: var(--staff-orange);
   color: #ffedd5;
 }
 
 .staff-alert--info {
   background: var(--staff-blue-bg);
   border-color: rgba(20, 180, 228, 0.4);
+  border-left-color: var(--staff-blue);
   color: #e0f2fe;
 }
 
 .staff-alert--ok {
   background: var(--staff-green-bg);
   border-color: rgba(74, 222, 128, 0.4);
+  border-left-color: var(--staff-green);
   color: #dcfce7;
 }
 
@@ -722,17 +781,33 @@
 .staff-queue-list {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.9rem;
 }
 
 .staff-expense-row {
-  background: var(--staff-card);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.032) 0%, rgba(255, 255, 255, 0.008) 100%),
+    var(--staff-card);
   border: 1px solid var(--staff-border);
   border-radius: var(--staff-radius);
-  padding: 1rem;
+  padding: 1.1rem 1.2rem;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.8rem;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  transition:
+    border-color 200ms ease,
+    box-shadow 220ms ease;
+}
+
+.staff-expense-row:hover {
+  border-color: rgba(20, 180, 228, 0.36);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.4),
+    0 0 0 1px rgba(20, 180, 228, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 .staff-expense-row-top {
@@ -768,8 +843,9 @@
 
 .staff-amount {
   font-family: var(--staff-mono);
-  font-size: 1.15rem;
+  font-size: 1.18rem;
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
   color: var(--staff-yellow);
 }
 
@@ -848,27 +924,51 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .staff-table th,
 .staff-table td {
   text-align: left;
-  padding: 0.6rem 0.65rem;
-  border-bottom: 1px solid var(--staff-border);
+  padding: 0.68rem 0.72rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   vertical-align: top;
 }
 
 .staff-table th {
   color: var(--staff-text-secondary);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+
+.staff-table tbody tr {
+  transition: background 150ms ease;
+}
+
+.staff-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.03);
 }
 
 /* Accessible Modal Overlay */
+@keyframes staff-modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .staff-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.76);
+  background: rgba(4, 6, 10, 0.76);
+  backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -879,11 +979,16 @@
 .staff-modal {
   width: 100%;
   max-width: 520px;
-  background: var(--staff-card);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.01) 100%),
+    var(--staff-card);
   border: 1px solid var(--staff-border-strong);
   border-radius: var(--staff-radius);
-  padding: 1.25rem;
-  box-shadow: 0 20px 35px rgba(0, 0, 0, 0.55);
+  padding: 1.35rem;
+  box-shadow:
+    0 24px 48px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  animation: staff-modal-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .staff-modal-actions {
@@ -901,12 +1006,20 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.55rem 0.7rem;
+  padding: 0.62rem 0.8rem;
   border-radius: var(--staff-radius-sm);
-  background: var(--staff-surface);
+  background: rgba(14, 15, 20, 0.88);
   border: 1px solid var(--staff-border);
   margin-top: 0.45rem;
   font-size: 0.83rem;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease;
+}
+
+.staff-att-item:hover {
+  border-color: rgba(20, 180, 228, 0.38);
+  background: rgba(22, 24, 30, 0.92);
 }
 
 .staff-att-placeholder {
@@ -916,9 +1029,10 @@
 
 .staff-empty {
   text-align: center;
-  padding: 2rem 1rem;
+  padding: 2.5rem 1.25rem;
   color: var(--staff-text-secondary);
-  border: 1px dashed var(--staff-border-strong);
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.18);
   border-radius: var(--staff-radius);
 }
 
@@ -961,13 +1075,29 @@
 /* Admin oversight cards reuse the queue-row primitives; keep the aliases explicit so the
    markup can never reference a class that has no styles. */
 .staff-expense-card {
-  background: var(--staff-card);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.032) 0%, rgba(255, 255, 255, 0.008) 100%),
+    var(--staff-card);
   border: 1px solid var(--staff-border);
   border-radius: var(--staff-radius);
-  padding: 1rem;
+  padding: 1.1rem 1.2rem;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.8rem;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  transition:
+    border-color 200ms ease,
+    box-shadow 220ms ease;
+}
+
+.staff-expense-card:hover {
+  border-color: rgba(20, 180, 228, 0.36);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.4),
+    0 0 0 1px rgba(20, 180, 228, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 .staff-expense-head {

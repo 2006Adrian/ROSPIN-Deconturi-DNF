@@ -10,12 +10,15 @@
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  gap: 0.65rem;
+  gap: 0.7rem;
   margin-top: 0.85rem;
-  padding: clamp(0.65rem, 2.5vw, 0.9rem);
-  border: 1px solid var(--rospin-border, #334155);
-  border-radius: 0.65rem;
-  background: var(--rospin-card, #11161f);
+  padding: clamp(0.75rem, 2.5vw, 1rem);
+  border: 1px solid var(--rospin-border, rgba(255, 255, 255, 0.1));
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(20, 180, 228, 0.04) 0%, rgba(255, 255, 255, 0.01) 100%),
+    var(--rospin-card, #1a1a1a);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   overflow-wrap: anywhere;
 }
 
@@ -115,17 +118,25 @@
 .evidenceCard {
   display: grid;
   gap: 0.25rem;
-  padding: 0.5rem 0.6rem;
-  border-radius: 0.45rem;
-  border: 1px solid var(--rospin-border, #334155);
-  background: var(--rospin-surface, #171b22);
+  padding: 0.58rem 0.72rem;
+  border-radius: 9px;
+  border: 1px solid var(--rospin-border, rgba(255, 255, 255, 0.1));
+  background: rgba(14, 15, 20, 0.88);
   font-size: 0.82rem;
   min-width: 0;
+  transition:
+    border-color 170ms ease,
+    background 170ms ease;
+}
+
+.evidenceCard:hover {
+  border-color: rgba(20, 180, 228, 0.36);
+  background: rgba(22, 24, 30, 0.92);
 }
 
 .evidenceSnippet {
   margin: 0;
-  color: var(--rospin-muted, #cbd5e1);
+  color: var(--rospin-text-muted, #b8c0cc);
   font-size: 0.78rem;
   overflow-wrap: anywhere;
 }
@@ -133,10 +144,10 @@
 .cuiBox {
   display: grid;
   gap: 0.25rem;
-  padding: 0.55rem 0.65rem;
-  border-radius: 0.45rem;
-  border: 1px dashed var(--rospin-border, #475569);
-  background: var(--rospin-surface, #171b22);
+  padding: 0.62rem 0.75rem;
+  border-radius: 9px;
+  border: 1px dashed rgba(20, 180, 228, 0.38);
+  background: rgba(12, 38, 51, 0.35);
   font-size: 0.85rem;
   min-width: 0;
 }
@@ -146,15 +157,21 @@
   width: min(36rem, calc(100vw - 1.5rem));
   max-height: calc(100dvh - 2rem);
   overflow: auto;
-  border: 1px solid var(--rospin-line, #64748b);
-  border-radius: 0.75rem;
-  background: var(--rospin-surface, #171b22);
-  color: var(--rospin-text, #fff);
-  padding: clamp(0.75rem, 3vw, 1.5rem);
+  border: 1px solid var(--rospin-border-strong, rgba(255, 255, 255, 0.22));
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.01) 100%),
+    var(--rospin-card, #1a1a1a);
+  color: var(--rospin-text, #f5f7fa);
+  box-shadow:
+    0 24px 48px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  padding: clamp(0.9rem, 3vw, 1.5rem);
 }
 
 .dialog::backdrop {
-  background: rgb(0 0 0 / 65%);
+  background: rgb(4 6 10 / 76%);
+  backdrop-filter: blur(8px);
 }
 
 .field {
