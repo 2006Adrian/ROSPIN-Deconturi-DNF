@@ -45,25 +45,50 @@ function InboxList({ locale }: { readonly locale: SupportedLocale }) {
   if (!result?.data) return <LoadState locale={locale} error={result?.error} retry={retry} />;
   return (
     <div className={styles.stack}>
-      {failed ? <p role="alert">{t.loadError}</p> : null}
-      {!result.data.notifications.length ? <p>{t.empty}</p> : null}
-      <ul className={styles.stack}>
+      {failed ? (
+        <p role="alert" className="rospin-alert rospin-alert-error">
+          {t.loadError}
+        </p>
+      ) : null}
+      {!result.data.notifications.length ? (
+        <div className="rospin-card">
+          <p className="rospin-subtitle">{t.empty}</p>
+        </div>
+      ) : null}
+      <ul className={`${styles.stack} ${styles.cleanList}`}>
         {result.data.notifications.map((item) => (
-          <li key={item.id} className={`rospin-card ${styles.stack}`}>
-            <p>
+          <li
+            key={item.id}
+            className={`rospin-card ${styles.stack} ${item.readAt ? '' : styles.unreadCard}`}
+            style={{ marginBottom: 0 }}
+          >
+            <p
+              style={{
+                margin: 0,
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '0.5rem',
+              }}
+            >
               <strong>{t[item.type]}</strong>
-              {item.readAt ? '' : ` · ${t.unread}`}
+              {item.readAt ? null : (
+                <span className="rospin-badge rospin-badge-approved">{t.unread}</span>
+              )}
             </p>
-            <time dateTime={item.createdAt}>
+            <time dateTime={item.createdAt} className={styles.timestamp}>
               {new Date(item.createdAt).toLocaleString(locale, { timeZone: 'Europe/Bucharest' })}
             </time>
             <div className={styles.row}>
-              <Link href={`/${locale}/expenses/${encodeURIComponent(item.entityId)}`}>
+              <Link
+                href={`/${locale}/expenses/${encodeURIComponent(item.entityId)}`}
+                className={styles.itemLink}
+              >
                 {t.openExpense}
               </Link>
               {item.readAt ? null : (
                 <button
-                  className="rospin-btn"
+                  className="rospin-btn rospin-btn-secondary rospin-btn-sm"
                   type="button"
                   disabled={pending !== null}
                   onClick={() => void mark(item.id)}
@@ -111,11 +136,15 @@ export function NotificationInbox({ locale }: { readonly locale: SupportedLocale
       currentPathSuffix="/notifications"
       viewer={viewer ?? null}
     >
-      <h1>{t.inbox}</h1>
+      <div className="rospin-page-header">
+        <h1 className="rospin-h1">{t.inbox}</h1>
+      </div>
       {viewer ? (
         <InboxList key={viewer.id} locale={locale} />
       ) : viewer === null ? (
-        <p>{t.noSession}</p>
+        <div className="rospin-card">
+          <p className="rospin-subtitle">{t.noSession}</p>
+        </div>
       ) : (
         <LoadState
           locale={locale}

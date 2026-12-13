@@ -92,6 +92,7 @@ export function OcrReview({
   const t = receiptReviewMessages(locale);
   const headingId = useId();
   const selectId = useId();
+  const mountedRef = useRef(true);
   const requestRef = useRef(0);
   const activeAttachmentRef = useRef<string | null>(null);
   const consumedAutoIdsRef = useRef<Set<string>>(new Set());
@@ -126,6 +127,7 @@ export function OcrReview({
       try {
         const extracted = await apiClient.extractReceipt(targetAttachmentId);
         const stillValid =
+          mountedRef.current &&
           requestRef.current === activeRequest &&
           activeAttachmentRef.current === targetAttachmentId &&
           attachmentsRef.current.some((att) => att.id === targetAttachmentId);
@@ -150,6 +152,7 @@ export function OcrReview({
         });
       } catch (cause) {
         const stillValid =
+          mountedRef.current &&
           requestRef.current === activeRequest &&
           activeAttachmentRef.current === targetAttachmentId &&
           attachmentsRef.current.some((att) => att.id === targetAttachmentId);
@@ -164,11 +167,12 @@ export function OcrReview({
     [apiClient]
   );
 
-  // Invalidate any in-flight extraction on unmount so late responses can never mutate parent state.
+  // Track live mount state without invalidating an in-flight auto-extraction during React StrictMode
+  // dev remounts, while still preventing late responses from mutating state after a real unmount.
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      requestRef.current += 1;
-      activeAttachmentRef.current = null;
+      mountedRef.current = false;
     };
   }, []);
 

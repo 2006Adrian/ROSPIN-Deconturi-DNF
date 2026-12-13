@@ -23,14 +23,20 @@ export function LoadState({
 }) {
   const t = operationsMessages(locale);
   return error ? (
-    <div role="alert" className={styles.row}>
-      <p>{t.loadError}</p>
-      <button type="button" className="rospin-btn" onClick={retry}>
+    <div role="alert" className={`rospin-alert rospin-alert-error ${styles.row}`}>
+      <p style={{ margin: 0 }}>{t.loadError}</p>
+      <button
+        type="button"
+        className="rospin-btn rospin-btn-secondary rospin-btn-sm"
+        onClick={retry}
+      >
         {t.retry}
       </button>
     </div>
   ) : (
-    <p role="status">{t.loading}</p>
+    <p role="status" className="rospin-help">
+      {t.loading}
+    </p>
   );
 }
 
@@ -48,18 +54,18 @@ export function PageButtons({
   return (
     <div className={styles.row}>
       <button
-        className="rospin-btn"
+        className="rospin-btn rospin-btn-secondary rospin-btn-sm"
         type="button"
         disabled={page <= 1}
         onClick={() => onPage(page - 1)}
       >
         {t.previous}
       </button>
-      <span>
+      <span className={styles.pageIndicator}>
         {t.page} {page}
       </span>
       <button
-        className="rospin-btn"
+        className="rospin-btn rospin-btn-secondary rospin-btn-sm"
         type="button"
         disabled={page * pageSize >= total}
         onClick={() => onPage(page + 1)}
@@ -78,14 +84,16 @@ export function DashboardSummary({ locale }: { readonly locale: SupportedLocale 
   const largest = Math.max(1, ...(result?.data?.statuses ?? []).map(({ count }) => count));
   return (
     <section className={`rospin-card ${styles.stack}`} aria-labelledby={heading}>
-      <h2 id={heading}>{t.overview}</h2>
+      <h2 id={heading} className="rospin-h2" style={{ marginBottom: 0 }}>
+        {t.overview}
+      </h2>
       {result?.data ? (
         <>
-          <div className={styles.row}>
-            <p>
+          <div className={styles.metrics}>
+            <p className={styles.metricPill}>
               {t.gross} <strong>{formatMinorToRon(result.data.grossPaidMinor, locale)}</strong>
             </p>
-            <p>
+            <p className={styles.metricPill}>
               {t.net} <strong>{formatMinorToRon(result.data.netReimbursedMinor, locale)}</strong>
             </p>
           </div>
@@ -154,10 +162,11 @@ export function StaffQueueSearch({ locale }: { readonly locale: SupportedLocale 
         setOpen(event.currentTarget.open);
       }}
     >
-      <summary>{t.queue}</summary>
-      <div className={styles.stack}>
+      <summary className={styles.disclosureSummary}>{t.queue}</summary>
+      <div className={`${styles.stack} ${styles.disclosureBody}`}>
         <form
           className={styles.row}
+          style={{ alignItems: 'flex-end' }}
           onSubmit={(event) => {
             event.preventDefault();
             setSearch(query.trim());
@@ -176,7 +185,7 @@ export function StaffQueueSearch({ locale }: { readonly locale: SupportedLocale 
           <label>
             {t.sort}{' '}
             <select
-              className="rospin-input"
+              className="rospin-select"
               value={sort}
               onChange={(event) => {
                 setSort(event.target.value);
@@ -187,23 +196,27 @@ export function StaffQueueSearch({ locale }: { readonly locale: SupportedLocale 
               <option value="totalMinor">{t.amount}</option>
             </select>
           </label>
-          <button type="submit" className="rospin-btn">
+          <button type="submit" className="rospin-btn rospin-btn-primary rospin-btn-sm">
             {t.submit}
           </button>
         </form>
         {result?.data ? (
           <>
-            <ul className={styles.stack}>
+            <ul className={`${styles.stack} ${styles.cleanList}`}>
               {result.data.expenses.map(({ id, project, status, totalMinor }) => (
-                <li key={id}>
-                  <Link href={`/${locale}/expenses/${encodeURIComponent(id)}`}>
+                <li key={id} className={styles.listRow}>
+                  <Link
+                    href={`/${locale}/expenses/${encodeURIComponent(id)}`}
+                    className={styles.itemLink}
+                  >
                     {project ?? id}
                   </Link>{' '}
-                  · {statuses[status]} · {formatMinorToRon(totalMinor, locale)}
+                  · {statuses[status]} ·{' '}
+                  <span className="rospin-mono">{formatMinorToRon(totalMinor, locale)}</span>
                 </li>
               ))}
             </ul>
-            {!result.data.expenses.length ? <p>{t.empty}</p> : null}
+            {!result.data.expenses.length ? <p className="rospin-help">{t.empty}</p> : null}
             <PageButtons {...result.data} onPage={setPage} locale={locale} />
           </>
         ) : (
@@ -242,32 +255,61 @@ export function RevisionTimeline({
   );
   return (
     <section className={`rospin-card ${styles.stack}`}>
-      <h2>{t.history}</h2>
+      <h2 className="rospin-h2" style={{ marginBottom: 0 }}>
+        {t.history}
+      </h2>
       {result?.data ? (
         <>
           {result.data.revisions.length ? (
-            <ol>
+            <ol className={`${styles.stack} ${styles.cleanList}`}>
               {result.data.revisions.map(({ id, expenseVersion, submittedAt, snapshot }) => (
-                <li key={id}>
-                  {t.version} {expenseVersion} ·{' '}
-                  <time dateTime={submittedAt}>
+                <li key={id} className={styles.listRow}>
+                  <strong>
+                    {t.version} {expenseVersion}
+                  </strong>{' '}
+                  ·{' '}
+                  <time dateTime={submittedAt} className={styles.timestamp}>
                     {new Date(submittedAt).toLocaleString(locale, { timeZone: 'Europe/Bucharest' })}
                   </time>{' '}
-                  · {formatMinorToRon(snapshot.totalMinor, locale)}
+                  ·{' '}
+                  <span className="rospin-mono">
+                    {formatMinorToRon(snapshot.totalMinor, locale)}
+                  </span>
                 </li>
               ))}
             </ol>
           ) : (
-            <p>{t.empty}</p>
+            <p className="rospin-help">{t.empty}</p>
           )}
           <PageButtons {...result.data} locale={locale} onPage={setPage} />
-          <h3>{t.checklist}</h3>
-          <ul>
-            {result.data.checklist.map((item) => (
-              <li key={item.code}>
-                {t[item.code] ?? item.code} · {item.passed ? t.passed : t[item.level]}
-              </li>
-            ))}
+          <h3 className="rospin-h3" style={{ marginBottom: 0 }}>
+            {t.checklist}
+          </h3>
+          <ul className={styles.checklistList}>
+            {result.data.checklist.map((item) => {
+              const itemTone = item.passed
+                ? styles.checklistPassed
+                : item.level === 'BLOCKING'
+                  ? styles.checklistBlocking
+                  : item.level === 'WARNING'
+                    ? styles.checklistWarn
+                    : '';
+              const badgeTone = item.passed
+                ? 'rospin-badge-paid'
+                : item.level === 'BLOCKING'
+                  ? 'rospin-badge-rejected'
+                  : item.level === 'WARNING'
+                    ? 'rospin-badge-approved'
+                    : 'rospin-badge-submitted';
+              return (
+                <li key={item.code} className={`${styles.checklistItem} ${itemTone}`}>
+                  <span>{t[item.code] ?? item.code}</span>
+                  <span className={`rospin-badge ${badgeTone}`}>
+                    {item.passed ? t.passed : t[item.level]}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </>
       ) : (

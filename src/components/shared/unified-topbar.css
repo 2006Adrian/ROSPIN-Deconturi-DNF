@@ -81,21 +81,23 @@
 }
 
 .rospin-unified-demo-bar {
-  background: #141418;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 0.78rem;
-  padding: 0.55rem 1rem 0.4rem;
+  background: linear-gradient(90deg, #10141c 0%, #16151c 50%, #1a1414 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.74);
+  font-size: 0.76rem;
+  letter-spacing: 0.01em;
+  padding: 0.55rem 1rem 0.42rem;
   text-align: center;
 }
 
 .rospin-unified-header {
-  background: rgba(17, 17, 17, 0.94);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(14, 15, 19, 0.88);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
   position: sticky;
   top: 4px;
   z-index: 60;
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(14px) saturate(140%);
 }
 
 .rospin-unified-header-inner {
@@ -288,8 +290,10 @@
 .rospin-unified-nav-link[aria-current='page'] {
   color: #ffd12d;
   background: rgba(255, 209, 45, 0.14);
-  border-color: rgba(255, 209, 45, 0.45);
-  box-shadow: 0 0 14px rgba(255, 209, 45, 0.16);
+  border-color: rgba(255, 209, 45, 0.48);
+  box-shadow:
+    0 0 16px rgba(255, 209, 45, 0.18),
+    inset 0 1px 0 rgba(255, 226, 122, 0.2);
 }
 
 .rospin-unified-utilities {
@@ -333,16 +337,38 @@
 }
 
 .rospin-unified-user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
   font-size: 0.78rem;
-  color: rgba(255, 255, 255, 0.78);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.13);
   border-radius: 9999px;
-  padding: 0.28rem 0.65rem;
-  max-width: 190px;
+  padding: 0.28rem 0.72rem;
+  max-width: 210px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease;
+}
+
+.rospin-unified-user-chip::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  background: #4ade80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.7);
+}
+
+.rospin-unified-user-chip:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .rospin-unified-btn {
