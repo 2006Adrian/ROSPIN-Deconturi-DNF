@@ -2,6 +2,20 @@
 
 import { RevisionTimeline } from '@/components/operations/ExpenseReadPanels';
 import { useOperationsSettings } from '@/components/operations/OperationsSettings';
+import { useOperationsRead } from '@/components/operations/useOperationsRead';
+import {
+  EMPTY_SETTLEMENT_INPUT,
+  settlementFigures,
+  settlementInputError,
+  toSettlementConfirmation,
+  type FormError,
+  type SettlementInput,
+} from '@/components/advances/advance-domain';
+import { SettlementBreakdown, SettlementPanel } from '@/components/advances/SettlementPanel';
+import { overspendJustificationError } from '@/components/budgets/budget-domain';
+import { BudgetImpactPanel } from '@/components/budgets/BudgetImpactPanel';
+import { advanceListUrl, type AdvancePage } from '@/lib/client/advances-api';
+import type { BudgetImpactDto } from '@/shared/dto/budget-dto';
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -78,6 +92,12 @@ export function ExpenseDetailView({
   const [rejectError, setRejectError] = useState<string | null>(null);
   const [rejectStale, setRejectStale] = useState(false);
 
+  const [budgetImpact, setBudgetImpact] = useState<BudgetImpactDto | null>(null);
+  const [overspendJustification, setOverspendJustification] = useState('');
+  const [overspendErrorCode, setOverspendErrorCode] = useState<string | null>(null);
+  const [settlementInput, setSettlementInput] = useState<SettlementInput>(EMPTY_SETTLEMENT_INPUT);
+  const [settlementError, setSettlementError] = useState<FormError | null>(null);
+
   const loadExpense = useCallback(async () => {
     setLoading(true);
     setBanner(null);
@@ -138,6 +158,10 @@ export function ExpenseDetailView({
       const updated = await fn();
       setExpense(updated);
       setConfirmPay(false);
+      setOverspendJustification('');
+      setOverspendErrorCode(null);
+      setSettlementInput(EMPTY_SETTLEMENT_INPUT);
+      setSettlementError(null);
       setBanner({ kind: 'ok', text: successMsg });
       if (
         updated.status === 'VERIFIED' ||
@@ -160,6 +184,12 @@ export function ExpenseDetailView({
           setDocuments([]);
           setConfirmPay(false);
           setRejectOpen(false);
+        }
+        if (
+          err.code === 'OVERSPEND_JUSTIFICATION_REQUIRED' ||
+          err.code === 'SENSITIVE_DATA_FORBIDDEN_IN_TEXT'
+        ) {
+          setOverspendErrorCode(err.code);
         }
         setBanner({
           kind: 'error',
@@ -198,10 +228,99 @@ export function ExpenseDetailView({
     }
   }
 
-  const { enabled: operationsEnabled } = useOperationsSettings();
+  const {
+    enabled: operationsEnabled,
+    budgets: budgetsEnabled,
+    advances: advancesEnabled,
+  } = useOperationsSettings();
   const perms = expense ? evaluateStaffActions(viewer, expense) : null;
   const showFullIban = expense ? canViewFullIbanInUi(viewer, expense, true) : false;
   const currentStepIdx = expense ? ORDERED_LIFECYCLE_STEPS.indexOf(expense.status) : -1;
+
+  const shouldLoadLinkedAdvance = Boolean(
+    advancesEnabled &&
+      viewer &&
+      expense &&
+      expense.project &&
+      (expense.status === 'SUBMITTED' ||
+        expense.status === 'APPROVED' ||
+        expense.status === 'VERIFIED' ||
+        expense.status === 'PAID')
+  );
+  const { result: linkedAdvancesResult } = useOperationsRead<AdvancePage>(
+    shouldLoadLinkedAdvance && expense?.project
+      ? advanceListUrl({ project: expense.project, branch: expense.branch, pageSize: 100 })
+      : null,
+    expense?.version ?? 0
+  );
+  const linkedAdvance =
+    linkedAdvancesResult?.data?.items.find(
+      (adv) => adv.activeSettlement?.expenseId === expense?.id
+    ) ?? null;
+  const activeIssuedAdvance =
+    advancesEnabled && linkedAdvance?.status === 'ISSUED' && linkedAdvance.issuedMinor != null
+      ? linkedAdvance
+      : null;
+  const activeSettlementFigures =
+    activeIssuedAdvance && expense
+      ? settlementFigures(expense.totalMinor, activeIssuedAdvance.issuedMinor!)
+      : null;
+  const settledSnapshotFigures =
+    advancesEnabled &&
+    linkedAdvance?.activeSettlement?.settledAt &&
+    linkedAdvance.activeSettlement.issuedMinor != null &&
+    linkedAdvance.activeSettlement.justifiedMinor != null &&
+    linkedAdvance.activeSettlement.dueToVolunteerMinor != null &&
+    linkedAdvance.activeSettlement.dueToOrganizationMinor != null
+      ? {
+          issuedMinor: linkedAdvance.activeSettlement.issuedMinor,
+          justifiedMinor: linkedAdvance.activeSettlement.justifiedMinor,
+          dueToVolunteerMinor: linkedAdvance.activeSettlement.dueToVolunteerMinor,
+          dueToOrganizationMinor: linkedAdvance.activeSettlement.dueToOrganizationMinor,
+        }
+      : null;
+
+  function handleApproveClick() {
+    if (!expense || busy) return;
+    if (budgetsEnabled) {
+      const errCode = overspendJustificationError(budgetImpact, overspendJustification);
+      if (errCode) {
+        setOverspendErrorCode(errCode);
+        return;
+      }
+    }
+    const trimmed = overspendJustification.trim();
+    void runAction(
+      () =>
+        apiClient.approveExpense(
+          expense.id,
+          expense.version,
+          trimmed ? { overspendJustification: trimmed } : undefined
+        ),
+      t.coordinator.approveSuccess
+    );
+  }
+
+  function handleConfirmPayClick() {
+    if (!expense || busy) return;
+    if (activeSettlementFigures) {
+      const err = settlementInputError(activeSettlementFigures, settlementInput);
+      if (err) {
+        setSettlementError(err);
+        return;
+      }
+      const confirmation = toSettlementConfirmation(activeSettlementFigures, settlementInput);
+      void runAction(
+        () =>
+          apiClient.payExpense(expense.id, expense.version, {
+            settlementConfirmation: confirmation,
+          }),
+        t.finance.paySuccess
+      );
+      return;
+    }
+    void runAction(() => apiClient.payExpense(expense.id, expense.version), t.finance.paySuccess);
+  }
 
   return (
     <StaffShell
@@ -358,22 +477,61 @@ export function ExpenseDetailView({
               </div>
             ) : null}
 
+            {budgetsEnabled &&
+            expense.status === 'SUBMITTED' &&
+            perms.isScopedCoordinator &&
+            !perms.isSelfAuthor &&
+            expense.project ? (
+              <div style={{ marginTop: '0.85rem' }}>
+                <BudgetImpactPanel
+                  key={`impact:${expense.id}:${expense.version}:${activeIssuedAdvance?.id ?? ''}`}
+                  query={{
+                    projectCode: expense.project,
+                    branch: expense.branch,
+                    amountMinor: expense.totalMinor,
+                    ...(activeIssuedAdvance ? { linkedAdvanceId: activeIssuedAdvance.id } : {}),
+                  }}
+                  locale={locale}
+                  justification={overspendJustification}
+                  onJustificationChange={(value) => {
+                    setOverspendJustification(value);
+                    setOverspendErrorCode(null);
+                  }}
+                  errorCode={overspendErrorCode}
+                  onImpact={setBudgetImpact}
+                />
+              </div>
+            ) : null}
+
             {confirmPay ? (
               <div
                 className="staff-alert staff-alert--warn"
-                style={{ marginTop: '0.85rem', marginBottom: 0 }}
+                style={{
+                  marginTop: '0.85rem',
+                  marginBottom: 0,
+                  flexDirection: 'column',
+                  alignItems: 'stretch',
+                  gap: '0.75rem',
+                }}
               >
                 <span>{t.finance.payConfirmPrompt}</span>
+                {activeSettlementFigures ? (
+                  <SettlementPanel
+                    figures={activeSettlementFigures}
+                    input={settlementInput}
+                    onInput={(next) => {
+                      setSettlementInput(next);
+                      setSettlementError(null);
+                    }}
+                    error={settlementError}
+                    locale={locale}
+                  />
+                ) : null}
                 <div style={{ display: 'flex', gap: '0.45rem' }}>
                   <button
                     type="button"
                     className="staff-btn staff-btn--primary staff-btn--sm"
-                    onClick={() =>
-                      void runAction(
-                        () => apiClient.payExpense(expense.id, expense.version),
-                        t.finance.paySuccess
-                      )
-                    }
+                    onClick={handleConfirmPayClick}
                     disabled={busy}
                   >
                     {busy ? t.common.pendingAction : t.finance.payConfirmBtn}
@@ -381,7 +539,10 @@ export function ExpenseDetailView({
                   <button
                     type="button"
                     className="staff-btn staff-btn--sm"
-                    onClick={() => setConfirmPay(false)}
+                    onClick={() => {
+                      setConfirmPay(false);
+                      setSettlementError(null);
+                    }}
                     disabled={busy}
                   >
                     {t.finance.cancelBtn}
@@ -395,12 +556,7 @@ export function ExpenseDetailView({
                 <button
                   type="button"
                   className="staff-btn staff-btn--primary staff-btn--sm"
-                  onClick={() =>
-                    void runAction(
-                      () => apiClient.approveExpense(expense.id, expense.version),
-                      t.coordinator.approveSuccess
-                    )
-                  }
+                  onClick={handleApproveClick}
                   disabled={!perms.canApprove || busy}
                 >
                   {busy ? t.common.pendingAction : t.coordinator.approveBtn}
@@ -450,6 +606,12 @@ export function ExpenseDetailView({
               ) : null}
             </div>
           </section>
+
+          {settledSnapshotFigures ? (
+            <section className="staff-card">
+              <SettlementBreakdown figures={settledSnapshotFigures} locale={locale} />
+            </section>
+          ) : null}
 
           {duplicateReviewsEnabled &&
           viewer.roles.some(

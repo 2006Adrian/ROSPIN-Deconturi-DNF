@@ -1,5 +1,6 @@
 'use client';
 
+import { ExpenseAdvanceSelector } from '@/components/advances/ExpenseAdvanceSelector';
 import { useOperationsSettings } from '@/components/operations/OperationsSettings';
 import { operationsMessages } from '@/lib/client/operations';
 
@@ -109,7 +110,7 @@ export function ExpenseFormView({
   receiptFeatures,
 }: ExpenseFormViewProps) {
   const t = getVolunteerMessages(locale);
-  const { enabled: operationsEnabled } = useOperationsSettings();
+  const { enabled: operationsEnabled, advances: advancesEnabled } = useOperationsSettings();
   const operations = operationsMessages(locale);
   const isNewMode = !expenseId && !initialExpense;
 
@@ -1076,6 +1077,26 @@ export function ExpenseFormView({
               </>
             ) : null}
           </section>
+
+          {advancesEnabled &&
+          expense &&
+          isEditable &&
+          viewer &&
+          expense.authorId === viewer.id &&
+          expense.project ? (
+            <ExpenseAdvanceSelector
+              expense={{
+                id: expense.id,
+                authorId: expense.authorId,
+                version: expense.version,
+                status: expense.status,
+                project: expense.project,
+                branch: expense.branch,
+              }}
+              locale={locale}
+              onChanged={() => void reloadLatestFull(expense.id)}
+            />
+          ) : null}
 
           {/* Section 2: Expense Lines & Supporting Documents */}
           <section

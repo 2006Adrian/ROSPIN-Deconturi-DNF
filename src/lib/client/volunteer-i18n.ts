@@ -37,6 +37,8 @@ export interface VolunteerMessages {
     readonly navNewExpense: string;
     readonly navCoordinator: string;
     readonly navFinance: string;
+    readonly navBudgets: string;
+    readonly navAdvances: string;
     readonly navAdmin: string;
     readonly navLogin: string;
     readonly quickRoleLabel: string;

@@ -9,6 +9,8 @@ import {
   type SupportedLocale,
   type ViewerSessionDto,
 } from '@/lib/client';
+import { advanceTabs } from '@/components/advances/advance-domain';
+import { viewableBudgetBranches } from '@/components/budgets/budget-domain';
 import { defaultStaffApiClient } from '@/components/expense-detail/staff-api';
 import { InboxBadge } from '@/components/operations/InboxBadge';
 import { useOperationsSettings } from '@/components/operations/OperationsSettings';
@@ -20,6 +22,8 @@ export type UnifiedNavKey =
   | 'new-expense'
   | 'coordinator'
   | 'finance'
+  | 'budgets'
+  | 'advances'
   | 'admin'
   | 'expense-detail'
   | 'notifications';
@@ -57,7 +61,11 @@ export function UnifiedTopBar({
   loggingOut,
 }: UnifiedTopBarProps) {
   const t = getVolunteerMessages(locale);
-  const { enabled: operationsEnabled } = useOperationsSettings();
+  const {
+    enabled: operationsEnabled,
+    budgets: budgetsEnabled,
+    advances: advancesEnabled,
+  } = useOperationsSettings();
   const [switchingRole, setSwitchingRole] = useState(false);
 
   const otherLocale: SupportedLocale = locale === 'ro' ? 'en' : 'ro';
@@ -66,6 +74,16 @@ export function UnifiedTopBar({
     : `/${currentPathSuffix}`;
   const switchLocaleHref = `/${otherLocale}${normalizedSuffix}`;
   const brandHref = resolveHomePathForViewer(viewer, locale);
+  const resolvedActiveNav: UnifiedNavKey =
+    activeNav === 'budgets' || normalizedSuffix === '/budgets'
+      ? 'budgets'
+      : activeNav === 'advances' || normalizedSuffix === '/advances'
+        ? 'advances'
+        : activeNav;
+  const showBudgetsNav = Boolean(
+    budgetsEnabled && viewer && viewableBudgetBranches(viewer).length > 0
+  );
+  const showAdvancesNav = Boolean(advancesEnabled && viewer && advanceTabs(viewer).length > 0);
 
   async function handleQuickRoleChange(seedUserId: string) {
     if (!seedUserId || switchingRole || seedUserId === viewer?.id) return;
@@ -78,7 +96,10 @@ export function UnifiedTopBar({
       defaultVolunteerApiClient.clearClientCache();
       defaultStaffApiClient.clearClientCache();
       const target =
-        activeNav === 'expense-detail' || activeNav === 'admin'
+        resolvedActiveNav === 'expense-detail' ||
+        resolvedActiveNav === 'admin' ||
+        resolvedActiveNav === 'budgets' ||
+        resolvedActiveNav === 'advances'
           ? `/${locale}${normalizedSuffix}`
           : resolveHomePathForViewer(signedIn, locale);
       if (typeof window !== 'undefined') {
@@ -157,10 +178,28 @@ export function UnifiedTopBar({
             <Link
               href={`/${locale}/finance`}
               className="rospin-unified-nav-link"
-              aria-current={activeNav === 'finance' ? 'page' : undefined}
+              aria-current={resolvedActiveNav === 'finance' ? 'page' : undefined}
             >
               {t.common.navFinance}
             </Link>
+            {showBudgetsNav ? (
+              <Link
+                href={`/${locale}/budgets`}
+                className="rospin-unified-nav-link"
+                aria-current={resolvedActiveNav === 'budgets' ? 'page' : undefined}
+              >
+                {t.common.navBudgets}
+              </Link>
+            ) : null}
+            {showAdvancesNav ? (
+              <Link
+                href={`/${locale}/advances`}
+                className="rospin-unified-nav-link"
+                aria-current={resolvedActiveNav === 'advances' ? 'page' : undefined}
+              >
+                {t.common.navAdvances}
+              </Link>
+            ) : null}
             <Link
               href={`/${locale}/admin`}
               className="rospin-unified-nav-link"
