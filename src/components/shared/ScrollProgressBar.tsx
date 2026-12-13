@@ -110,8 +110,23 @@ export function ScrollProgressBar({ locale }: ScrollProgressBarProps) {
     };
 
     const clearActiveTilt = () => {
-      resetTiltCard(activeTiltCard);
+      if (!activeTiltCard) return;
+      if (activeTiltCard.isConnected) {
+        resetTiltCard(activeTiltCard);
+      }
       activeTiltCard = null;
+    };
+
+    const handleWindowPointerOut = (event: PointerEvent) => {
+      if (!event.relatedTarget) {
+        clearActiveTilt();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        clearActiveTilt();
+      }
     };
 
     const handlePointerDown = (event: PointerEvent) => {
@@ -147,18 +162,26 @@ export function ScrollProgressBar({ locale }: ScrollProgressBarProps) {
 
     document.addEventListener('pointermove', handlePointerMove, { passive: true });
     document.addEventListener('pointerdown', handlePointerDown, { passive: true });
-    document.addEventListener('pointerleave', clearActiveTilt, { passive: true });
+    document.addEventListener('pointercancel', clearActiveTilt, { passive: true });
+    document.documentElement.addEventListener('pointerleave', clearActiveTilt, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pointerout', handleWindowPointerOut, { passive: true });
+    window.addEventListener('scroll', clearActiveTilt, { passive: true });
     window.addEventListener('blur', clearActiveTilt);
 
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('scroll', clearActiveTilt);
       window.removeEventListener('resize', scheduleUpdate);
+      window.removeEventListener('pointerout', handleWindowPointerOut);
       window.removeEventListener('blur', clearActiveTilt);
       observer?.disconnect();
       document.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('pointerleave', clearActiveTilt);
+      document.removeEventListener('pointercancel', clearActiveTilt);
+      document.documentElement.removeEventListener('pointerleave', clearActiveTilt);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       clearActiveTilt();
     };
   }, []);

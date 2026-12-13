@@ -244,8 +244,6 @@
   padding: 0.9rem 1rem;
   position: relative;
   overflow: hidden;
-  transform-style: preserve-3d;
-  will-change: transform;
   transform: perspective(750px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) scale(1);
   transition:
     transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -290,6 +288,7 @@
 .staff-kpi-card:hover,
 .staff-kpi-card[data-tilt-active='true'] {
   z-index: 2;
+  will-change: transform;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, var(--staff-card) 100%);
   border-color: var(--kpi-border-hover);
   box-shadow:

@@ -67,6 +67,7 @@
 
 .rospin-btn-ripple {
   position: absolute;
+  z-index: 0;
   border-radius: 9999px;
   background: radial-gradient(
     circle,
@@ -163,7 +164,7 @@
   transition: left 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.rospin-unified-brand > * {
+.rospin-unified-brand > :not(.rospin-btn-ripple) {
   position: relative;
   z-index: 1;
 }
@@ -415,6 +416,12 @@
   /* A 10-control sticky bar eats ~30% of a 360px viewport; let it scroll away on mobile. */
   .rospin-unified-header {
     position: static;
+  }
+
+  .rospin-unified-brand {
+    margin: 0;
+    flex-shrink: 1;
+    min-width: 0;
   }
 }
 
