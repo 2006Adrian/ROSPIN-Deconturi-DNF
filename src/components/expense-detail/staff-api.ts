@@ -9,6 +9,7 @@
  */
 
 import type { ExpenseDto, ViewerSessionDto } from '@/shared/dto/expense-dto';
+import type { SettlementConfirmationInput } from '@/shared/validation/p2-advance-schemas';
 import type { ExpenseDocumentRegistryDto } from './staff-domain';
 
 export class StaffApiError extends Error {
@@ -190,12 +191,19 @@ export class StaffApiClient {
     return data.expense;
   }
 
-  async approveExpense(id: string, version: number): Promise<ExpenseDto> {
+  async approveExpense(
+    id: string,
+    version: number,
+    options?: { readonly overspendJustification?: string }
+  ): Promise<ExpenseDto> {
+    const body = options?.overspendJustification
+      ? { version, overspendJustification: options.overspendJustification }
+      : { version };
     const data = await this.requestJson<{ expense: ExpenseDto }>(
       `/api/expenses/${encodeURIComponent(id)}/approve`,
       {
         method: 'POST',
-        body: { version },
+        body,
         requiresCsrf: true,
       }
     );
@@ -243,12 +251,19 @@ export class StaffApiClient {
     return data.expense ?? (await this.getExpense(expenseId));
   }
 
-  async payExpense(id: string, version: number): Promise<ExpenseDto> {
+  async payExpense(
+    id: string,
+    version: number,
+    options?: { readonly settlementConfirmation?: SettlementConfirmationInput }
+  ): Promise<ExpenseDto> {
+    const body = options?.settlementConfirmation
+      ? { version, settlementConfirmation: options.settlementConfirmation }
+      : { version };
     const data = await this.requestJson<{ expense: ExpenseDto }>(
       `/api/expenses/${encodeURIComponent(id)}/pay`,
       {
         method: 'POST',
-        body: { version },
+        body,
         requiresCsrf: true,
       }
     );

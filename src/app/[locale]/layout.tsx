@@ -40,10 +40,16 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
     notFound();
   }
 
-  const { NOTIFICATIONS_ENABLED, XLSX_EXPORT_ENABLED } = getFeatureFlags();
+  const { NOTIFICATIONS_ENABLED, XLSX_EXPORT_ENABLED, PROJECT_BUDGETS_ENABLED, ADVANCES_ENABLED } =
+    getFeatureFlags();
   return (
     <LocaleProvider locale={locale} timeZone="Europe/Bucharest">
-      <OperationsSettings enabled={NOTIFICATIONS_ENABLED} xlsx={XLSX_EXPORT_ENABLED}>
+      <OperationsSettings
+        enabled={NOTIFICATIONS_ENABLED}
+        xlsx={XLSX_EXPORT_ENABLED}
+        budgets={PROJECT_BUDGETS_ENABLED}
+        advances={ADVANCES_ENABLED}
+      >
         <div lang={locale} data-active-locale={locale}>
           {children}
         </div>

@@ -119,6 +119,8 @@
       "retry": "Reîncearcă",
       "navCoordinator": "Coordonator",
       "navFinance": "Financiar",
+      "navBudgets": "Bugete",
+      "navAdvances": "Avansuri",
       "navAdmin": "Supraveghere & Comutator Demo",
       "quickRoleLabel": "Rol test",
       "quickRolePlaceholder": "Schimbă rapid rolul demo...",

@@ -119,6 +119,8 @@
       "retry": "Retry",
       "navCoordinator": "Coordinator",
       "navFinance": "Finance",
+      "navBudgets": "Budgets",
+      "navAdvances": "Advances",
       "navAdmin": "Oversight & Demo Switcher",
       "quickRoleLabel": "Test role",
       "quickRolePlaceholder": "Quick switch demo role...",
