@@ -39,13 +39,19 @@ From a clean checkout of this repository, run:
 docker compose up --build
 ```
 
-This starts the G0 profile, with every extension off. To start the **OCR-first demo profile**, with local receipt reading, duplicate warnings, notifications and XLSX export, run:
+This starts the G0 profile, with every extension off. To start the **OCR-first demo profile**, with local receipt reading, duplicate warnings, notifications and XLSX export (keeping budgets and advances off), run:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
 ```
 
-Both commands use the same data volumes, so you can switch between profiles. The [five-minute demo](docs/demo-guide.md) uses the second one. Neither needs an API key.
+To start the **Full-Demo synthetic-data profile (G4 — Financial Operations P2)** — enabling **Project Budgets** (`PROJECT_BUDGETS_ENABLED=true`) and **Advance Management** (`ADVANCES_ENABLED=true`) alongside OCR, duplicate warnings, notifications, and 8-sheet XLSX export under `[TEAM_DEFAULT]` ([ADR-0005](docs/decisions/ADR-0005-p2-financial-operations-mvp-policy-and-architecture.md)) — run:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.full-demo.yml up --build
+```
+
+All three commands use the same data volumes, so you can switch between profiles (before disabling `PROJECT_BUDGETS_ENABLED` or `ADVANCES_ENABLED` on a populated database, run `npx tsx scripts/p2-backfill-reconcile.ts --check-flags`). The [five-minute OCR-first demo & P2 financial walkthrough](docs/demo-guide.md) covers both demo profiles. None require an API key.
 
 What happens automatically on startup (`docker-entrypoint.sh`):
 
@@ -65,6 +71,8 @@ What happens automatically on startup (`docker-entrypoint.sh`):
 - **Finance Console:** `http://localhost:3000/ro/finance`
 - **Oversight & Demo Switcher:** `http://localhost:3000/ro/admin`
 - **Notifications Inbox (when `NOTIFICATIONS_ENABLED=true`):** `http://localhost:3000/ro/notifications`
+- **Project Budgets Dashboard (when `PROJECT_BUDGETS_ENABLED=true`, Staff/Admin only):** `http://localhost:3000/ro/budgets`
+- **Advance Management Workspace (when `ADVANCES_ENABLED=true`):** `http://localhost:3000/ro/advances`
 - **Shared Expense Detail (Staff / PDF / E01):** `http://localhost:3000/ro/expenses/<expenseId>`
 
 ---
@@ -73,22 +81,22 @@ What happens automatically on startup (`docker-entrypoint.sh`):
 
 Copy `.env.example` to `.env` for local host development (`.env` is gitignored — **never commit `.env` or real secrets**):
 
-| Variable                   | `.env.example` Default                                                                        | Purpose                                                                                                                                   |
-| -------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`             | `postgresql://rospin_demo:rospin_demo_password@localhost:5432/rospin_deconturi?schema=public` | PostgreSQL connection string (Docker overrides host to `postgres:5432`)                                                                   |
-| `APP_ORIGIN`               | `http://localhost:3000`                                                                       | Allowed origin for CSRF `Origin` validation (`E08`)                                                                                       |
-| `SESSION_SECRET`           | `replace-with-local-demo-session-secret-min-32-chars`                                         | HMAC signing secret (>= 32 chars; production fails closed on placeholders; Docker generates a random 256-bit local demo secret if unset)  |
-| `SESSION_TTL_SECONDS`      | `28800`                                                                                       | Signed demo session cookie lifetime in seconds (8 hours)                                                                                  |
-| `ATTACHMENTS_STORAGE_DIR`  | `./storage/attachments`                                                                       | Private local disk storage directory (must stay outside `public/`; Docker uses `/var/lib/rospin/attachments` volume)                      |
-| `MAX_UPLOAD_SIZE_BYTES`    | `10485760`                                                                                    | Maximum uploaded attachment size in bytes (10 MiB)                                                                                        |
-| `OCR_ENABLED`              | `false`                                                                                       | G1 extension flag (disabled in G0)                                                                                                        |
-| `PDF_EXTRACTION_ENABLED`   | `false`                                                                                       | G1 extension flag (disabled in G0)                                                                                                        |
-| `DUPLICATE_REVIEW_ENABLED` | `false`                                                                                       | G1 extension flag (disabled in G0)                                                                                                        |
-| `AUTO_REDACTION_ENABLED`   | `false`                                                                                       | G1 extension flag (implemented in `#70` / `#79`; `#25` Track 1 addendum passed in `#90`; stays `false` by default in G0 and demo profile) |
-| `PROJECT_BUDGETS_ENABLED`  | `false`                                                                                       | G1 extension flag (disabled in G0; gated on `#36`)                                                                                        |
-| `ADVANCES_ENABLED`         | `false`                                                                                       | G1 extension flag (disabled in G0; gated on `#37`)                                                                                        |
-| `XLSX_EXPORT_ENABLED`      | `false`                                                                                       | G2 extension flag (disabled in G0)                                                                                                        |
-| `NOTIFICATIONS_ENABLED`    | `false`                                                                                       | G2 extension flag (disabled in G0)                                                                                                        |
+| Variable                   | `.env.example` Default                                                                        | Purpose                                                                                                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`             | `postgresql://rospin_demo:rospin_demo_password@localhost:5432/rospin_deconturi?schema=public` | PostgreSQL connection string (Docker overrides host to `postgres:5432`)                                                                                                                                  |
+| `APP_ORIGIN`               | `http://localhost:3000`                                                                       | Allowed origin for CSRF `Origin` validation (`E08`)                                                                                                                                                      |
+| `SESSION_SECRET`           | `replace-with-local-demo-session-secret-min-32-chars`                                         | HMAC signing secret (>= 32 chars; production fails closed on placeholders; Docker generates a random 256-bit local demo secret if unset)                                                                 |
+| `SESSION_TTL_SECONDS`      | `28800`                                                                                       | Signed demo session cookie lifetime in seconds (8 hours)                                                                                                                                                 |
+| `ATTACHMENTS_STORAGE_DIR`  | `./storage/attachments`                                                                       | Private local disk storage directory (must stay outside `public/`; Docker uses `/var/lib/rospin/attachments` volume)                                                                                     |
+| `MAX_UPLOAD_SIZE_BYTES`    | `10485760`                                                                                    | Maximum uploaded attachment size in bytes (10 MiB)                                                                                                                                                       |
+| `OCR_ENABLED`              | `false`                                                                                       | G1 extension flag (disabled in G0)                                                                                                                                                                       |
+| `PDF_EXTRACTION_ENABLED`   | `false`                                                                                       | G1 extension flag (disabled in G0)                                                                                                                                                                       |
+| `DUPLICATE_REVIEW_ENABLED` | `false`                                                                                       | G1 extension flag (disabled in G0)                                                                                                                                                                       |
+| `AUTO_REDACTION_ENABLED`   | `false`                                                                                       | G1 extension flag (implemented in `#70` / `#79`; `#25` Track 1 addendum passed in `#90`; stays `false` by default in G0 and demo profile)                                                                |
+| `PROJECT_BUDGETS_ENABLED`  | `false`                                                                                       | G4 P2 Financial Operations flag (`false` by default in `.env.example`, `docker-compose.yml`, and `docker-compose.demo.yml`; enabled in `docker-compose.full-demo.yml` under `ADR-0005` `[TEAM_DEFAULT]`) |
+| `ADVANCES_ENABLED`         | `false`                                                                                       | G4 P2 Financial Operations flag (`false` by default in `.env.example`, `docker-compose.yml`, and `docker-compose.demo.yml`; enabled in `docker-compose.full-demo.yml` under `ADR-0005` `[TEAM_DEFAULT]`) |
+| `XLSX_EXPORT_ENABLED`      | `false`                                                                                       | G2 extension flag (disabled in G0)                                                                                                                                                                       |
+| `NOTIFICATIONS_ENABLED`    | `false`                                                                                       | G2 extension flag (disabled in G0)                                                                                                                                                                       |
 
 > **Docker Compose runtime note:** `docker-compose.yml` also sets `ROSPIN_LOCAL_DEMO_AUTO_SECRET=${ROSPIN_LOCAL_DEMO_AUTO_SECRET:-true}` so `docker-entrypoint.sh` generates a fresh random 256-bit `SESSION_SECRET` on clean-machine startup when `SESSION_SECRET` is omitted. For persistent sessions across container restarts, pass an explicit 32+ char `SESSION_SECRET` and set `ROSPIN_LOCAL_DEMO_AUTO_SECRET=false`.
 
@@ -110,12 +118,17 @@ For the delivery profile and the timed technical handover, see [ROSPIN technical
 - **Monthly CSV Export (`AC-2`):** `FINANCIAR`-scoped export (`GET /api/reports/export?project=...&month=YYYY-MM`) filtered by `paidAt` in `Europe/Bucharest`, IBAN omitted, CSV formula-injection neutralized.
 - **RO/EN Localization, Responsive `360px` Layout & Accessibility:** Romanian default (`/ro/*`), English (`/en/*`), external JSON catalogs (`messages/{ro,en}.json`), keyboard-accessible modals and focus rings.
 
-### Disabled in G0, Enabled by `docker-compose.demo.yml` Where Noted
+### Disabled in G0, Enabled by `docker-compose.demo.yml` / `docker-compose.full-demo.yml` Where Noted
 
-`docker-compose.demo.yml` turns on `OCR_ENABLED`, `PDF_EXTRACTION_ENABLED`, `DUPLICATE_REVIEW_ENABLED`, `XLSX_EXPORT_ENABLED` and `NOTIFICATIONS_ENABLED`. Automatic redaction, budgets and advances stay off in both profiles.
+`docker-compose.demo.yml` turns on `OCR_ENABLED`, `PDF_EXTRACTION_ENABLED`, `DUPLICATE_REVIEW_ENABLED`, `XLSX_EXPORT_ENABLED` and `NOTIFICATIONS_ENABLED` (keeping `AUTO_REDACTION_ENABLED`, `PROJECT_BUDGETS_ENABLED`, and `ADVANCES_ENABLED` off). `docker-compose.full-demo.yml` additionally enables `PROJECT_BUDGETS_ENABLED` and `ADVANCES_ENABLED` for opt-in synthetic-data evaluation of Milestone G4 (`ADR-0005` `[TEAM_DEFAULT]`).
 
-- **G1 Optional Extensions:** Local OCR, PDF extraction, duplicate review, the inline human confirmation UI (`#21`–`#23`), and automatic local PII redaction (`AUTO_REDACTION_ENABLED`, `#70` / `#79` — irreversible image pixel blackout and rasterized flattened-PDF rebuild for IBAN/CNP with fail-closed `E01` fallback, verified PASS in the `#25` Track 1 QA addendum merged in `#90`, kept `false` by default in G0 and `docker-compose.demo.yml`) are integrated behind flags (`false` by default in G0). Project budget and advance schemas are migrated (`#18`), while their workflow flows remain deferred (`BLOCKED_POLICY`) pending policy decisions `#36` and `#37`.
+- **G1 Optional Extensions:** Local OCR, PDF extraction, duplicate review, the inline human confirmation UI (`#21`–`#23`), and automatic local PII redaction (`AUTO_REDACTION_ENABLED`, `#70` / `#79` — irreversible image pixel blackout and rasterized flattened-PDF rebuild for IBAN/CNP with fail-closed `E01` fallback, verified PASS in the `#25` Track 1 QA addendum merged in `#90`, kept `false` by default) are integrated behind flags (`false` by default in G0).
 - **G2 Product Maturity:** Submitted revision history with retained attachment references (`ADR-0002`), deterministic verification checklist, scoped notification inbox, role dashboards/searchable queues, mobile review steps, and scoped XLSX workbooks (aligned with `ExpenseLines` supplier CUI, description, and foreign-currency columns in `#71`) (`#26`–`#29`) are integrated behind default-off flags. Runtime probes (`GET /api/health`, `GET /api/ready`) and verified local Compose backup/restore/reconcile scripts (`#30`) are documented in [docs/decisions/G2-operations.md](docs/decisions/G2-operations.md).
+- **G4 Financial Operations (P2 — Project Budgets & Advance Management, `#94`–`#106`):** Implemented behind `PROJECT_BUDGETS_ENABLED=false` and `ADVANCES_ENABLED=false` (`docker-compose.full-demo.yml` opt-in):
+  - **Project Budgets (`#19`, `#96`, `#24`):** Branch-scoped inclusive budget periods (`E02` non-overlap), append-only integer/`BigInt` `BudgetEntry` ledger (`B - R - S - A`, honest negative availability, explicit `NOT_CONFIGURED` vs `0 RON`), `WARN_ONLY` overspend justification (`409 OVERSPEND_JUSTIFICATION_REQUIRED`, never auto-rejected), and read-only branch consolidation.
+  - **Advance Management & Scenarios 1–4 (`#20`, `#97`, `#99`, `#98`):** Strict `AC-3` anti-self-approval, `issuedMinor === requestedMinor`, 30-day default settlement deadline with extension history, `E03` association, atomic settlement across Scenarios 1–3 (`E > A`, `E == A` with zero fake movement, `E < A`) and Scenario 4 (`FULL_RETURN_WITHOUT_EXPENSE` with `0` fictitious expenses), combined zero-double-counting ledger accounting (`1000 / 300 / 450 -> 550`), and fail-closed `409 ADVANCE_SETTLEMENT_ACTIVE_WHILE_FLAG_DISABLED` protection.
+  - **P2 Reporting, Advance PDFs, Deadlines & Backfill (`#100`, `#101`, `#102`):** Three-perspective 8-sheet XLSX workbook (`Expenses`, `ExpenseLines`, `Definitions`, `Advances`, `Settlements`, `FinancialMovements`, `Budgets`, `BudgetLedger`), archived `ADV-YYYY-NNNNNN` `bytea` Advance/Settlement PDFs (explicitly marked as internal operational documents — **not** legally certified statutory accounting forms), multi-entity `NOT-01` notifications & idempotent deadline scanner, plus `scripts/p2-backfill-reconcile.ts` (`--dry-run`, `--apply`, `--verify-drift`, `--check-flags`).
+  - **Production Blockers Retained Open:** Real-data deployment remains strictly blocked on `#35` (`BP-03` Production PII Governance), `#39` (`BP-07` External Accountant Sign-Off), and `#93` (`PRODUCTION_VALIDATION_REQUIRED` ROSPIN P2 policy & statutory OMFP/Law 70 sign-off).
 
 ---
 
@@ -274,6 +287,8 @@ docker compose down -v
 docker compose up --build
 # Or, to restart the OCR-first demo profile:
 docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
+# Or, to restart the Full-Demo synthetic P2 profile (Budgets + Advances ON):
+docker compose -f docker-compose.yml -f docker-compose.full-demo.yml up --build
 ```
 
 ---
@@ -296,21 +311,22 @@ npm run dev
 
 ## Automated Tests & Verification Commands
 
-| Command                                                                | Scope                                                                                                               |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `npm run check:guards`                                                 | Policy & secret guards (no `prisma db push`, MIT `LICENSE`, `.env.example`, secret patterns)                        |
-| `npm run check:licenses`                                               | Allowlist check over all 567 locked npm packages + bundled `OFL-1.1` font & `Apache-2.0` OCR model licenses (`E16`) |
-| `npm run format:check`                                                 | Prettier style check across `src/`, `prisma/`, `tests/`, `scripts/`                                                 |
-| `npm run lint`                                                         | ESLint check                                                                                                        |
-| `npm run typecheck`                                                    | TypeScript strict check (`tsc --noEmit`)                                                                            |
-| `npm run test:unit`                                                    | Fast unit & SSR privacy tests (no DB required)                                                                      |
-| `npm run test:integration`                                             | Real PostgreSQL integration tests (requires `DATABASE_URL`)                                                         |
-| `npx vitest run tests/acceptance tests/security --no-file-parallelism` | Protected G0, G1 & G2 acceptance (`AC-1`–`AC-4`) & security/IBAN anti-leak suites (requires `DATABASE_URL`)         |
-| `docker compose exec -T app node scripts/smoke-pdf-fonts.mjs`          | Verifies bundled Romanian Noto Sans fonts & PDF generation inside the built container (`E12`)                       |
-| `docker compose exec -T app node scripts/smoke-ocr-docker.mjs`         | Verifies offline local Tesseract OCR & PDFium extraction inside the built container (`E13`)                         |
-| `npm run build`                                                        | Production Next.js build                                                                                            |
+| Command                                                                                            | Scope                                                                                                                 |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `npm run check:guards`                                                                             | Policy & secret guards (no `prisma db push`, MIT `LICENSE`, `.env.example`, secret patterns)                          |
+| `npm run check:licenses`                                                                           | Allowlist check over all 567 locked npm packages + bundled `OFL-1.1` font & `Apache-2.0` OCR model licenses (`E16`)   |
+| `npm run format:check`                                                                             | Prettier style check across `src/`, `prisma/`, `tests/`, `scripts/`                                                   |
+| `npm run lint`                                                                                     | ESLint check                                                                                                          |
+| `npm run typecheck`                                                                                | TypeScript strict check (`tsc --noEmit`)                                                                              |
+| `npm run test:unit`                                                                                | Fast unit & SSR privacy tests (no DB required)                                                                        |
+| `npm run test:integration`                                                                         | Real PostgreSQL integration tests (requires `DATABASE_URL`)                                                           |
+| `npx vitest run tests/acceptance tests/security --no-file-parallelism`                             | Protected G0, G1, G2 & G4 (P2 Financial + Security/RBAC + 4-Flag Matrix) acceptance & privacy suites (`DATABASE_URL`) |
+| `npx tsx scripts/p2-backfill-reconcile.ts --dry-run \| --apply \| --verify-drift \| --check-flags` | Idempotent historical budget backfill, `RepeatableRead` ledger drift verifier & flag-switch safety guard (`#102`)     |
+| `docker compose exec -T app node scripts/smoke-pdf-fonts.mjs`                                      | Verifies bundled Romanian Noto Sans fonts & PDF generation inside the built container (`E12`)                         |
+| `docker compose exec -T app node scripts/smoke-ocr-docker.mjs`                                     | Verifies offline local Tesseract OCR & PDFium extraction inside the built container (`E13`)                           |
+| `npm run build`                                                                                    | Production Next.js build                                                                                              |
 
-Real observed execution results are recorded in the QA gate reports: [G0](docs/qa-reports/G0-gate-report.md) (signed off), [G1 Track 1](docs/qa-reports/G1-gate-report.md) (PASS including the `#25` Track 1 addendum for `#70`–`#73` & 40-doc OCR benchmark merged in `#90`; Track 2 `#19`/`#20`/`#24` deferred `BLOCKED_POLICY` pending `#36`/`#37`), and [G2](docs/qa-reports/G2-gate-report.md) (automated matrix passing on `main`; independent `E17` sign-off tracked in `#31`).
+Real observed execution results are recorded in the QA gate reports: [G0](docs/qa-reports/G0-gate-report.md), [G1 Track 1](docs/qa-reports/G1-gate-report.md), [G2](docs/qa-reports/G2-gate-report.md), [G4 Financial Integrity & Concurrency](docs/qa-reports/G4-financial-gate-report.md) (`#103`), [G4 Security, RBAC, UI & 4-Flag Matrix](docs/qa-reports/G4-security-ui-gate-report.md) (`#104`), and [G4 Release Sign-Off](docs/decisions/G4-release-signoff.md) (`#105`).
 
 ---
 
@@ -339,5 +355,5 @@ Real observed execution results are recorded in the QA gate reports: [G0](docs/q
 
 - **5-minute live demo script & 15-minute handover guide:** [docs/demo-guide.md](docs/demo-guide.md)
 - **Known limitations, disabled G1/G2 flags & open ROSPIN policy clarifications:** [docs/limitations.md](docs/limitations.md)
-- **QA gate reports:** [G0](docs/qa-reports/G0-gate-report.md), [G1 Track 1](docs/qa-reports/G1-gate-report.md), [G2](docs/qa-reports/G2-gate-report.md)
+- **QA gate reports & release sign-offs:** [G0](docs/qa-reports/G0-gate-report.md), [G1 Track 1](docs/qa-reports/G1-gate-report.md), [G2](docs/qa-reports/G2-gate-report.md), [G4 Financial](docs/qa-reports/G4-financial-gate-report.md), [G4 Security/UI](docs/qa-reports/G4-security-ui-gate-report.md), [G4 Sign-Off](docs/decisions/G4-release-signoff.md)
 - **ROSPIN Platform contacts (`docs/ROSPIN 3.docx.pdf` p. 8):** Simonel David (ROSPIN Platform lead); Maria Podea & Larisa Vlasiu (ROSPIN Cluj-Napoca mentors) — `cluj-napoca@rospin.org` · `rospin.org`.

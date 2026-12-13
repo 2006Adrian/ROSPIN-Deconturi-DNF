@@ -1,0 +1,21 @@
+# Full-Demo synthetic-data profile (G4 — Financial Operations P2, ADR-0005 [TEAM_DEFAULT]).
+# Enables Project Budgets and Advance Management alongside OCR, duplicates, XLSX, and notifications.
+# Run it on top of the base file (baseline `docker-compose.yml` and `docker-compose.demo.yml` keep P2 flags false):
+#   docker compose -f docker-compose.yml -f docker-compose.full-demo.yml up --build
+#
+# Non-production notice: strictly fictional seed data (@example.com, synthetic TEST IBANs).
+# Production deployment remains gated on #35 (BP-03), #39 (BP-07), and #93 (PRODUCTION_VALIDATION_REQUIRED).
+services:
+  app:
+    environment:
+      OCR_ENABLED: 'true'
+      PDF_EXTRACTION_ENABLED: 'true'
+      DUPLICATE_REVIEW_ENABLED: 'true'
+      XLSX_EXPORT_ENABLED: 'true'
+      NOTIFICATIONS_ENABLED: 'true'
+      PROJECT_BUDGETS_ENABLED: 'true'
+      ADVANCES_ENABLED: 'true'
+      BUDGET_WARNING_THRESHOLDS: '80,90,100'
+      ADVANCE_DEFAULT_SETTLEMENT_DAYS: '30'
+      ADVANCE_REMINDER_DAYS_BEFORE: '3'
+      # AUTO_REDACTION_ENABLED remains opt-in ("false" by default; override explicitly when demonstrating #70).

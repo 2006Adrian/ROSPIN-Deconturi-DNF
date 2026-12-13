@@ -17,3 +17,4 @@ Use this directory to record:
 - [ADR-0003](ADR-0003-roadmap-reconciliation-post-mentor-feedback.md) — Post-mentor-feedback governance, superseded V1/V2/Errata passages, priority tiers, dependency graph, and developer execution plan (`#69`–`#73`)
 - [ADR-0004](ADR-0004-mentor-feedback-contracts-schema.md) — Official ROSPIN project catalog, additive Google Form / foreign-currency fields, and automatic OCR-redaction schema & API contracts (`#69`)
 - [ADR-0005](ADR-0005-p2-financial-operations-mvp-policy-and-architecture.md) — P2 Financial Operations MVP Policy Defaults (`TEAM_DEFAULT` for BP-04 `#36` & BP-05 `#37` in synthetic-data MVP), research rationale, combined Budget–Advance invariants, and G4 parallel architecture (`#94`, `#106`)
+- [G4 Release Sign-Off](G4-release-signoff.md) — Formal G4 Financial Operations (P2) release gate sign-off, opt-in full-demo Compose profile, Wave 4 QA evidence, and retained production blockers `#35`, `#39`, `#93` (`#105`, `#106`)

@@ -5,11 +5,18 @@ in the form, and people make every decision after that. All people, IBANs and re
 
 ## Before the presentation
 
-1. Start the demo profile from a clean checkout and wait for `Ready` in the log:
+1. Start the desired demo profile from a clean checkout and wait for `Ready` in the log:
+
    ```bash
+   # OCR-first demo profile (budgets and advances off):
    docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
+
+   # Full-Demo synthetic P2 profile (adds Project Budgets + Advance Management):
+   docker compose -f docker-compose.yml -f docker-compose.full-demo.yml up --build
    ```
-   The plain `docker compose up --build` starts the G0 profile, where receipts are typed in by hand.
+
+   The plain `docker compose up --build` starts the G0 profile, where every optional extension is off.
+
 2. Open `http://localhost:3000`. It redirects to `/ro/login`.
 3. Have these two files ready in a file picker, from `tests/fixtures/ocr-benchmark/files`:
 
@@ -80,10 +87,22 @@ in the form, and people make every decision after that. All people, IBANs and re
 
 - OCR runs inside the container, with no API key and no document sent to an external service.
 - Every transition and its audit entry are written together.
-- State what stays off by default or deferred (`AUTO_REDACTION_ENABLED` stays off in G0 and the
-  demo profile even after passing its `#25` Track 1 addendum in `#90`, budgets and advances
-  remain deferred pending `#36`/`#37`, and independent G2 sign-off is tracked in `#31`), from
-  [limitations](limitations.md).
+- State what stays opt-in or gated for production (`docker-compose.yml` and `docker-compose.demo.yml` keep `AUTO_REDACTION_ENABLED`, `PROJECT_BUDGETS_ENABLED`, and `ADVANCES_ENABLED` off by default; `docker-compose.full-demo.yml` enables Budgets & Advances for synthetic-data MVP evaluation under `ADR-0005` `[TEAM_DEFAULT]`; generated PDFs and exports are internal operational documents, not legally certified statutory accounting forms; production deployment remains blocked on `#35`, `#39`, and `#93`), from [limitations](limitations.md).
+
+## Optional G4 Full-Demo Walkthrough (`docker-compose.full-demo.yml`)
+
+When demonstrating **Project Budgets & Advance Management** (`PROJECT_BUDGETS_ENABLED=true`, `ADVANCES_ENABLED=true`):
+
+1. **Create a Budget (`Demo Financiar Cluj` → `/ro/budgets`):** Allocate `1,000.00 RON` for `ROSDC` (`CLUJ_NAPOCA`, current calendar year) with reason and authorization reference. Note `B = 1,000`, `R = 0`, `S = 0`, `A = 0`, `Available = 1,000`.
+2. **Request, Approve & Issue an Advance (`300.00 RON`):**
+   - As `Demo Voluntar Cluj` → `/ro/advances`: request `300.00 RON` on `ROSDC` and submit.
+   - As `Demo Coordonator Cluj` → `/ro/advances`: inspect `BudgetImpactPanel`, approve (`R = 300`, `Available = 700`).
+   - As `Demo Financiar Cluj` → `/ro/advances`: issue `300.00 RON` with transfer date & reference (`R = 0`, `A = 300`, `Available = 700`; 30-day default settlement due date calculated).
+3. **Link Expense (`450.00 RON`) & Reconcile Without Double Counting:**
+   - As `Demo Voluntar Cluj`: create a `450.00 RON` draft expense on `ROSDC`, link the `300.00 RON` advance via `ExpenseAdvanceSelector`, and submit.
+   - As `Demo Coordonator Cluj`: open the expense detail — `BudgetImpactPanel` shows net delta **`+150.00 RON`** (`max(450 - 300, 0)`), approve (`A = 300`, `R = 150`, `Available = 550`).
+   - As `Demo Financiar Cluj`: verify, then click **`Înregistrează plata`** — `SettlementPanel` shows Scenario 1 (`150.00 RON` due to volunteer), confirm transfer → `PAID` (`A = 0`, `R = 0`, `S = 450`, `Available = 550`; gross `Expense.totalMinor` stays `450.00 RON`).
+4. **Scenario 4 Full Return & Reporting:** Show **`Restituire integrală fără decont`** on a cancelled `ISSUED` advance (zero fictitious `Expense` created, `-A` released), download an archived **`ADV-YYYY-NNNNNN`** Settlement PDF (pointing out the non-certified operational document notice), and download the 8-sheet XLSX workbook (`Expenses`, `ExpenseLines`, `Definitions`, `Advances`, `Settlements`, `FinancialMovements`, `Budgets`, `BudgetLedger`).
 
 ## If something goes wrong
 
@@ -106,5 +125,5 @@ in the form, and people make every decision after that. All people, IBANs and re
    - `User.branch` never grants access; server computes scope strictly from `UserRole`.
    - Attachments stored outside `public/` via `StorageProvider` (`stage -> tx -> finalize`), validated by magic bytes, served with `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`.
 3. **Financial & Audit Integrity (`E05`, `E14`, `#71`, `#72`):** Integer minor units (`amountMinor`, `totalMinor`), deterministic `BigInt` foreign-currency BNR conversion with Finance verification, optimistic locking (`version`), atomic `AuditLog` inside the same PostgreSQL `$transaction` (verified by fault-injected rollback tests), and immutable `bytea` numbered PDF revisions (`v1-rospin-hackathon`, `Asociația Romanian Space Initiative · CIF/CUI 45667935`, `PRE_PAYMENT` → `FINAL` / `VOIDED`).
-4. **Extensibility (`E11`):** `WorkflowService` accepts an injected `WorkflowHookRegistry` (no-op in G0 when G2 flags are off) so G1 Budgets/Advances and G2 Revisions/Notifications plug in without rewriting G0 workflow logic.
-5. **Known Limitations & Open Policy Decisions:** Review [docs/limitations.md](limitations.md) (`#33`–`#39`) and [docs/licenses.md](licenses.md) (`E16`).
+4. **Extensibility (`E11`):** `WorkflowService` accepts an injected `WorkflowHookRegistry` (zero direct imports from `budgets`, `advances`, or `notifications`) so P2 hooks (`advanceWorkflowHook` @ 100, `budgetWorkflowHook` @ 110) and G2 hooks (`revisionWorkflowHook` @ 200, `notificationWorkflowHook` @ 210) plug in cleanly via `workflow-runtime.ts`.
+5. **Known Limitations & Open Policy Decisions:** Review [docs/limitations.md](limitations.md) (`#35`, `#39`, `#93`), [ADR-0005](decisions/ADR-0005-p2-financial-operations-mvp-policy-and-architecture.md), [G4 Release Sign-Off](decisions/G4-release-signoff.md), and [docs/licenses.md](licenses.md) (`E16`).
