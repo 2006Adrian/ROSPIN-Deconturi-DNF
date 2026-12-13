@@ -39,7 +39,8 @@
     "rejectionReason": "Motivul respingerii",
     "linkedExpense": "Decont asociat",
     "openExpense": "Deschide decontul",
-    "documents": "Documente PDF"
+    "documents": "Documente PDF",
+    "noDocuments": "Nu există încă documente PDF."
   },
   "documents": {
     "ADVANCE_REQUEST": "Cererea de avans",

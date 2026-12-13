@@ -173,7 +173,7 @@ export function ExpenseAdvanceSelector({
           pending={pending}
           locale={locale}
           onLink={(advanceId) => void run(defaultAdvancesApiClient.linkExpense(expense, advanceId))}
-          onUnlink={() => void run(defaultAdvancesApiClient.unlinkExpense(id))}
+          onUnlink={() => void run(defaultAdvancesApiClient.unlinkExpense(expense))}
         />
       ) : (
         <LoadState error={result?.error} retry={retry} locale={locale} />

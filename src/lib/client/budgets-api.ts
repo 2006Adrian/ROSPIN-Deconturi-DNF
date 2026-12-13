@@ -122,7 +122,7 @@ export class P2MutationClient {
   protected async send<T>(
     method: 'POST' | 'PATCH' | 'DELETE',
     url: string,
-    body?: unknown
+    body: unknown
   ): Promise<T> {
     for (let retried = false; ; retried = true) {
       const token = await this.csrf.fetchCsrfToken(retried);

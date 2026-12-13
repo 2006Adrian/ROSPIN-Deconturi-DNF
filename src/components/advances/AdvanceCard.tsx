@@ -1,9 +1,14 @@
+'use client';
+
 import Link from 'next/link';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useId, useState, type ReactNode } from 'react';
 import { formatMinorToRon, getVolunteerMessages, type SupportedLocale } from '@/lib/client';
+import { advanceDocumentsUrl, type AdvanceDocumentRegistryDto } from '@/lib/client/advances-api';
 import { advanceMessages } from '@/lib/client/advances-i18n';
 import { formatDay } from '@/components/budgets/budget-domain';
 import budgetStyles from '@/components/budgets/Budgets.module.css';
+import { LoadState } from '@/components/operations/ExpenseReadPanels';
+import { useOperationsRead } from '@/components/operations/useOperationsRead';
 import type { AdvanceView } from './advance-domain';
 import styles from './Advances.module.css';
 import { SettlementBreakdown } from './SettlementPanel';
@@ -22,6 +27,56 @@ export function advanceName(advance: AdvanceView, locale: SupportedLocale): stri
   return `${advance.projectName ?? advance.project} · ${branch} · ${formatMinorToRon(advance.requestedMinor, locale)}`;
 }
 
+function AdvanceDocuments({
+  advance,
+  locale,
+}: {
+  readonly advance: AdvanceView;
+  readonly locale: SupportedLocale;
+}) {
+  const t = advanceMessages(locale);
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const { result, retry } = useOperationsRead<{ documents: readonly AdvanceDocumentRegistryDto[] }>(
+    open && advance.documents === undefined ? advanceDocumentsUrl(advance.id) : null
+  );
+  const documents = (advance.documents ?? result?.data?.documents)?.filter(
+    ({ latestRevision }) => latestRevision
+  );
+  return (
+    <div>
+      <button
+        type="button"
+        className="rospin-btn rospin-btn-secondary"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        {t.card.documents}
+      </button>
+      <div id={id} hidden={!open}>
+        {documents ? (
+          documents.length ? (
+            <ul className={styles.documents}>
+              {documents.map(({ id, kind, documentNumber, latestRevision }) => (
+                <li key={id}>
+                  <a href={latestRevision?.downloadUrl} download>
+                    {t.documents[kind]} ({documentNumber})
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{t.card.noDocuments}</p>
+          )
+        ) : open ? (
+          <LoadState error={result?.error} retry={retry} locale={locale} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function AdvanceCard({
   advance,
   locale,
@@ -34,7 +89,6 @@ export function AdvanceCard({
   const t = advanceMessages(locale);
   const { issuedMinor, issuedTransactionDate, settlementDueDate } = advance;
   const { linkedExpenseId, linkedExpenseStatus } = advance;
-  const documents = (advance.documents ?? []).filter(({ latestRevision }) => latestRevision);
   const issued = advance.status === 'ISSUED';
   const details: readonly (readonly [string, ReactNode])[] = [
     [t.card.author, advance.authorName],
@@ -87,20 +141,7 @@ export function AdvanceCard({
       {advance.settlement ? (
         <SettlementBreakdown figures={advance.settlement} locale={locale} />
       ) : null}
-      {documents.length ? (
-        <div>
-          <p className="rospin-label">{t.card.documents}</p>
-          <ul className={styles.documents}>
-            {documents.map(({ id, kind, documentNumber, latestRevision }) => (
-              <li key={id}>
-                <a href={latestRevision?.downloadUrl} download>
-                  {t.documents[kind]} ({documentNumber})
-                </a>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <AdvanceDocuments advance={advance} locale={locale} />
       {children}
     </article>
   );

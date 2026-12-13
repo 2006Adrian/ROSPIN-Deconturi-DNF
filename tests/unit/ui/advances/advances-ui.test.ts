@@ -25,6 +25,7 @@ import {
 import type { BranchCode, RoleCode, ViewerSessionDto } from '@/lib/client';
 import {
   AdvancesApiClient,
+  advanceDocumentsUrl,
   advanceListUrl,
   outstandingAdvancesUrl,
 } from '@/lib/client/advances-api';
@@ -330,6 +331,14 @@ describe('P2-09 advance screens', () => {
     expect(html).not.toContain(ro.card.daysLeft);
   });
 
+  it('offers PDF documents even when the advance list omits the document registry', () => {
+    const html = card(advance('SUBMITTED'));
+    expect(html).toContain(`aria-expanded="false" aria-controls="`);
+    expect(html).toContain(ro.card.documents);
+    expect(html).not.toContain('download=');
+    expect(advanceDocumentsUrl('advance/1')).toBe('/api/advances/advance%2F1/documents');
+  });
+
   it('shows the rejection reason, documents and the final settlement', () => {
     expect(card(advance('REJECTED', { rejectionReason: 'Lipsește devizul' }))).toContain(
       'Lipsește devizul'
@@ -479,7 +488,7 @@ describe('P2-09 advances API client', () => {
     await client.extendDeadline(item, { newDueDate: '2027-01-30', reason: 'Motiv' });
     await client.fullReturn(item, transfer);
     await client.linkExpense({ id: 'expense-1', version: 4 }, item.id);
-    await client.unlinkExpense('expense-1');
+    await client.unlinkExpense({ id: 'expense-1', version: 5 });
 
     expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
       'POST /api/advances',
@@ -510,6 +519,7 @@ describe('P2-09 advances API client', () => {
     });
     expect(calls[3]?.body).toEqual({ version: 2, overspendJustification: 'Urgent' });
     expect(calls[5]?.body).toEqual({ version: 2, issuedMinor: 50_000, ...transfer });
+    expect(calls[9]?.body).toEqual({ expenseVersion: 5 });
   });
 
   it('builds list URLs that the frozen schemas accept', () => {

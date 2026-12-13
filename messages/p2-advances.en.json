@@ -39,7 +39,8 @@
     "rejectionReason": "Rejection reason",
     "linkedExpense": "Linked expense",
     "openExpense": "Open expense",
-    "documents": "PDF documents"
+    "documents": "PDF documents",
+    "noDocuments": "No PDF documents are available yet."
   },
   "documents": {
     "ADVANCE_REQUEST": "Advance request",

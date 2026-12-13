@@ -49,6 +49,8 @@ export const outstandingAdvancesUrl = (query: Filters<OutstandingAdvancesQuery>)
 
 export const advanceUrl = (id: string) => advancePath(id);
 
+export const advanceDocumentsUrl = (id: string) => advancePath(id, '/documents');
+
 const advancePath = (id: string, action = '') => `/api/advances/${encodeURIComponent(id)}${action}`;
 
 type Versioned = Pick<AdvanceDto, 'id' | 'version'>;
@@ -121,8 +123,10 @@ export class AdvancesApiClient extends P2MutationClient {
     });
   }
 
-  async unlinkExpense(expenseId: string): Promise<void> {
-    await this.send('DELETE', `/api/expenses/${encodeURIComponent(expenseId)}/advance`);
+  async unlinkExpense({ id, version }: Versioned): Promise<void> {
+    await this.send('DELETE', `/api/expenses/${encodeURIComponent(id)}/advance`, {
+      expenseVersion: version,
+    });
   }
 }
 
