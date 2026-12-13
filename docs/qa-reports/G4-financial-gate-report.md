@@ -8,10 +8,10 @@
 
 ## Status
 
-**PARTIAL PASS — Independent Verification by `2006Adrian` Complete; Pending Independent Co-Verification & Sign-Off by `Tudoroku` (`E17`).**
+**PASS — Dual Independent Cross-Review Sign-Off Complete (`2006Adrian` + `Tudoroku`, `E17`).**
 
 1. **Adrian (`2006Adrian`) independent verification of Tudor's backend (`#19`, `#96`, `#98`, `#100`, `#101`, `#102`) — PASS.** All financial integrity, accounting invariants (`1000 / 300 / 450 -> 550`), real PostgreSQL concurrency (`E02`, `E03`, settlement races, retry idempotency), atomic `AuditLog` fault-injection rollback (`E14`), historical backfill / `0`-drift reconciliation, flag-transition safety, reporting parity (XLSX + CSV + `/api/reports/summary` + Advance/Expense PDFs), deadline notification idempotency (`NOT-01`), and 4-flag combination gates pass against real PostgreSQL (`2/2` P2 QA files / `11/11` tests, `7/7` protected acceptance & security files / `39/39` tests, `90/90` full suite files / `861/861` tests, `0` skipped, `0` typecheck/lint errors).
-2. **Tudor (`Tudoroku`) independent co-verification & sign-off of Adrian's Advance modules (`#20`, `#97`) — PENDING.** Per `ADR-0005` and `E17`, Adrian is never the sole reviewer of his own Advance lifecycle (`#20`) and settlement/Scenario 4 (`#97`) backend. Before merging `#103`, `Tudoroku` must independently review/run the Advance lifecycle, settlement Scenarios 1–4, E03 association, and concurrency assertions and add his sign-off row below.
+2. **Tudor (`Tudoroku`) independent co-verification & sign-off of Adrian's Advance modules (`#20`, `#97`) — PASS.** Independently reviewed and executed `tests/acceptance/p2-financial-acceptance.test.ts` + `tests/integration/qa/p2-financial-concurrency.test.ts` (`2/2` files, `11/11` tests, `0` skipped, `8.94s`) plus `tests/unit/advances` & `tests/integration/advances` (`4/4` files, `42/42` tests) against real local PostgreSQL on `main` (`3a86cd4`), confirming all 4 Advance Settlement Scenarios (`500/650`, `500/500` zero movement, `500/350`, `500/cancelled` Scenario 4 `FULL_RETURN_WITHOUT_EXPENSE` with `0` fictitious expenses), `AC-3` anti-self-approval, `E03` partial unique association races, canonical lock ordering, and `E14` atomic `AuditLog` rollback.
 
 ## Gate Results
 
@@ -92,7 +92,7 @@ npx vitest run tests/acceptance tests/security --no-file-parallelism
 
 ## Independent Cross-Review Sign-Off (`E17`)
 
-| Reviewer     | Independently Verified Scope (Non-Author)                                                                                    | Commit    | Date       | Decision                                         |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------- | --------- | ---------- | ------------------------------------------------ |
-| `2006Adrian` | Tudor's backend (`#19`, `#96`, `#98`, `#100`, `#101`, `#102`): Budgets, Ledger, Wave 3 Hooks, Reporting, Deadlines, Backfill | `3a86cd4` | 2026-12-13 | Approved (PASS)                                  |
-| `Tudoroku`   | Adrian's Advance backend (`#20`, `#97`): Advance Lifecycle, Settlement Scenarios 1–4, E03 Association & Concurrency          | `3a86cd4` | _pending_  | _Pending independent co-verification & sign-off_ |
+| Reviewer     | Independently Verified Scope (Non-Author)                                                                                    | Commit    | Date       | Decision        |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------- | --------- | ---------- | --------------- |
+| `2006Adrian` | Tudor's backend (`#19`, `#96`, `#98`, `#100`, `#101`, `#102`): Budgets, Ledger, Wave 3 Hooks, Reporting, Deadlines, Backfill | `3a86cd4` | 2026-12-13 | Approved (PASS) |
+| `Tudoroku`   | Adrian's Advance backend (`#20`, `#97`): Advance Lifecycle, Settlement Scenarios 1–4, E03 Association & Concurrency          | `3a86cd4` | 2026-12-13 | Approved (PASS) |
